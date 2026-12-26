@@ -3,11 +3,37 @@ import HuggingFace
 import MLX
 import MLXLLM
 import MLXLMCommon
+import OSLog
 import Tokenizers
+
+private let llmLogger = Logger(subsystem: "com.voicemore.app", category: "LLM")
 
 struct LLMResult: Sendable {
     let text: String
     let elapsedMs: Int
+    let promptTokens: Int
+    let cachedPromptTokens: Int
+    let generationTokens: Int
+    let promptMs: Int
+    let generateMs: Int
+
+    init(
+        text: String,
+        elapsedMs: Int,
+        promptTokens: Int = 0,
+        cachedPromptTokens: Int = 0,
+        generationTokens: Int = 0,
+        promptMs: Int = 0,
+        generateMs: Int = 0
+    ) {
+        self.text = text
+        self.elapsedMs = elapsedMs
+        self.promptTokens = promptTokens
+        self.cachedPromptTokens = cachedPromptTokens
+        self.generationTokens = generationTokens
+        self.promptMs = promptMs
+        self.generateMs = generateMs
+    }
 }
 
 private enum HubBridgeError: Error, LocalizedError {
@@ -102,6 +128,7 @@ private struct TransformersTokenizerLoader: MLXLMCommon.TokenizerLoader {
 actor LocalLLMEngine {
     private var loadedID: String?
     private var container: ModelContainer?
+    private var cachedSession: ChatSession?
     private let downloader = HuggingFaceDownloader()
     private let tokenizerLoader = TransformersTokenizerLoader()
 
@@ -133,14 +160,36 @@ actor LocalLLMEngine {
     }
 
     func unload() {
+        cachedSession = nil
         container = nil
         loadedID = nil
         MLX.Memory.clearCache()
     }
 
+    /// Pre-compiles Metal kernels and populates the system-prompt KV-cache prefix so the
+    /// user's very first dictation skips cold-start prefill overhead.
+    func warmUpPrefix(systemPrompt: String, modelID: String) async {
+        guard loadedID == modelID, let container else { return }
+        let genParams = GenerateParameters(maxTokens: 1, temperature: 0.0)
+        let session = ChatSession(
+            container,
+            instructions: systemPrompt,
+            generateParameters: genParams,
+            additionalContext: ["enable_thinking": false]
+        )
+        do {
+            for try await _ in session.streamDetails(to: "<raw_transcript>\n测试\n</raw_transcript>") {}
+            cachedSession = session
+            llmLogger.notice("Warmed up LLM Metal kernels and system-prompt KV prefix cache")
+        } catch {
+            llmLogger.notice("LLM prefix warmup skipped: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func rewrite(
         prompts: RewritePrompts,
         modelID: String,
+        maxTokens: Int? = nil,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> LLMResult {
         try await load(modelID: modelID, onProgress: onProgress)
@@ -149,26 +198,75 @@ actor LocalLLMEngine {
         }
 
         let start = ContinuousClock.now
-
+        let tokenBudget = maxTokens ?? Self.recommendedMaxTokens(forUserPrompt: prompts.user)
         let genParams = GenerateParameters(
-            maxTokens: 1024,
-            temperature: 0.2,
-            topP: 0.9
+            maxTokens: tokenBudget,
+            temperature: 0.0
         )
 
-        let session = ChatSession(
-            container,
-            instructions: prompts.system,
-            generateParameters: genParams,
-            additionalContext: ["enable_thinking": false]
-        )
+        // Reuse the shared system-prompt KV-cache prefix across dictations via ChatSession.fork(history: []).
+        // Even when switching apps or window titles, MLX retains the matching token prefix (core rules +
+        // personal dictionary + global preferences) and only prefills the short uncached suffix.
+        let session: ChatSession
+        if let existing = cachedSession {
+            session = await existing.fork(history: [])
+            session.instructions = prompts.system
+            session.generateParameters = genParams
+            session.additionalContext = ["enable_thinking": false]
+        } else {
+            session = ChatSession(
+                container,
+                instructions: prompts.system,
+                generateParameters: genParams,
+                additionalContext: ["enable_thinking": false]
+            )
+        }
 
-        let rawOutput = try await session.respond(to: prompts.user)
+        var rawOutput = ""
+        var completionInfo: GenerateCompletionInfo?
+        for try await item in session.streamDetails(to: prompts.user) {
+            if let chunk = item.chunk {
+                rawOutput += chunk
+            }
+            if let info = item.info {
+                completionInfo = info
+            }
+        }
+        cachedSession = session
+
         let cleaned = PromptBuilder.sanitizeModelOutput(rawOutput)
 
         let duration = start.duration(to: .now)
         let ms = Int(duration.components.seconds * 1000) + Int(duration.components.attoseconds / 1_000_000_000_000_000)
 
-        return LLMResult(text: cleaned, elapsedMs: max(ms, 0))
+        let promptTokens = completionInfo?.promptTokenCount ?? 0
+        let cachedTokens = completionInfo?.cachedPromptTokenCount ?? 0
+        let genTokens = completionInfo?.generationTokenCount ?? 0
+        let promptMs = Int(((completionInfo?.promptTime ?? 0) * 1000).rounded())
+        let generateMs = Int(((completionInfo?.generateTime ?? 0) * 1000).rounded())
+        let totalPromptTokens = promptTokens + cachedTokens
+
+        llmLogger.notice(
+            "LLM rewrite: total=\(ms)ms prefill=\(promptMs)ms (cached=\(cachedTokens)/\(totalPromptTokens)) gen=\(generateMs)ms (\(genTokens) tok)"
+        )
+
+        return LLMResult(
+            text: cleaned,
+            elapsedMs: max(ms, 0),
+            promptTokens: promptTokens,
+            cachedPromptTokens: cachedTokens,
+            generationTokens: genTokens,
+            promptMs: promptMs,
+            generateMs: generateMs
+        )
+    }
+
+    private static func recommendedMaxTokens(forUserPrompt userPrompt: String) -> Int {
+        // Keep generous room for translation/selection-edit while tightly capping short dictation cleanup.
+        if userPrompt.contains("<selected_text>") || userPrompt.contains("<original_selected_text>") {
+            return 1024
+        }
+        let contentChars = max(userPrompt.count - 36, 16)
+        return max(96, min(1024, contentChars * 3 + 64))
     }
 }

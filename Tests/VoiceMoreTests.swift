@@ -1019,4 +1019,53 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue((try fm.contentsOfDirectory(atPath: stagingParent.path)).isEmpty)
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: destDir.path), ["VoiceMoreIME.app"])
     }
+
+    func testPromptBuilderOrdersStaticBlocksBeforeVolatileAppContextForPrefixCaching() {
+        let dict = [
+            DictionaryEntry(id: 1, spokenForm: "书房", writtenForm: "输入法", notes: "", createdAt: .now)
+        ]
+        let ctxA = CapturedContext(
+            bundleID: "com.apple.Notes",
+            appName: "Notes",
+            windowTitle: "Meeting A",
+            scene: .document,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let ctxB = CapturedContext(
+            bundleID: "com.apple.Notes",
+            appName: "Notes",
+            windowTitle: "Meeting B",
+            scene: .document,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let promptsA = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "测试",
+            context: ctxA,
+            dictionary: dict,
+            globalInstruction: "Keep concise",
+            personalStyleSummary: "Short sentences"
+        )
+        let promptsB = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "测试",
+            context: ctxB,
+            dictionary: dict,
+            globalInstruction: "Keep concise",
+            personalStyleSummary: "Short sentences"
+        )
+
+        let dictIdx = try! XCTUnwrap(promptsA.system.range(of: "Personal dictionary")?.lowerBound)
+        let globalIdx = try! XCTUnwrap(promptsA.system.range(of: "User global preference")?.lowerBound)
+        let appIdx = try! XCTUnwrap(promptsA.system.range(of: "Active app:")?.lowerBound)
+        let titleIdx = try! XCTUnwrap(promptsA.system.range(of: "Window title:")?.lowerBound)
+
+        XCTAssertLessThan(dictIdx, globalIdx)
+        XCTAssertLessThan(globalIdx, appIdx)
+        XCTAssertLessThan(appIdx, titleIdx)
+
+        // Switching notes inside the same app should share the entire prefix up to Window title.
+        let prefixA = String(promptsA.system[..<titleIdx])
+        XCTAssertTrue(promptsB.system.hasPrefix(prefixA))
+    }
 }

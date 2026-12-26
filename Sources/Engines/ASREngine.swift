@@ -3,6 +3,7 @@ import MLX
 import MLXAudioCore
 import MLXAudioSTT
 import MLXAudioVAD
+import os
 
 struct ASRResult: Sendable {
     let text: String
@@ -63,10 +64,13 @@ actor LocalASREngine {
         var totalSpeechSamples: Int = 0
     }
 
-    private static let interimFirstPassSamples = 6_400     // ~0.40 s of speech before first live draft output
-    private static let interimMinNewSamples = 6_400        // ~0.40 s of new audio before next interim refresh
+    private static let interimFirstPassSamples = 4_800     // ~0.30 s total (incl. pre-roll) before first live draft output
+    private static let interimFastNewSamples = 4_800       // ~0.30 s refresh cadence for short live utterances (<4 s)
+    private static let interimMediumNewSamples = 6_400     // ~0.40 s refresh cadence for medium utterances (4-8 s)
+    private static let interimLongNewSamples = 8_000       // ~0.50 s refresh cadence for long uninterrupted monologues (>8 s)
     private static let finalTailSilencePadSamples = 2_400  // ~0.15 s trailing silence cushion for clean fast-speech endings
 
+    private nonisolated let releasePending = OSAllocatedUnfairLock(initialState: false)
     private var loadedID: String?
     private var model: LoadedModel?
 
@@ -140,6 +144,10 @@ actor LocalASREngine {
 
     // MARK: - Live SileroVAD Streaming Transcription (Committed + Interim)
 
+    nonisolated func markReleasePending() {
+        releasePending.withLock { $0 = true }
+    }
+
     func beginStreamingSession(
         modelID: String,
         vadModelID: String,
@@ -148,6 +156,7 @@ actor LocalASREngine {
         enableInterimASR: Bool = true,
         vadConfig: StreamingVADChunker.Config = .standard
     ) async throws {
+        releasePending.withLock { $0 = false }
         try await load(modelID: modelID)
         try await loadVAD(modelID: vadModelID)
         guard let vadModel else { return }
@@ -164,10 +173,11 @@ actor LocalASREngine {
     }
 
     func cancelStreamingSession() {
+        releasePending.withLock { $0 = false }
         session = nil
     }
 
-    func processStreamingSamples(_ newSamples: [Float]) throws -> StreamingProgressUpdate? {
+    func processStreamingSamples(_ newSamples: [Float], allowInterim: Bool = true) throws -> StreamingProgressUpdate? {
         guard var active = session, let vadModel else { return nil }
         guard !newSamples.isEmpty else {
             return StreamingProgressUpdate(
@@ -225,18 +235,21 @@ actor LocalASREngine {
         }
 
         // Run a fast interim ASR pass on the currently spoken uncommitted sentence so text appears live while speaking.
-        if active.enableInterimASR && !committedInThisCall {
+        let isReleasing = releasePending.withLock { $0 }
+        if allowInterim && active.enableInterimASR && !committedInThisCall && !isReleasing {
             let liveSamples = active.chunker.currentSpeechSamples()
             let delta = liveSamples.count - active.lastInterimSampleCount
             let threshold = active.lastInterimSampleCount == 0
                 ? Self.interimFirstPassSamples
-                : Self.interimMinNewSamples
+                : Self.interimNewSamplesThreshold(forLiveSampleCount: liveSamples.count)
             if liveSamples.count >= Self.interimFirstPassSamples && delta >= threshold {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+                let interimMaxTokens = min(256, max(48, liveSamples.count / 500))
                 let res = runModel(
                     samples: liveSamples,
                     context: ctx,
-                    forcedLanguage: active.forcedLanguage
+                    forcedLanguage: active.forcedLanguage,
+                    maxTokens: interimMaxTokens
                 )
                 active.lastInterimSampleCount = liveSamples.count
                 if !res.text.isEmpty {
@@ -270,9 +283,11 @@ actor LocalASREngine {
     }
 
     func finishStreamingSession(remainingSamples: [Float]) throws -> ASRResult {
+        // Never run a throwaway interim ASR pass on remaining samples right before the final tail pass.
         if !remainingSamples.isEmpty {
-            _ = try processStreamingSamples(remainingSamples)
+            _ = try processStreamingSamples(remainingSamples, allowInterim: false)
         }
+        releasePending.withLock { $0 = false }
 
         guard var active = session else {
             return ASRResult(text: "", language: nil, elapsedMs: 0, tailElapsedMs: 0, segmentCount: 0, speechDurationSeconds: 0)
@@ -349,10 +364,20 @@ actor LocalASREngine {
         return "\(base). Previous: \(tail)"
     }
 
+    private static func interimNewSamplesThreshold(forLiveSampleCount count: Int) -> Int {
+        if count < 64_000 {          // < 4.0 s
+            return interimFastNewSamples
+        } else if count < 128_000 {  // 4.0-8.0 s
+            return interimMediumNewSamples
+        }
+        return interimLongNewSamples
+    }
+
     private func runModel(
         samples: [Float],
         context: String,
-        forcedLanguage: String?
+        forcedLanguage: String?,
+        maxTokens: Int = 2048
     ) -> (text: String, language: String?, elapsedMs: Int) {
         guard let model, !samples.isEmpty else {
             return ("", nil, 0)
@@ -368,7 +393,7 @@ actor LocalASREngine {
         case .qwen3(let qwen):
             output = qwen.generate(
                 audio: audioArray,
-                maxTokens: 2048,
+                maxTokens: maxTokens,
                 temperature: 0.0,
                 context: context,
                 language: langParam

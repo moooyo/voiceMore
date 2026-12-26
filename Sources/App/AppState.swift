@@ -467,6 +467,25 @@ final class AppState {
                 try Task.checkCancellation()
                 llmLoaded = true
                 llmDownloadProgress = 1.0
+
+                // Pre-warm Metal kernels and populate the static system-prompt KV-cache prefix
+                // so the very first dictation avoids cold-start prefill latency.
+                let warmContext = CapturedContext(
+                    bundleID: "",
+                    appName: "Notes",
+                    windowTitle: "",
+                    scene: .general,
+                    customInstruction: "",
+                    selectedText: ""
+                )
+                let warmPrompts = PromptBuilder.buildRewritePrompts(
+                    rawTranscript: "",
+                    context: warmContext,
+                    dictionary: dictionaryEntries,
+                    globalInstruction: settings.customGlobalInstruction,
+                    personalStyleSummary: settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
+                )
+                await llmEngine.warmUpPrefix(systemPrompt: warmPrompts.system, modelID: settings.llmModelID)
             }
 
             var loadedModels = [asrShortName]
@@ -819,23 +838,29 @@ final class AppState {
                 )
 
                 while !Task.isCancelled && self.streamingLoopRunning {
-                    try? await Task.sleep(for: .milliseconds(80))
+                    let chunk = self.audioRecorder.drainNewSamples()
+                    if chunk.isEmpty {
+                        try? await Task.sleep(for: .milliseconds(35))
+                        continue
+                    }
                     guard !Task.isCancelled && self.streamingLoopRunning else { break }
 
-                    let chunk = self.audioRecorder.drainNewSamples()
-                    if !chunk.isEmpty {
-                        if let update = try await self.asrEngine.processStreamingSamples(chunk) {
-                            self.liveSegmentCount = update.completedSegmentCount
-                            if update.transcriptChanged && !update.fullLiveTranscript.isEmpty {
-                                self.livePreviewText = update.fullLiveTranscript
-                                if let draft = self.liveDraftSession, self.streamingLoopRunning {
-                                    await draft.apply(
-                                        targetText: update.fullLiveTranscript,
-                                        allowLargeRewrite: update.didCommitSegment
-                                    )
-                                }
+                    if let update = try await self.asrEngine.processStreamingSamples(chunk) {
+                        self.liveSegmentCount = update.completedSegmentCount
+                        if update.transcriptChanged && !update.fullLiveTranscript.isEmpty {
+                            self.livePreviewText = update.fullLiveTranscript
+                            if let draft = self.liveDraftSession, self.streamingLoopRunning {
+                                await draft.apply(
+                                    targetText: update.fullLiveTranscript,
+                                    allowLargeRewrite: update.didCommitSegment
+                                )
                             }
                         }
+                    }
+
+                    // Only sleep when fewer than one VAD frame (32 ms) has accumulated during inference.
+                    if !Task.isCancelled && self.streamingLoopRunning {
+                        try? await Task.sleep(for: .milliseconds(25))
                     }
                 }
             } catch {
@@ -911,6 +936,8 @@ final class AppState {
         let settingsSnapshot = settings
 
         if useStreaming {
+            // Suppress any queued throwaway interim ASR pass so release jumps straight to the final tail pass.
+            asrEngine.markReleasePending()
             let (remainingSamples, allSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
             guard totalDuration >= 0.25 else {
                 Task {
@@ -1034,7 +1061,7 @@ final class AppState {
 
             // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
             livePreviewText = asr.text
-            if let draftSession {
+            if let draftSession, draftSession.insertedText != asr.text {
                 await draftSession.apply(targetText: asr.text, allowLargeRewrite: true)
             }
 

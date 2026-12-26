@@ -207,7 +207,11 @@ final class IMEBridgeCoordinator {
     }
 
     @objc private func handleNudge(_ notification: Notification) {
+        let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String
         guard let pidNum = notification.userInfo?[IMEBridge.Key.targetPID] as? NSNumber else {
+            if let sessionID, !sessionID.isEmpty {
+                postAck(sessionID: sessionID, kind: "nudge", ok: false)
+            }
             return
         }
         let targetPID = pid_t(pidNum.int32Value)
@@ -215,6 +219,9 @@ final class IMEBridgeCoordinator {
               targetPID != ProcessInfo.processInfo.processIdentifier,
               let target = NSRunningApplication(processIdentifier: targetPID),
               !target.isTerminated else {
+            if let sessionID, !sessionID.isEmpty {
+                postAck(sessionID: sessionID, kind: "nudge", ok: false)
+            }
             return
         }
 
@@ -226,10 +233,15 @@ final class IMEBridgeCoordinator {
         NSApp.activate(ignoringOtherApps: true)
         let work = DispatchWorkItem { [weak self] in
             self?.pendingNudgeRestore = nil
+            var ok = false
             if let liveTarget = NSRunningApplication(processIdentifier: targetPID),
                !liveTarget.isTerminated {
                 NSApp.yieldActivation(to: liveTarget)
                 liveTarget.activate()
+                ok = true
+            }
+            if let sessionID, !sessionID.isEmpty {
+                self?.postAck(sessionID: sessionID, kind: "nudge", ok: ok)
             }
         }
         pendingNudgeRestore = work

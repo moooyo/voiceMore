@@ -95,7 +95,7 @@ final class LiveDraftSession {
                 self?.markUserIntervened()
             }
             self.imeBridge = bridge
-            bridge.beginActivation(delayMs: 220)
+            bridge.beginActivation(delayMs: 140)
         }
     }
 

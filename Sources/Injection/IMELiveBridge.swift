@@ -23,6 +23,7 @@ final class IMELiveBridge {
     private var didSwitchInputSource = false
     private var didNudge = false
     private var sawClientReady = false
+    private var readyFailFast = false
     private var sequence: Int = 0
     private var activationTask: Task<Bool, Never>?
     private var readyContinuation: CheckedContinuation<Bool, Never>?
@@ -43,9 +44,9 @@ final class IMELiveBridge {
         }
     }
 
-    /// Starts delayed activation so quick taps (<220ms) and combo keys like Fn+Delete
+    /// Starts delayed activation so quick taps (<140ms) and combo keys like Fn+Delete
     /// never flash the system input source.
-    func beginActivation(delayMs: Int = 220) {
+    func beginActivation(delayMs: Int = 140) {
         guard state == .idle else { return }
         guard InputSourceSwitcher.status().isReady,
               !InputSourceSwitcher.isSecureInputActive() else {
@@ -169,25 +170,36 @@ final class IMELiveBridge {
 
         // Allow any transient 1ms activate->deactivate bounce from CJK-to-CJK switching to settle
         // before probing the active client.
-        try? await Task.sleep(for: .milliseconds(35))
+        try? await Task.sleep(for: .milliseconds(20))
         guard !Task.isCancelled, state == .activating else {
             await teardownAndRestore(clearMarked: false, nextState: .fallback)
             return false
         }
 
-        var hasClient = await probeClientReady(timeoutMs: 90)
+        var hasClient = await probeClientReady(timeoutMs: 90, failFastOnNoClient: true)
         if !hasClient, !Task.isCancelled, state == .activating {
             let nudgePID = resolvedTargetPIDForActivation()
             if nudgePID > 0 {
                 didNudge = true
                 imeBridgeLogger.notice("Direct IMK attach pending (CJK switch); requesting zero-window activation nudge")
-                post(
-                    IMEBridge.NotificationName.nudge,
-                    userInfo: [IMEBridge.Key.targetPID: NSNumber(value: nudgePID)]
+                // Wait for VoiceMoreIME to finish activating + yielding back to the target app so
+                // first-ever cold AppKit/ViewBridge initialization never causes a premature timeout.
+                _ = await sendAndWaitAck(
+                    name: IMEBridge.NotificationName.nudge,
+                    ackKind: "nudge",
+                    userInfo: [
+                        IMEBridge.Key.sessionID: sessionID,
+                        IMEBridge.Key.targetPID: NSNumber(value: nudgePID)
+                    ],
+                    timeoutMs: 650
                 )
-                try? await Task.sleep(for: .milliseconds(65))
+                try? await Task.sleep(for: .milliseconds(25))
                 if !Task.isCancelled, state == .activating {
-                    hasClient = await probeClientReady(timeoutMs: 360)
+                    if sawClientReady {
+                        hasClient = true
+                    } else {
+                        hasClient = await probeClientReady(timeoutMs: 420, failFastOnNoClient: false)
+                    }
                 }
             }
         }
@@ -248,8 +260,9 @@ final class IMELiveBridge {
         try? await Task.sleep(for: .milliseconds(120))
     }
 
-    private func probeClientReady(timeoutMs: Int) async -> Bool {
+    private func probeClientReady(timeoutMs: Int, failFastOnNoClient: Bool) async -> Bool {
         await withCheckedContinuation { continuation in
+            self.readyFailFast = failFastOnNoClient
             self.readyContinuation = continuation
 
             post(
@@ -259,7 +272,7 @@ final class IMELiveBridge {
 
             if timeoutMs > 160 {
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(140))
+                    try? await Task.sleep(for: .milliseconds(120))
                     guard let self, self.readyContinuation != nil else { return }
                     self.post(
                         IMEBridge.NotificationName.ping,
@@ -272,6 +285,7 @@ final class IMELiveBridge {
                 try? await Task.sleep(for: .milliseconds(timeoutMs))
                 guard let self, let pending = self.readyContinuation else { return }
                 self.readyContinuation = nil
+                self.readyFailFast = false
                 pending.resume(returning: false)
             }
         }
@@ -304,6 +318,7 @@ final class IMELiveBridge {
 
         if let pending = readyContinuation {
             readyContinuation = nil
+            readyFailFast = false
             pending.resume(returning: false)
         }
         if let pending = ackContinuation {
@@ -357,6 +372,7 @@ final class IMELiveBridge {
                 self.sawClientReady = hasClient
                 if hasClient, let pending = self.readyContinuation {
                     self.readyContinuation = nil
+                    self.readyFailFast = false
                     pending.resume(returning: true)
                 }
             }
@@ -370,11 +386,18 @@ final class IMELiveBridge {
             let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
             let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
             Task { @MainActor [weak self] in
-                guard let self, sid == self.sessionID, hasClient else { return }
-                self.sawClientReady = true
-                if let pending = self.readyContinuation {
+                guard let self, sid == self.sessionID else { return }
+                if hasClient {
+                    self.sawClientReady = true
+                    if let pending = self.readyContinuation {
+                        self.readyContinuation = nil
+                        self.readyFailFast = false
+                        pending.resume(returning: true)
+                    }
+                } else if self.readyFailFast, let pending = self.readyContinuation {
                     self.readyContinuation = nil
-                    pending.resume(returning: true)
+                    self.readyFailFast = false
+                    pending.resume(returning: false)
                 }
             }
         }
