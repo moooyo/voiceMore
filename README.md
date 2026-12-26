@@ -11,7 +11,7 @@ A 100% local, offline macOS AI voice dictation app built with native Swift, Swif
   - Automatic combo-key guard (`Fn + Delete`, `Fn + Arrows`, `Fn + F1–F12`) and `Esc` to cancel.
 - **Two-stage local MLX pipeline (Quality-first defaults)**:
   - **ASR**: `mlx-community/Qwen3-ASR-1.7B-8bit` (30 languages + 22 Chinese dialects, auto ZH/EN detection, personal vocabulary context injection).
-  - **Rewrite LLM**: `mlx-community/Qwen3-4B-4bit` (default low-latency non-thinking mode for filler removal, self-correction resolution, and formatting; `Qwen3-8B` presets also available).
+  - **Rewrite LLM**: `mlx-community/Qwen3-8B-4bit` (non-thinking mode for high-accuracy filler removal, self-correction resolution, and formatting; `Qwen3-4B` also available for lower latency).
 - **App-aware tone & inline selection editing**:
   - Detects the active app (`Chat`, `Email`, `Code`, `Docs`, `General`) with customizable per-app rules.
   - Select text in any app, hold Left Fn, and speak an editing instruction (e.g. shorten, translate, adjust tone) to replace it inline.

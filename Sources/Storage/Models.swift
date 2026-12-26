@@ -116,7 +116,7 @@ struct ModelPreset: Identifiable, Hashable, Sendable {
 
 enum ModelCatalog {
     static let defaultASRID = "mlx-community/Qwen3-ASR-1.7B-8bit"
-    static let defaultLLMID = "mlx-community/Qwen3-4B-4bit"
+    static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
     static let defaultVADID = "mlx-community/silero-vad"
 
     static var asrPresets: [ModelPreset] {
@@ -147,11 +147,6 @@ enum ModelCatalog {
     static var llmPresets: [ModelPreset] {
         [
             ModelPreset(
-                id: "mlx-community/Qwen3-4B-4bit",
-                displayName: "Qwen3 4B (4-bit)",
-                subtitle: String(localized: "Low latency · ~2.5 GB · Ultra-fast rewrite")
-            ),
-            ModelPreset(
                 id: "mlx-community/Qwen3-8B-4bit",
                 displayName: "Qwen3 8B (4-bit)",
                 subtitle: String(localized: "Quality-first · ~4.8 GB · Fast non-thinking rewrite")
@@ -160,6 +155,11 @@ enum ModelCatalog {
                 id: "mlx-community/Qwen3-8B-6bit",
                 displayName: "Qwen3 8B (6-bit)",
                 subtitle: String(localized: "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs")
+            ),
+            ModelPreset(
+                id: "mlx-community/Qwen3-4B-4bit",
+                displayName: "Qwen3 4B (4-bit)",
+                subtitle: String(localized: "Low latency · ~2.5 GB · Ultra-fast rewrite")
             )
         ]
     }

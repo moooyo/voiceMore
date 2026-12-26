@@ -356,10 +356,12 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(session.insertedText, "")
     }
 
-    func testDefaultLLMModelIsQwen3_4B() {
-        XCTAssertEqual(ModelCatalog.defaultLLMID, "mlx-community/Qwen3-4B-4bit")
-        XCTAssertEqual(AppSettings().llmModelID, "mlx-community/Qwen3-4B-4bit")
-        XCTAssertEqual(ModelCatalog.llmPresets.first?.id, "mlx-community/Qwen3-4B-4bit")
+    func testDefaultModelsAreQualityFirst() {
+        XCTAssertEqual(ModelCatalog.defaultASRID, "mlx-community/Qwen3-ASR-1.7B-8bit")
+        XCTAssertEqual(ModelCatalog.defaultLLMID, "mlx-community/Qwen3-8B-4bit")
+        XCTAssertEqual(AppSettings().asrModelID, "mlx-community/Qwen3-ASR-1.7B-8bit")
+        XCTAssertEqual(AppSettings().llmModelID, "mlx-community/Qwen3-8B-4bit")
+        XCTAssertEqual(ModelCatalog.llmPresets.first?.id, "mlx-community/Qwen3-8B-4bit")
     }
 
     // MARK: - Localization
