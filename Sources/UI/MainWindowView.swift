@@ -403,7 +403,7 @@ private struct DictionaryTabView: View {
                 ContentUnavailableView(
                     "Personal Dictionary is Empty",
                     systemImage: "character.book.closed",
-                    description: Text("Add names, project acronyms, or phonetic replacements. Terms are injected into both Qwen3-ASR context and Qwen3-8B rewriting.")
+                    description: Text("Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

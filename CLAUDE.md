@@ -11,4 +11,4 @@
 - Requires full Xcode with Metal Toolchain (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
 - Regenerate & build Release + install to `/Applications`: `./scripts/build.sh Release`
 - Run unit tests: `./scripts/test.sh`
-- Run headless local MLX benchmark (SileroVAD + Qwen3-ASR + Qwen3-8B): `"/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark`
+- Run headless local MLX benchmark (SileroVAD + Qwen3-ASR + Qwen3-4B): `"/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark`

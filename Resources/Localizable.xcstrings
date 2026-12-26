@@ -129,18 +129,18 @@
         }
       }
     },
-    "Add names, project acronyms, or phonetic replacements. Terms are injected into both Qwen3-ASR context and Qwen3-8B rewriting." : {
+    "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add names, project acronyms, or phonetic replacements. Terms are injected into both Qwen3-ASR context and Qwen3-8B rewriting."
+            "value" : "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加人名、项目缩写或同音替换规则。词条会同时注入 Qwen3-ASR 识别上下文和 Qwen3-8B 润色提示词。"
+            "value" : "添加人名、项目缩写或同音替换规则。词条会同时注入本地语音识别上下文和本地大模型润色提示词。"
           }
         }
       }

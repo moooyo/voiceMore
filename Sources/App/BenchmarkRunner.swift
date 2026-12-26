@@ -33,7 +33,7 @@ enum BenchmarkRunner {
         try await asrEngine.load(modelID: settings.asrModelID)
         print("      Loaded in \(elapsedMs(since: tAsr)) ms")
 
-        // 3. Download & Load Qwen3-8B
+        // 3. Download & Load Rewrite LLM
         let tLlm = ContinuousClock.now
         print("[3/3] Downloading / Loading LLM (\(settings.llmModelID))…")
         fflush(stdout)
