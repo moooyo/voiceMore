@@ -157,6 +157,14 @@ struct MultiModeHotkeyStateMachine: Sendable {
         awaitingModifiersClear = false
     }
 
+    /// Synchronizes state machine into locked recording when started from UI (e.g. Selection Edit "Speak Follow-up")
+    /// so Esc cancels and pressing the hotkey stops & commits cleanly.
+    mutating func forceLocked(mode: HotkeyMode) {
+        phase = .locked(mode: mode)
+        lastQuickTap = nil
+        awaitingModifiersClear = false
+    }
+
     mutating func handleFlagsChanged(
         keyCode: Int64,
         flags: CGEventFlags,
@@ -402,6 +410,10 @@ final class HotkeyMonitor: @unchecked Sendable {
         stateMachine.forceIdle()
     }
 
+    func notifyRecordingStartedExternally(mode: HotkeyMode) {
+        stateMachine.forceLocked(mode: mode)
+    }
+
     @discardableResult
     func start() -> Bool {
         stop()
@@ -409,21 +421,46 @@ final class HotkeyMonitor: @unchecked Sendable {
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
 
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .listenOnly,
-            eventsOfInterest: CGEventMask(mask),
-            callback: { _, type, event, userInfo in
-                guard let userInfo else {
-                    return Unmanaged.passUnretained(event)
-                }
-                let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-                monitor.process(type: type, event: event)
+        // Prefer an active event tap when Accessibility is trusted so Esc cancel and non-modifier
+        // shortcut triggers (e.g. Option+T, F5) can be consumed without leaking into the active app
+        // or interrupting VoiceMoreIME; fall back to .listenOnly if only Input Monitoring is granted.
+        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+            guard let userInfo else {
                 return Unmanaged.passUnretained(event)
-            },
-            userInfo: refcon
-        ) else {
+            }
+            let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+            let shouldConsume = monitor.process(type: type, event: event)
+            return shouldConsume ? nil : Unmanaged.passUnretained(event)
+        }
+
+        let tap: CFMachPort?
+        if AXIsProcessTrusted() {
+            tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .defaultTap,
+                eventsOfInterest: CGEventMask(mask),
+                callback: callback,
+                userInfo: refcon
+            ) ?? CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .listenOnly,
+                eventsOfInterest: CGEventMask(mask),
+                callback: callback,
+                userInfo: refcon
+            )
+        } else {
+            tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .listenOnly,
+                eventsOfInterest: CGEventMask(mask),
+                callback: callback,
+                userInfo: refcon
+            )
+        }
+        guard let tap else {
             return false
         }
 
@@ -452,19 +489,20 @@ final class HotkeyMonitor: @unchecked Sendable {
         eventTap != nil
     }
 
-    private func process(type: CGEventType, event: CGEvent) {
+    /// Processes an incoming event and returns `true` if the active tap should consume it.
+    private func process(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
-            return
+            return false
         }
 
-        guard !isSuspended else { return }
+        guard !isSuspended else { return false }
 
         // Ignore synthetic keystrokes injected by Voice More itself while typing or pasting.
         if event.getIntegerValueField(.eventSourceUserData) == LiveDraftSession.syntheticEventMarker {
-            return
+            return false
         }
 
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
@@ -474,16 +512,32 @@ final class HotkeyMonitor: @unchecked Sendable {
             if let ev = stateMachine.handleFlagsChanged(keyCode: keyCode, flags: event.flags, at: now) {
                 onEvent(ev)
             }
+            return false
         } else if type == .keyDown {
-            // Ignore OS auto-repeat keyDown events on held non-modifier keys.
+            // Ignore OS auto-repeat keyDown events on held non-modifier keys (consume if it's a bound shortcut).
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-                return
+                return false
             }
             if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
                 onEvent(ev)
+                return Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode)
             } else if stateMachine.phase == .idle {
                 onUserKeyDown?()
             }
+        }
+        return false
+    }
+
+    /// Consumes Esc cancel and bound non-modifier shortcut triggers, while letting OS combo keys
+    /// like Fn+Delete / Fn+Arrows (which emit `.cancelRecording` with a non-Escape keyCode) pass through.
+    static func shouldConsumeKeyDown(event: HotkeyEvent, keyCode: Int64) -> Bool {
+        switch event {
+        case .startRecording, .switchMode, .lockRecording, .stopAndCommit:
+            true
+        case .cancelRecording:
+            keyCode == 53
+        case .escapePressed:
+            false
         }
     }
 }

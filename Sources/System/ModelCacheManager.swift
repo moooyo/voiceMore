@@ -5,6 +5,7 @@ struct CachedModelInfo: Identifiable, Hashable, Sendable {
     let sizeBytes: Int64
     let modifiedAt: Date
     let paths: [URL]
+    let isVoiceMoreManaged: Bool
 
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
@@ -55,9 +56,18 @@ enum ModelCacheManager {
     static func normalizedRepoID(fromHubFolderName name: String) -> String? {
         guard name.hasPrefix("models--") else { return nil }
         let remainder = String(name.dropFirst("models--".count))
-        let parts = remainder.components(separatedBy: "--").filter { !$0.isEmpty }
-        guard parts.count >= 2 else { return nil }
-        return parts.joined(separator: "/")
+        guard let sep = remainder.range(of: "--") else { return nil }
+        let org = String(remainder[..<sep.lowerBound])
+        let repo = String(remainder[sep.upperBound...])
+        guard !org.isEmpty, !repo.isEmpty else { return nil }
+        return "\(org)/\(repo)"
+    }
+
+    static var catalogModelIDs: Set<String> {
+        var ids = Set(ModelCatalog.asrPresets.map(\.id))
+        ids.formUnion(ModelCatalog.llmPresets.map(\.id))
+        ids.insert(ModelCatalog.defaultVADID)
+        return ids
     }
 
     static func normalizedRepoID(fromMLXAudioFolderName name: String, knownRepoIDs: Set<String>) -> String? {
@@ -72,13 +82,18 @@ enum ModelCacheManager {
         return "\(org)/\(repo)"
     }
 
-    static func scanCachedModels(roots: [URL]? = nil) -> [CachedModelInfo] {
+    static func scanCachedModels(
+        roots: [URL]? = nil,
+        configuredIDs: Set<String> = []
+    ) -> [CachedModelInfo] {
         let fm = FileManager.default
         let scanRoots = roots ?? cacheRoots()
+        let managedIDs = catalogModelIDs.union(configuredIDs)
 
         var groupedPaths: [String: [URL]] = [:]
         var groupedSizes: [String: Int64] = [:]
         var groupedDates: [String: Date] = [:]
+        var managedRepoIDs: Set<String> = []
 
         // First pass: standard Hugging Face `models--<org>--<repo>` directories.
         for root in scanRoots where fm.fileExists(atPath: root.path) {
@@ -99,6 +114,9 @@ enum ModelCacheManager {
                 groupedPaths[repoID, default: []].append(item)
                 groupedSizes[repoID, default: 0] += size
                 groupedDates[repoID] = max(groupedDates[repoID] ?? .distantPast, modified)
+                if managedIDs.contains(repoID) {
+                    managedRepoIDs.insert(repoID)
+                }
 
                 // Include companion `.metadata` and `.locks` directories for clean deletion.
                 let metaDir = root.appendingPathComponent(".metadata", isDirectory: true)
@@ -115,10 +133,7 @@ enum ModelCacheManager {
         }
 
         // Second pass: `mlx-audio/<org>_<repo>` mirror snapshots downloaded by mlx-audio-swift.
-        var knownIDs = Set(groupedPaths.keys)
-        for preset in ModelCatalog.asrPresets { knownIDs.insert(preset.id) }
-        for preset in ModelCatalog.llmPresets { knownIDs.insert(preset.id) }
-        knownIDs.insert(ModelCatalog.defaultVADID)
+        let knownIDs = Set(groupedPaths.keys).union(managedIDs)
 
         for root in scanRoots {
             let mlxAudioDir = root.appendingPathComponent("mlx-audio", isDirectory: true)
@@ -143,6 +158,7 @@ enum ModelCacheManager {
                 groupedPaths[repoID, default: []].append(item)
                 groupedSizes[repoID, default: 0] += size
                 groupedDates[repoID] = max(groupedDates[repoID] ?? .distantPast, modified)
+                managedRepoIDs.insert(repoID)
             }
         }
 
@@ -151,10 +167,14 @@ enum ModelCacheManager {
                 id: repoID,
                 sizeBytes: groupedSizes[repoID] ?? 0,
                 modifiedAt: groupedDates[repoID] ?? .distantPast,
-                paths: groupedPaths[repoID] ?? []
+                paths: groupedPaths[repoID] ?? [],
+                isVoiceMoreManaged: managedRepoIDs.contains(repoID)
             )
         }
         .sorted { lhs, rhs in
+            if lhs.isVoiceMoreManaged != rhs.isVoiceMoreManaged {
+                return lhs.isVoiceMoreManaged && !rhs.isVoiceMoreManaged
+            }
             if lhs.sizeBytes != rhs.sizeBytes {
                 return lhs.sizeBytes > rhs.sizeBytes
             }
@@ -171,10 +191,20 @@ enum ModelCacheManager {
         }
     }
 
+    /// Deletes cached models not in `activeIDs`. By default (`onlyVoiceMoreManaged: true`),
+    /// only removes models belonging to Voice More presets / `mlx-audio` so unrelated user
+    /// Hugging Face caches (e.g. Python transformers/vLLM/Diffusers) are never deleted.
     @discardableResult
-    static func deleteUnusedModels(from models: [CachedModelInfo], keeping activeIDs: Set<String>) throws -> Int64 {
+    static func deleteUnusedModels(
+        from models: [CachedModelInfo],
+        keeping activeIDs: Set<String>,
+        onlyVoiceMoreManaged: Bool = true
+    ) throws -> Int64 {
         var freed: Int64 = 0
         for model in models where !activeIDs.contains(model.id) {
+            if onlyVoiceMoreManaged && !model.isVoiceMoreManaged {
+                continue
+            }
             try deleteCachedModel(model)
             freed += model.sizeBytes
         }

@@ -87,6 +87,7 @@ final class AppState {
     private var modelLoadTask: Task<Void, Never>?
     private var permissionTimer: Timer?
     private var streamingTask: Task<Void, Never>?
+    private var activeStreamingSessionID: UUID?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
     private var liveDraftSession: LiveDraftSession?
@@ -110,6 +111,10 @@ final class AppState {
 
     var totalCachedModelBytes: Int64 {
         cachedModels.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    var isModelCacheMutationBlocked: Bool {
+        isLoadingModels || phase.isBusy || isDistillingStyle || retryingHistoryID != nil
     }
 
     init() {
@@ -529,8 +534,9 @@ final class AppState {
     func refreshModelCache() {
         guard !isScanningCache else { return }
         isScanningCache = true
+        let activeIDs = configuredModelIDs
         Task.detached(priority: .utility) {
-            let scanned = ModelCacheManager.scanCachedModels()
+            let scanned = ModelCacheManager.scanCachedModels(configuredIDs: activeIDs)
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.cachedModels = scanned
@@ -540,6 +546,7 @@ final class AppState {
     }
 
     func deleteCachedModel(_ model: CachedModelInfo) async {
+        guard !isModelCacheMutationBlocked else { return }
         if model.id == settings.asrModelID || model.id == settings.vadModelID {
             await asrEngine.unload()
             asrLoaded = false
@@ -561,11 +568,16 @@ final class AppState {
     }
 
     func clearUnusedModelCache() async {
+        guard !isModelCacheMutationBlocked else { return }
         let snapshot = cachedModels
         let active = configuredModelIDs
         do {
             try await Task.detached(priority: .utility) {
-                _ = try ModelCacheManager.deleteUnusedModels(from: snapshot, keeping: active)
+                _ = try ModelCacheManager.deleteUnusedModels(
+                    from: snapshot,
+                    keeping: active,
+                    onlyVoiceMoreManaged: true
+                )
             }.value
             lastError = nil
         } catch {
@@ -612,8 +624,10 @@ final class AppState {
 
     func startSelectionFollowUpRecording() {
         guard case .selectionPreview = phase, selectionEditSession != nil else { return }
-        hotkeyMonitor?.notifyRecordingEndedExternally()
         beginRecording(mode: .dictation, locked: true)
+        if case .recording = phase {
+            hotkeyMonitor?.notifyRecordingStartedExternally(mode: .dictation)
+        }
     }
 
     func undoSelectionEditRound() {
@@ -627,36 +641,70 @@ final class AppState {
         let finalText = session.currentDraft
         selectionEditSession = nil
 
-        if session.targetPID > 0,
-           NSWorkspace.shared.frontmostApplication?.processIdentifier != session.targetPID {
-            NSRunningApplication(processIdentifier: session.targetPID)?.activate()
-        }
-
-        TextInjector.inject(finalText)
-        SoundFeedback.play(.recordingCommit, enabled: settings.enableInteractionSounds)
-
         let audioSamples = activeSelectionAudioSamples
         activeSelectionAudioSamples = []
-        persistHistoryRecord(
-            appName: session.context.appName,
-            bundleID: session.context.bundleID,
-            mode: .selectionEdit,
-            rawTranscript: session.combinedInstructions,
-            finalText: finalText,
-            selectedText: session.originalSelection,
-            asrMs: session.totalAsrMs,
-            llmMs: session.totalLlmMs,
-            audioDuration: session.totalAudioDuration,
-            samples: audioSamples
-        )
 
-        activeContext = nil
-        liveSegmentCount = 0
-        livePreviewText = ""
-        isLiveCursorDraftActive = false
-        phase = .completed("\(session.totalLlmMs) ms")
-        capsuleController.show()
-        scheduleCapsuleDismiss(after: 1.0)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+
+            var deliveredByPaste = false
+            if session.targetPID > 0 {
+                if let targetApp = NSRunningApplication(processIdentifier: session.targetPID),
+                   !targetApp.isTerminated {
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier != session.targetPID {
+                        targetApp.activate()
+                        let deadline = ProcessInfo.processInfo.systemUptime + 0.25
+                        while NSWorkspace.shared.frontmostApplication?.processIdentifier != session.targetPID,
+                              ProcessInfo.processInfo.systemUptime < deadline {
+                            try? await Task.sleep(for: .milliseconds(20))
+                        }
+                        if NSWorkspace.shared.frontmostApplication?.processIdentifier == session.targetPID {
+                            try? await Task.sleep(for: .milliseconds(30))
+                        }
+                    }
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == session.targetPID {
+                        TextInjector.inject(finalText)
+                        deliveredByPaste = true
+                    }
+                }
+            } else {
+                TextInjector.inject(finalText)
+                deliveredByPaste = true
+            }
+
+            if !deliveredByPaste {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(finalText, forType: .string)
+            }
+
+            SoundFeedback.play(.recordingCommit, enabled: self.settings.enableInteractionSounds)
+
+            self.persistHistoryRecord(
+                appName: session.context.appName,
+                bundleID: session.context.bundleID,
+                mode: .selectionEdit,
+                rawTranscript: session.combinedInstructions,
+                finalText: finalText,
+                selectedText: session.originalSelection,
+                asrMs: session.totalAsrMs,
+                llmMs: session.totalLlmMs,
+                audioDuration: session.totalAudioDuration,
+                samples: audioSamples
+            )
+
+            self.activeContext = nil
+            self.liveSegmentCount = 0
+            self.livePreviewText = ""
+            self.isLiveCursorDraftActive = false
+            self.phase = .completed(
+                deliveredByPaste
+                    ? "\(session.totalLlmMs) ms"
+                    : String(localized: "Copied to clipboard")
+            )
+            self.capsuleController.show()
+            self.scheduleCapsuleDismiss(after: deliveredByPaste ? 1.0 : 2.0)
+        }
     }
 
     func copySelectionEditDraft() {
@@ -727,7 +775,11 @@ final class AppState {
 
     func beginRecording(mode: HotkeyMode = .dictation, locked: Bool) {
         switch phase {
-        case .transcribing, .rewriting:
+        case .recording, .transcribing, .rewriting:
+            if case .recording = phase {
+                return
+            }
+            hotkeyMonitor?.notifyRecordingEndedExternally()
             return
         default:
             break
@@ -739,6 +791,7 @@ final class AppState {
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()
         guard permissions.microphone else {
+            hotkeyMonitor?.notifyRecordingEndedExternally()
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Microphone permission required"))
             capsuleController.show()
@@ -746,6 +799,7 @@ final class AppState {
             return
         }
         guard permissions.accessibility else {
+            hotkeyMonitor?.notifyRecordingEndedExternally()
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Accessibility permission required"))
             capsuleController.show()
@@ -804,6 +858,7 @@ final class AppState {
                 usingStreamingForCurrentRecording = false
             }
         } catch {
+            hotkeyMonitor?.notifyRecordingEndedExternally()
             lastError = error.localizedDescription
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Audio capture failed"))
@@ -814,6 +869,7 @@ final class AppState {
 
     private func startStreamingLoop(captured: CapturedContext) {
         streamingTask?.cancel()
+        activeStreamingSessionID = nil
         streamingLoopRunning = true
 
         let modelID = settings.asrModelID
@@ -828,7 +884,7 @@ final class AppState {
         streamingTask = Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.asrEngine.beginStreamingSession(
+                let sessionID = try await self.asrEngine.beginStreamingSession(
                     modelID: modelID,
                     vadModelID: vadID,
                     baseContext: asrContext,
@@ -836,6 +892,13 @@ final class AppState {
                     enableInterimASR: true,
                     vadConfig: vadConfig
                 )
+                guard !Task.isCancelled, self.streamingLoopRunning else {
+                    if let sessionID {
+                        await self.asrEngine.cancelStreamingSession(id: sessionID)
+                    }
+                    return
+                }
+                self.activeStreamingSessionID = sessionID
 
                 while !Task.isCancelled && self.streamingLoopRunning {
                     let chunk = self.audioRecorder.drainNewSamples()
@@ -881,6 +944,8 @@ final class AppState {
         streamingLoopRunning = false
         streamingTask?.cancel()
         streamingTask = nil
+        let sessionIDToCancel = activeStreamingSessionID
+        activeStreamingSessionID = nil
         usingStreamingForCurrentRecording = false
 
         let draft = liveDraftSession
@@ -908,7 +973,9 @@ final class AppState {
 
         Task {
             await draft?.cancel()
-            await asrEngine.cancelStreamingSession()
+            if let sessionIDToCancel {
+                await asrEngine.cancelStreamingSession(id: sessionIDToCancel)
+            }
         }
     }
 
@@ -917,9 +984,11 @@ final class AppState {
 
         let useStreaming = usingStreamingForCurrentRecording
         let activeStreamingTask = streamingTask
+        let sessionIDToCancel = activeStreamingSessionID
         let activeDraft = liveDraftSession
         streamingLoopRunning = false
         streamingTask = nil
+        activeStreamingSessionID = nil
         usingStreamingForCurrentRecording = false
         liveDraftSession = nil
 
@@ -942,9 +1011,16 @@ final class AppState {
             guard totalDuration >= 0.25 else {
                 Task {
                     await activeDraft?.cancel()
-                    await asrEngine.cancelStreamingSession()
+                    if let sessionIDToCancel {
+                        await asrEngine.cancelStreamingSession(id: sessionIDToCancel)
+                    }
                 }
-                resetIdleUI()
+                if selectionEditSession != nil {
+                    phase = .selectionPreview
+                    capsuleController.show()
+                } else {
+                    resetIdleUI()
+                }
                 return
             }
 
@@ -981,7 +1057,12 @@ final class AppState {
             let recorded = audioRecorder.stop()
             guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
                 Task { await activeDraft?.cancel() }
-                resetIdleUI()
+                if selectionEditSession != nil {
+                    phase = .selectionPreview
+                    capsuleController.show()
+                } else {
+                    resetIdleUI()
+                }
                 return
             }
 
@@ -1133,14 +1214,36 @@ final class AppState {
             }
 
             var rewriteSkippedByUser = false
+            var didDeliverFinalText = false
+            var copiedInsteadOfInjected = false
+            let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+
             if let draftSession {
                 let committedInPlace = await draftSession.commit(finalText: finalText)
                 rewriteSkippedByUser = draftSession.hasUserIntervened
-                if !committedInPlace && draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
-                    TextInjector.inject(finalText)
+                if committedInPlace {
+                    didDeliverFinalText = true
+                } else if draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
+                    if currentFrontPID == draftSession.targetPID {
+                        TextInjector.inject(finalText)
+                        didDeliverFinalText = true
+                    } else {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(finalText, forType: .string)
+                        copiedInsteadOfInjected = true
+                    }
                 }
             } else {
-                TextInjector.inject(finalText)
+                if effectiveContext.targetPID == 0 || currentFrontPID == effectiveContext.targetPID {
+                    TextInjector.inject(finalText)
+                    didDeliverFinalText = true
+                } else {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(finalText, forType: .string)
+                    copiedInsteadOfInjected = true
+                }
             }
 
             persistHistoryRecord(
@@ -1156,8 +1259,10 @@ final class AppState {
                 samples: recordedSamples
             )
 
-            // Schedule 12-second Accessibility diff check to auto-learn post-dictation spelling corrections.
-            if effectiveContext.effectiveMode == .dictation,
+            // Schedule 12-second Accessibility diff check only when finalText was actually delivered
+            // into the target app (prevents reverse-learning when focus switched mid-rewrite).
+            if didDeliverFinalText,
+               effectiveContext.effectiveMode == .dictation,
                settingsSnapshot.enableAutoDictionaryLearning,
                !rewriteSkippedByUser {
                 editObserver.scheduleObservation(
@@ -1169,16 +1274,20 @@ final class AppState {
                 }
             }
 
-            if rewriteSkippedByUser {
+            if rewriteSkippedByUser || (!didDeliverFinalText && !copiedInsteadOfInjected) {
                 resetIdleUI()
             } else {
                 let perceivedMs = asr.tailElapsedMs + llmMs
-                phase = .completed("\(perceivedMs) ms")
+                phase = .completed(
+                    copiedInsteadOfInjected
+                        ? String(localized: "Copied to clipboard")
+                        : "\(perceivedMs) ms"
+                )
                 activeContext = nil
                 liveSegmentCount = 0
                 livePreviewText = ""
                 isLiveCursorDraftActive = false
-                scheduleCapsuleDismiss(after: 1.0)
+                scheduleCapsuleDismiss(after: copiedInsteadOfInjected ? 2.0 : 1.0)
             }
         } catch {
             draftSession?.finish()

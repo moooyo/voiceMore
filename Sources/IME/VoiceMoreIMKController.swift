@@ -193,6 +193,30 @@ final class IMEBridgeCoordinator {
 
     @objc private func handleCancel(_ notification: Notification) {
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
+        if let active = activeSessionID, !sessionID.isEmpty, sessionID != active {
+            return
+        }
+        clearCurrentMarkedText()
+        postAck(sessionID: sessionID, kind: "cancel", ok: true)
+    }
+
+    @discardableResult
+    func clearMarkedTextIfComposing(for controller: VoiceMoreIMKController) -> Bool {
+        guard !currentMarkedText.isEmpty else { return false }
+        if let client = controller.client() ?? activeController?.client() {
+            client.setMarkedText(
+                "",
+                selectionRange: NSRange(location: 0, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: NSNotFound)
+            )
+        }
+        currentMarkedText = ""
+        activeSessionID = nil
+        lastAppliedSeq = -1
+        return true
+    }
+
+    private func clearCurrentMarkedText() {
         if let client = activeController?.client(), !currentMarkedText.isEmpty {
             client.setMarkedText(
                 "",
@@ -203,7 +227,6 @@ final class IMEBridgeCoordinator {
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
-        postAck(sessionID: sessionID, kind: "cancel", ok: true)
     }
 
     @objc private func handleNudge(_ notification: Notification) {
@@ -301,12 +324,18 @@ final class VoiceMoreIMKController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        // Transparent pass-through: if the user presses any real key while VoiceMoreIME is active,
+        // Transparent pass-through: if the user presses a real typing key while VoiceMoreIME is active,
         // commit any pending marked text and let the event flow normally so typing is never blocked.
+        // Escape (keyCode 53) cancels dictation instead of committing unfinished marked text.
         if event?.type == .keyDown {
+            let keyCode = event?.keyCode ?? 0
             nonisolated(unsafe) let controller = self
-            MainActor.assumeIsolated {
+            return MainActor.assumeIsolated {
+                if keyCode == 53 {
+                    return IMEBridgeCoordinator.shared.clearMarkedTextIfComposing(for: controller)
+                }
                 IMEBridgeCoordinator.shared.notifyUserInterruptedIfComposing(for: controller)
+                return false
             }
         }
         return false

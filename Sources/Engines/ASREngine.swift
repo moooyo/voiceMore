@@ -47,6 +47,7 @@ actor LocalASREngine {
     }
 
     private struct StreamingSession {
+        let id: UUID
         let modelID: String
         let baseContext: String
         let forcedLanguage: String?
@@ -148,6 +149,7 @@ actor LocalASREngine {
         releasePending.withLock { $0 = true }
     }
 
+    @discardableResult
     func beginStreamingSession(
         modelID: String,
         vadModelID: String,
@@ -155,14 +157,16 @@ actor LocalASREngine {
         forcedLanguage: String?,
         enableInterimASR: Bool = true,
         vadConfig: StreamingVADChunker.Config = .standard
-    ) async throws {
+    ) async throws -> UUID? {
         releasePending.withLock { $0 = false }
         try await load(modelID: modelID)
         try await loadVAD(modelID: vadModelID)
-        guard let vadModel else { return }
+        guard let vadModel else { return nil }
 
         let initialState = try vadModel.initialState(sampleRate: 16_000)
+        let sessionID = UUID()
         session = StreamingSession(
+            id: sessionID,
             modelID: modelID,
             baseContext: baseContext,
             forcedLanguage: forcedLanguage,
@@ -170,9 +174,13 @@ actor LocalASREngine {
             vadState: initialState,
             chunker: StreamingVADChunker(config: vadConfig)
         )
+        return sessionID
     }
 
-    func cancelStreamingSession() {
+    func cancelStreamingSession(id: UUID? = nil) {
+        if let id, session?.id != id {
+            return
+        }
         releasePending.withLock { $0 = false }
         session = nil
     }

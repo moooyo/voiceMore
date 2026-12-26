@@ -1140,10 +1140,16 @@ private struct AppStylesTabView: View {
 
 private struct SettingsTabView: View {
     let appState: AppState
+    @State private var showClearUnusedAlert = false
+    @State private var modelPendingDeletion: CachedModelInfo?
 
-    private var hasUnusedCachedModels: Bool {
+    private var unusedManagedModels: [CachedModelInfo] {
         let active = appState.configuredModelIDs
-        return appState.cachedModels.contains { !active.contains($0.id) }
+        return appState.cachedModels.filter { $0.isVoiceMoreManaged && !active.contains($0.id) }
+    }
+
+    private var unusedManagedBytes: Int64 {
+        unusedManagedModels.reduce(0) { $0 + $1.sizeBytes }
     }
 
     private var selectedMicDisconnected: Bool {
@@ -1539,10 +1545,10 @@ private struct SettingsTabView: View {
                     .disabled(appState.isScanningCache)
 
                     Button("Clear Unused", role: .destructive) {
-                        Task { await appState.clearUnusedModelCache() }
+                        showClearUnusedAlert = true
                     }
                     .controlSize(.small)
-                    .disabled(!hasUnusedCachedModels || appState.isLoadingModels)
+                    .disabled(unusedManagedModels.isEmpty || appState.isModelCacheMutationBlocked)
                 }
 
                 if appState.cachedModels.isEmpty {
@@ -1564,6 +1570,13 @@ private struct SettingsTabView: View {
                                             .padding(.vertical, 1)
                                             .background(.blue.opacity(0.14), in: Capsule())
                                             .foregroundStyle(.blue)
+                                    } else if !model.isVoiceMoreManaged {
+                                        Text("External HF Cache")
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(.secondary.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                                 Text(model.formattedSize)
@@ -1572,20 +1585,51 @@ private struct SettingsTabView: View {
                             }
                             Spacer()
                             Button(role: .destructive) {
-                                Task { await appState.deleteCachedModel(model) }
+                                modelPendingDeletion = model
                             } label: {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
-                            .disabled(appState.isLoadingModels)
+                            .disabled(appState.isModelCacheMutationBlocked)
                             .help("Delete cached model files")
                         }
                     }
                 }
+
+                Text("Clear Unused only removes unused Voice More models and never touches other Hugging Face caches.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .alert("Clear Unused Voice More Models?", isPresented: $showClearUnusedAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear Unused", role: .destructive) {
+                Task { await appState.clearUnusedModelCache() }
+            }
+        } message: {
+            let sizeText = ByteCountFormatter.string(fromByteCount: unusedManagedBytes, countStyle: .file)
+            Text("Delete \(unusedManagedModels.count) unused Voice More model(s) (\(sizeText))? Other Hugging Face models on disk will not be affected.")
+        }
+        .alert(
+            "Delete Cached Model?",
+            isPresented: Binding(
+                get: { modelPendingDeletion != nil },
+                set: { if !$0 { modelPendingDeletion = nil } }
+            ),
+            presenting: modelPendingDeletion
+        ) { model in
+            Button("Cancel", role: .cancel) {
+                modelPendingDeletion = nil
+            }
+            Button("Delete", role: .destructive) {
+                modelPendingDeletion = nil
+                Task { await appState.deleteCachedModel(model) }
+            }
+        } message: { model in
+            Text("Permanently remove \(model.id) (\(model.formattedSize)) from local disk cache?")
+        }
         .onAppear {
             appState.refreshMicrophones()
             appState.refreshModelCache()

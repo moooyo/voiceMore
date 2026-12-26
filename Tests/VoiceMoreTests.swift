@@ -578,15 +578,24 @@ final class VoiceMoreTests: XCTestCase {
         try fm.createSymbolicLink(at: modelASnap.appendingPathComponent("model.safetensors"), withDestinationURL: blobFile)
         try Data(repeating: 0xCD, count: 8_192).write(to: modelAMlxAudio.appendingPathComponent("config.bin"))
 
-        // Model B: unused cached model
-        let modelBHub = tempRoot.appendingPathComponent("models--mlx-community--Old-Model", isDirectory: true)
+        // Model B: unused Voice More preset model (should be removed by Clear Unused)
+        let modelBHub = tempRoot.appendingPathComponent("models--mlx-community--Qwen3-4B-4bit", isDirectory: true)
         try fm.createDirectory(at: modelBHub, withIntermediateDirectories: true)
         try Data(repeating: 0xEF, count: 4_096).write(to: modelBHub.appendingPathComponent("weights.bin"))
 
-        let scanned = ModelCacheManager.scanCachedModels(roots: [tempRoot])
-        XCTAssertEqual(scanned.count, 2)
+        // Model C: unrelated third-party Hugging Face model (must NEVER be removed by Clear Unused)
+        let modelCHub = tempRoot.appendingPathComponent("models--meta-llama--Llama--3.3-70B", isDirectory: true)
+        try fm.createDirectory(at: modelCHub, withIntermediateDirectories: true)
+        try Data(repeating: 0x11, count: 4_096).write(to: modelCHub.appendingPathComponent("weights.bin"))
+
+        let scanned = ModelCacheManager.scanCachedModels(
+            roots: [tempRoot],
+            configuredIDs: ["mlx-community/Qwen3-8B-4bit"]
+        )
+        XCTAssertEqual(scanned.count, 3)
 
         let qwen = try XCTUnwrap(scanned.first { $0.id == "mlx-community/Qwen3-8B-4bit" })
+        XCTAssertTrue(qwen.isVoiceMoreManaged)
         // Must include hub + metadata + mlx-audio paths
         XCTAssertEqual(qwen.paths.count, 3)
         // Must not double-count the symlink inside snapshots/
@@ -594,16 +603,24 @@ final class VoiceMoreTests: XCTestCase {
         let directBlobOnly = ModelCacheManager.directoryDiskUsage(at: modelABlobs)
         XCTAssertEqual(exactHubBlobSize, directBlobOnly)
 
-        // Delete unused models while keeping Model A
+        // Repo names containing `--` must preserve `--` inside the repo portion
+        let llama = try XCTUnwrap(scanned.first { $0.id == "meta-llama/Llama--3.3-70B" })
+        XCTAssertFalse(llama.isVoiceMoreManaged)
+
+        // Clear Unused deletes unused Voice More model B while keeping active model A AND external model C
         let freed = try ModelCacheManager.deleteUnusedModels(
             from: scanned,
             keeping: ["mlx-community/Qwen3-8B-4bit"]
         )
         XCTAssertGreaterThan(freed, 0)
 
-        let remaining = ModelCacheManager.scanCachedModels(roots: [tempRoot])
-        XCTAssertEqual(remaining.map(\.id), ["mlx-community/Qwen3-8B-4bit"])
+        let remaining = ModelCacheManager.scanCachedModels(
+            roots: [tempRoot],
+            configuredIDs: ["mlx-community/Qwen3-8B-4bit"]
+        )
+        XCTAssertEqual(Set(remaining.map(\.id)), ["mlx-community/Qwen3-8B-4bit", "meta-llama/Llama--3.3-70B"])
         XCTAssertFalse(fm.fileExists(atPath: modelBHub.path))
+        XCTAssertTrue(fm.fileExists(atPath: modelCHub.path))
     }
 
     func testWave1ChineseLocalizationStringsResolve() throws {
@@ -1067,5 +1084,93 @@ final class VoiceMoreTests: XCTestCase {
         // Switching notes inside the same app should share the entire prefix up to Window title.
         let prefixA = String(promptsA.system[..<titleIdx])
         XCTAssertTrue(promptsB.system.hasPrefix(prefixA))
+    }
+
+    func testHotkeyMonitorConsumePolicyAndForceLockedFollowUpSync() {
+        // Esc cancel and bound non-modifier shortcut triggers must be consumed; Fn+Delete and idle Esc must pass through.
+        XCTAssertTrue(HotkeyMonitor.shouldConsumeKeyDown(event: .cancelRecording, keyCode: 53))
+        XCTAssertFalse(HotkeyMonitor.shouldConsumeKeyDown(event: .cancelRecording, keyCode: 51)) // Fn+Delete
+        XCTAssertFalse(HotkeyMonitor.shouldConsumeKeyDown(event: .escapePressed, keyCode: 53))  // Idle Esc
+        XCTAssertTrue(HotkeyMonitor.shouldConsumeKeyDown(event: .startRecording(mode: .dictation, locked: true), keyCode: 17))
+        XCTAssertTrue(HotkeyMonitor.shouldConsumeKeyDown(event: .stopAndCommit, keyCode: 17))
+
+        // Selection Edit "Speak Follow-up" syncs state machine into .locked so Esc cancels and hotkey commits.
+        var sm = MultiModeHotkeyStateMachine(
+            activationMode: .holdAndDoubleTapLock,
+            dictationShortcuts: [.leftFn],
+            translationShortcuts: [.fnLeftShift]
+        )
+        sm.forceLocked(mode: .dictation)
+        XCTAssertEqual(sm.phase, .locked(mode: .dictation))
+        XCTAssertEqual(sm.handleKeyDown(keyCode: 53, flags: [], at: 1.0), .cancelRecording)
+        XCTAssertEqual(sm.phase, .idle)
+
+        sm.forceLocked(mode: .dictation)
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: 63, flags: [.maskSecondaryFn], at: 2.0), .stopAndCommit)
+        XCTAssertEqual(sm.phase, .idle)
+    }
+
+    func testStreamingVADDoesNotGrowInterimOnSilenceAndCommitsShortSpeechOnExtendedPause() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.preRollFrames = 2
+        cfg.trailingPadFrames = 3
+        cfg.minSpeechFrames = 4
+        cfg.minCommitSpeechFrames = 20
+        cfg.commitSilenceFrames = 6
+        cfg.shortSpeechCommitSilenceFrames = 12
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let speech = Array(repeating: Float(0.25), count: cfg.frameSize)
+        let silence = Array(repeating: Float(0.0), count: cfg.frameSize)
+
+        // Short speech utterance (8 frames, between minSpeechFrames=4 and minCommitSpeechFrames=20)
+        for _ in 0..<8 {
+            XCTAssertNil(chunker.push(frame: speech, speechProbability: 0.9))
+        }
+        // Feed 10 silent frames: past trailingPadFrames (3), currentSpeechSamples() must plateau and stop growing
+        for _ in 0..<3 {
+            XCTAssertNil(chunker.push(frame: silence, speechProbability: 0.05))
+        }
+        let plateauCount = chunker.currentSpeechSamples().count
+        XCTAssertEqual(plateauCount, (8 + 3) * cfg.frameSize)
+
+        for _ in 0..<7 {
+            XCTAssertNil(chunker.push(frame: silence, speechProbability: 0.05))
+            XCTAssertEqual(chunker.currentSpeechSamples().count, plateauCount)
+        }
+
+        // At 12th silent frame (shortSpeechCommitSilenceFrames), short speech commits cleanly with excess silence trimmed
+        XCTAssertNil(chunker.push(frame: silence, speechProbability: 0.05)) // 11th
+        let committed = chunker.push(frame: silence, speechProbability: 0.05) // 12th
+        XCTAssertNotNil(committed)
+        XCTAssertEqual(committed?.count, (8 + 3) * cfg.frameSize)
+        XCTAssertTrue(chunker.currentSpeechSamples().isEmpty)
+    }
+
+    func testCorrectionExtractorRejectsUnrelatedShortChatMessagesAndContinuations() {
+        // Two unrelated short chat messages typed back-to-back within 12s must NOT be learned.
+        XCTAssertTrue(CorrectionExtractor.extractCorrections(
+            inserted: "好的我马上看",
+            fieldValueAfterEdit: "等一下我先开会"
+        ).isEmpty)
+        XCTAssertTrue(CorrectionExtractor.extractCorrections(
+            inserted: "Sounds good to me",
+            fieldValueAfterEdit: "See you tomorrow"
+        ).isEmpty)
+
+        // Continuing a sentence by deleting the period and appending words must NOT poison dictionary.
+        XCTAssertTrue(CorrectionExtractor.extractCorrections(
+            inserted: "Please review the PR.",
+            fieldValueAfterEdit: "Please review the PR before 5pm."
+        ).isEmpty)
+
+        // Genuine single-term typo fix with high similarity SHOULD still be learned.
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "kuberntes",
+                fieldValueAfterEdit: "Kubernetes"
+            ),
+            [LearnedCorrection(spokenForm: "kuberntes", writtenForm: "Kubernetes")]
+        )
     }
 }

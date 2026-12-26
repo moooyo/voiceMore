@@ -163,10 +163,11 @@ final class LiveDraftSession {
                 liveDraftLogger.debug("IME marked text updated: total=\(targetText.count)")
                 return true
             }
-            // If IME already inserted marked text earlier and then disconnected, do not double-paste via keyboard.
-            if usedIMEBackend {
-                return false
-            }
+        }
+        // Once IME has written marked text in this session, never fall back to keyboard Backspace/Cmd+V
+        // (even after imeBridge transitions to .fallback), which would duplicate or delete unrelated text.
+        if usedIMEBackend {
+            return false
         }
 
         // Path B: Universal fallback via modifier-free Backspace + transient Cmd+V on .cgSessionEventTap.
@@ -223,10 +224,10 @@ final class LiveDraftSession {
                 liveDraftLogger.info("IME atomic commit succeeded: total=\(finalText.count)")
                 return true
             }
-            if usedIMEBackend {
-                await finishAsync()
-                return false
-            }
+        }
+        if usedIMEBackend {
+            await finishAsync()
+            return false
         }
 
         let applied = await apply(targetText: finalText, allowLargeRewrite: true)
@@ -236,13 +237,31 @@ final class LiveDraftSession {
 
     /// Cancels an active live draft, removing any interim text that was already inserted.
     func cancel() async {
+        guard !isClosed else { return }
+        let shouldClearKeyboardDraft = !usedIMEBackend && !insertedText.isEmpty && !hasUserIntervened
+        let textToClear = insertedText
+        isClosed = true
+
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+
         if let imeBridge {
             await imeBridge.cancel()
         }
-        if !usedIMEBackend && !insertedText.isEmpty && !hasUserIntervened {
-            _ = await apply(targetText: "", allowLargeRewrite: true)
+        if shouldClearKeyboardDraft,
+           AXIsProcessTrusted(),
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID {
+            let diff = DraftDiff.compute(from: textToClear, to: "")
+            for _ in 0..<diff.deleteGraphemes {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { break }
+                postKey(virtualKey: CGKeyCode(kVK_Delete), flags: [])
+                try? await Task.sleep(for: .milliseconds(4))
+            }
+            insertedText = ""
         }
-        finish()
+        restoreClipboardIfNeeded()
     }
 
     /// Closes the session asynchronously, ensuring IME input source restoration completes cleanly.
@@ -269,7 +288,12 @@ final class LiveDraftSession {
             }
         }
 
+        restoreClipboardIfNeeded()
+    }
+
+    private func restoreClipboardIfNeeded() {
         guard hasMutatedClipboard, let snapshot = savedClipboard else { return }
+        hasMutatedClipboard = false
         let expectedChangeCount = lastInjectedChangeCount
         let pasteboard = NSPasteboard.general
 

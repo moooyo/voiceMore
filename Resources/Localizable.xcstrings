@@ -1201,6 +1201,38 @@
         }
       }
     },
+    "Clear Unused Voice More Models?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Unused Voice More Models?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理未使用的 Voice More 模型？"
+          }
+        }
+      }
+    },
+    "Clear Unused only removes unused Voice More models and never touches other Hugging Face caches.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Unused only removes unused Voice More models and never touches other Hugging Face caches."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「清理未用」仅删除未使用的 Voice More 模型，不会触碰其他 Hugging Face 缓存。"
+          }
+        }
+      }
+    },
     "Click the box below, hold %@, and speak naturally—even with filler words or mid-sentence corrections.": {
       "localizations": {
         "en": {
@@ -1377,6 +1409,22 @@
         }
       }
     },
+    "Copied to clipboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied to clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制到剪贴板"
+          }
+        }
+      }
+    },
     "Copy": {
       "localizations": {
         "en": {
@@ -1501,6 +1549,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "准备数据库语句失败：%@"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
+          }
+        }
+      }
+    },
+    "Delete %lld unused Voice More model(s) (%@)? Other Hugging Face models on disk will not be affected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %lld unused Voice More model(s) (%@)? Other Hugging Face models on disk will not be affected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定删除 %lld 个未使用的 Voice More 模型（共 %@）？磁盘上其他 Hugging Face 模型不受影响。"
+          }
+        }
+      }
+    },
+    "Delete Cached Model?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Cached Model?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除已缓存的模型？"
           }
         }
       }
@@ -2013,6 +2109,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出 CSV…"
+          }
+        }
+      }
+    },
+    "External HF Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External HF Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部 HF 缓存"
           }
         }
       }
@@ -3645,6 +3757,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已暂停"
+          }
+        }
+      }
+    },
+    "Permanently remove %@ (%@) from local disk cache?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently remove %@ (%@) from local disk cache?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定从本地磁盘缓存中永久删除 %@（%@）？"
           }
         }
       }

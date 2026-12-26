@@ -97,16 +97,25 @@ final class AudioRecorder: @unchecked Sendable {
     static let targetSampleRate: Double = 16_000
 
     private let lock = NSLock()
+    private let reconfigureQueue = DispatchQueue(label: "com.voicemore.audio.reconfigure", qos: .userInitiated)
     private var engine: AVAudioEngine?
+    private var configChangeObserver: NSObjectProtocol?
+    private var configGeneration: UInt64 = 0
+    private var activeConfig = AudioCaptureConfig()
     private var samples: [Float] = []
     private var drainedCount: Int = 0
     private var isRecording = false
     private var activeWhisperMode = false
     private var activeVoiceProcessing = false
     private var converter: AVAudioConverter?
+    private var converterSourceFormat: AVAudioFormat?
     private var monoDownmixFormat: AVAudioFormat?
     private var targetFormat: AVAudioFormat?
     private var levelHandler: (@Sendable (Float) -> Void)?
+
+    deinit {
+        tearDownEngine()
+    }
 
     var isVoiceProcessingActive: Bool {
         lock.withLock { activeVoiceProcessing }
@@ -118,43 +127,6 @@ final class AudioRecorder: @unchecked Sendable {
     ) throws {
         stopAndDiscard()
 
-        let newEngine = AVAudioEngine()
-        let inputNode = newEngine.inputNode
-        let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
-
-        var vpioEnabled = false
-        if config.backgroundAudioMode == .voiceProcessing {
-            do {
-                try inputNode.setVoiceProcessingEnabled(true)
-                // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
-                inputNode.isVoiceProcessingAGCEnabled = false
-                inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
-                    enableAdvancedDucking: false,
-                    duckingLevel: .min
-                )
-                vpioEnabled = true
-            } catch {
-                // Fall back cleanly to raw HAL input if VPIO cannot attach to the active hardware route.
-                vpioEnabled = false
-            }
-        }
-
-        if let deviceID = requestedDeviceID {
-            let applied = applyInputDevice(deviceID, to: inputNode)
-            if !applied && vpioEnabled {
-                // Some external / aggregate devices reject device switching on VoiceProcessingIO;
-                // fall back to standard HAL unit so the user's explicit microphone selection works.
-                try? inputNode.setVoiceProcessingEnabled(false)
-                vpioEnabled = false
-                _ = applyInputDevice(deviceID, to: inputNode)
-            }
-        }
-
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw AudioRecorderError.invalidInputFormat
-        }
-
         guard let target = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: Self.targetSampleRate,
@@ -164,45 +136,108 @@ final class AudioRecorder: @unchecked Sendable {
             throw AudioRecorderError.converterCreationFailed
         }
 
-        // If hardware or VPIO presents >1 channel without a standard layout, downmix to mono Float32 first
-        // so AVAudioConverter always constructs cleanly across multi-channel interfaces and Mac mic arrays.
-        let directConverter = inputFormat.channelCount == 1
-            ? AVAudioConverter(from: inputFormat, to: target)
-            : nil
-
-        let converterToUse: AVAudioConverter
-        let downmixFormat: AVAudioFormat?
-        if let directConverter {
-            converterToUse = directConverter
-            downmixFormat = nil
-        } else {
-            guard let mono = AVAudioFormat(
-                commonFormat: .pcmFormatFloat32,
-                sampleRate: inputFormat.sampleRate,
-                channels: 1,
-                interleaved: false
-            ), let monoConv = AVAudioConverter(from: mono, to: target) else {
-                throw AudioRecorderError.converterCreationFailed
-            }
-            converterToUse = monoConv
-            downmixFormat = mono
-        }
-
-        lock.withLock {
-            self.engine = newEngine
+        let gen: UInt64 = lock.withLock {
+            self.configGeneration &+= 1
+            self.activeConfig = config
             self.samples.removeAll(keepingCapacity: true)
             self.samples.reserveCapacity(Int(Self.targetSampleRate * 15))
             self.drainedCount = 0
             self.isRecording = true
             self.activeWhisperMode = config.whisperMode
-            self.activeVoiceProcessing = vpioEnabled
-            self.converter = converterToUse
-            self.monoDownmixFormat = downmixFormat
+            self.activeVoiceProcessing = false
+            self.converter = nil
+            self.converterSourceFormat = nil
+            self.monoDownmixFormat = nil
             self.targetFormat = target
             self.levelHandler = onLevel
+            return self.configGeneration
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+        do {
+            try startCaptureEngine(config: config, generation: gen)
+        } catch {
+            stopAndDiscard()
+            throw error
+        }
+    }
+
+    private func startCaptureEngine(config: AudioCaptureConfig, generation: UInt64) throws {
+        if config.backgroundAudioMode == .voiceProcessing {
+            do {
+                try attachAndStartEngine(config: config, useVPIO: true, generation: generation)
+                return
+            } catch {
+                // VPIO can fail at prepare()/start() on Bluetooth/AirPods, input-only mics, or
+                // virtual/aggregate devices; retry on a clean AVAudioEngine with raw HAL input.
+                tearDownEngine()
+            }
+        }
+        try attachAndStartEngine(config: config, useVPIO: false, generation: generation)
+    }
+
+    private func attachAndStartEngine(
+        config: AudioCaptureConfig,
+        useVPIO: Bool,
+        generation: UInt64
+    ) throws {
+        let newEngine = AVAudioEngine()
+        let inputNode = newEngine.inputNode
+        let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
+
+        // Apply an explicit microphone BEFORE enabling VPIO so VPIO never binds to an unintended
+        // default Bluetooth headset (forcing A2DP -> HFP) when the user picked another mic.
+        if let deviceID = requestedDeviceID {
+            let applied = applyInputDevice(deviceID, to: inputNode)
+            if !applied && useVPIO {
+                throw AudioRecorderError.invalidInputFormat
+            }
+        }
+
+        if useVPIO {
+            try inputNode.setVoiceProcessingEnabled(true)
+            // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
+            inputNode.isVoiceProcessingAGCEnabled = false
+            inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+                enableAdvancedDucking: false,
+                duckingLevel: .min
+            )
+            // Re-assert explicit device if needed after VPIO unit swap; fail cleanly to raw HAL if rejected.
+            if let deviceID = requestedDeviceID, !applyInputDevice(deviceID, to: inputNode) {
+                throw AudioRecorderError.invalidInputFormat
+            }
+        }
+
+        let probeFormat = inputNode.outputFormat(forBus: 0)
+        guard probeFormat.sampleRate > 0, probeFormat.channelCount > 0 else {
+            throw AudioRecorderError.invalidInputFormat
+        }
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: newEngine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.scheduleConfigurationRecovery(forGeneration: generation)
+        }
+
+        let stillValid: Bool = lock.withLock {
+            guard isRecording, configGeneration == generation else { return false }
+            self.engine = newEngine
+            self.configChangeObserver = observer
+            self.activeVoiceProcessing = useVPIO
+            self.converter = nil
+            self.converterSourceFormat = nil
+            self.monoDownmixFormat = nil
+            return true
+        }
+        guard stillValid else {
+            NotificationCenter.default.removeObserver(observer)
+            return
+        }
+
+        // Pass `format: nil` so AVAudioInputNode uses its native hardware/VPIO format and never
+        // raises an NSException or -10868 when a custom mic or Bluetooth route changes sample rates.
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             self?.handleInputBuffer(buffer)
         }
 
@@ -210,8 +245,24 @@ final class AudioRecorder: @unchecked Sendable {
         do {
             try newEngine.start()
         } catch {
-            stopAndDiscard()
+            tearDownEngine()
             throw error
+        }
+    }
+
+    private func scheduleConfigurationRecovery(forGeneration generation: UInt64) {
+        reconfigureQueue.asyncAfter(deadline: .now() + .milliseconds(120)) { [weak self] in
+            guard let self else { return }
+            let configToRestore: AudioCaptureConfig? = self.lock.withLock {
+                guard self.isRecording, self.configGeneration == generation else { return nil }
+                if let eng = self.engine, eng.isRunning {
+                    return nil
+                }
+                return self.activeConfig
+            }
+            guard let configToRestore else { return }
+            self.tearDownEngine()
+            try? self.startCaptureEngine(config: configToRestore, generation: generation)
         }
     }
 
@@ -227,12 +278,16 @@ final class AudioRecorder: @unchecked Sendable {
 
     /// Stops recording and returns any undrained tail samples alongside the full captured buffer and duration.
     func stopAndDrainRemaining() -> (remainingSamples: [Float], allSamples: [Float], totalDurationSeconds: Double) {
+        lock.withLock {
+            configGeneration &+= 1
+            isRecording = false
+        }
         tearDownEngine()
 
         return lock.withLock {
-            isRecording = false
             activeVoiceProcessing = false
             converter = nil
+            converterSourceFormat = nil
             monoDownmixFormat = nil
             targetFormat = nil
             levelHandler = nil
@@ -251,12 +306,16 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     func stop() -> RecordedAudio {
+        lock.withLock {
+            configGeneration &+= 1
+            isRecording = false
+        }
         tearDownEngine()
 
         let (rawSamples, whisper): ([Float], Bool) = lock.withLock {
-            isRecording = false
             activeVoiceProcessing = false
             converter = nil
+            converterSourceFormat = nil
             monoDownmixFormat = nil
             targetFormat = nil
             levelHandler = nil
@@ -278,11 +337,15 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     func stopAndDiscard() {
+        lock.withLock {
+            configGeneration &+= 1
+            isRecording = false
+        }
         tearDownEngine()
         lock.withLock {
-            isRecording = false
             activeVoiceProcessing = false
             converter = nil
+            converterSourceFormat = nil
             monoDownmixFormat = nil
             targetFormat = nil
             levelHandler = nil
@@ -294,10 +357,15 @@ final class AudioRecorder: @unchecked Sendable {
     // MARK: - Private Helpers
 
     private func tearDownEngine() {
-        let currentEngine: AVAudioEngine? = lock.withLock {
+        let (currentEngine, observer): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
             let eng = engine
+            let obs = configChangeObserver
             engine = nil
-            return eng
+            configChangeObserver = nil
+            return (eng, obs)
+        }
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
         }
         guard let currentEngine else { return }
         currentEngine.inputNode.removeTap(onBus: 0)
@@ -321,6 +389,11 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func handleInputBuffer(_ buffer: AVAudioPCMBuffer) {
+        let incomingFormat = buffer.format
+        guard buffer.frameLength > 0, incomingFormat.sampleRate > 0, incomingFormat.channelCount > 0 else {
+            return
+        }
+
         let (conv, downmixFmt, target, whisper, handler): (
             AVAudioConverter?,
             AVAudioFormat?,
@@ -328,8 +401,14 @@ final class AudioRecorder: @unchecked Sendable {
             Bool,
             (@Sendable (Float) -> Void)?
         ) = lock.withLock {
-            guard isRecording else { return (nil, nil, nil, false, nil) }
-            return (converter, monoDownmixFormat, targetFormat, activeWhisperMode, levelHandler)
+            guard isRecording, let target = targetFormat else { return (nil, nil, nil, false, nil) }
+            if converter == nil || !formatsMatch(converterSourceFormat, incomingFormat) {
+                let (builtConv, builtDownmix) = Self.makeConverter(from: incomingFormat, to: target)
+                converter = builtConv
+                converterSourceFormat = incomingFormat
+                monoDownmixFormat = builtDownmix
+            }
+            return (converter, monoDownmixFormat, target, activeWhisperMode, levelHandler)
         }
         guard let conv, let target else { return }
 
@@ -381,6 +460,33 @@ final class AudioRecorder: @unchecked Sendable {
             }
         }
         handler?(level)
+    }
+
+    private func formatsMatch(_ lhs: AVAudioFormat?, _ rhs: AVAudioFormat) -> Bool {
+        guard let lhs else { return false }
+        return lhs.sampleRate == rhs.sampleRate
+            && lhs.channelCount == rhs.channelCount
+            && lhs.commonFormat == rhs.commonFormat
+            && lhs.isInterleaved == rhs.isInterleaved
+    }
+
+    private static func makeConverter(
+        from inputFormat: AVAudioFormat,
+        to target: AVAudioFormat
+    ) -> (AVAudioConverter?, AVAudioFormat?) {
+        if inputFormat.channelCount == 1,
+           let direct = AVAudioConverter(from: inputFormat, to: target) {
+            return (direct, nil)
+        }
+        guard let mono = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: inputFormat.sampleRate,
+            channels: 1,
+            interleaved: false
+        ), let monoConv = AVAudioConverter(from: mono, to: target) else {
+            return (nil, nil)
+        }
+        return (monoConv, mono)
     }
 
     private func downmixToMonoFloat32(_ buffer: AVAudioPCMBuffer, format: AVAudioFormat) -> AVAudioPCMBuffer? {

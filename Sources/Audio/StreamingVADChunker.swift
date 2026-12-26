@@ -12,6 +12,7 @@ struct StreamingVADChunker: Sendable {
         var minSpeechFrames: Int = 5        // ~160 ms minimum valid speech
         var minCommitSpeechFrames: Int = 32 // ~1.02 s speech before mid-recording commit
         var commitSilenceFrames: Int = 18   // ~576 ms pause triggers mid-recording commit
+        var shortSpeechCommitSilenceFrames: Int = 36 // ~1.15 s pause commits short 0.2s–1.0s utterances cleanly
         var maxSegmentFrames: Int = 625     // ~20.0 s hard split for uninterrupted speech
 
         static let standard = Config()
@@ -26,6 +27,7 @@ struct StreamingVADChunker: Sendable {
             minSpeechFrames: 4,
             minCommitSpeechFrames: 24,
             commitSilenceFrames: 18,
+            shortSpeechCommitSilenceFrames: 36,
             maxSegmentFrames: 625
         )
     }
@@ -47,12 +49,19 @@ struct StreamingVADChunker: Sendable {
     }
 
     /// Snapshot of currently buffered uncommitted speech samples for live interim ASR preview.
+    /// Excludes excess trailing silence beyond `trailingPadFrames` so silence pauses never grow
+    /// the interim sample count or trigger redundant MLX ASR passes.
     func currentSpeechSamples() -> [Float] {
         guard inSpeech, speechFrameCount >= config.minSpeechFrames else { return [] }
-        let total = currentFrames.reduce(0) { $0 + $1.count }
+        let trimCount = max(0, consecutiveSilenceFrames - config.trailingPadFrames)
+        let activeCount = max(0, currentFrames.count - trimCount)
+        guard activeCount > 0 else { return [] }
+
+        let slice = currentFrames.prefix(activeCount)
+        let total = slice.reduce(0) { $0 + $1.count }
         var flattened: [Float] = []
         flattened.reserveCapacity(total)
-        for frame in currentFrames {
+        for frame in slice {
             flattened.append(contentsOf: frame)
         }
         return flattened
@@ -92,7 +101,7 @@ struct StreamingVADChunker: Sendable {
 
         // Hard-split marathon monologues with no pauses so latency stays bounded
         if currentFrames.count >= config.maxSegmentFrames {
-            return finalizeCurrentSegment(trimExcessSilence: false)
+            return finalizeCurrentSegment(trimExcessSilence: true)
         }
 
         // Natural pause detected
@@ -105,7 +114,11 @@ struct StreamingVADChunker: Sendable {
                 resetCurrent()
                 return nil
             }
-            // Short speech (0.2s–1.0s) followed by a pause: keep buffered until more speech or flush()
+            // Short speech (0.2s–1.0s) followed by an extended pause: commit cleanly instead of
+            // accumulating silence indefinitely.
+            if consecutiveSilenceFrames >= config.shortSpeechCommitSilenceFrames {
+                return finalizeCurrentSegment(trimExcessSilence: true)
+            }
         }
 
         return nil

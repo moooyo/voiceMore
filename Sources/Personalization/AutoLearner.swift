@@ -115,11 +115,28 @@ enum CorrectionExtractor {
             return []
         }
 
-        // Require meaningful shared surrounding context unless the entire dictation itself was a single short term.
-        let sharedContext = origStart + (origChars.count - origEnd)
-        let isSingleTerm = origChars.count <= 20
-        guard isSingleTerm || sharedContext >= 2 else {
+        // Reject pure sentence continuations or deletions where the original word was preserved
+        // verbatim and extra words were merely appended/removed (e.g. "PR" -> "PR before 5pm").
+        let spokenLower = spokenRaw.lowercased()
+        let writtenLower = writtenRaw.lowercased()
+        if writtenLower.hasPrefix(spokenLower + " ")
+            || writtenLower.hasSuffix(" " + spokenLower)
+            || spokenLower.hasPrefix(writtenLower + " ")
+            || spokenLower.hasSuffix(" " + writtenLower) {
             return []
+        }
+
+        // Require meaningful shared surrounding context unless the entire dictation was a single
+        // short term that still resembles the edited term (prevents learning two unrelated chat
+        // messages typed back-to-back in the same input box).
+        let sharedContext = origStart + (origChars.count - origEnd)
+        if sharedContext < 2 {
+            let isCompactSingleTerm = origChars.count <= 12
+                && !spokenRaw.contains(where: { $0.isWhitespace })
+                && !writtenRaw.contains(where: { $0.isWhitespace })
+            guard isCompactSingleTerm && hasReasonableSimilarity(spokenLower, writtenLower) else {
+                return []
+            }
         }
 
         // Ignore purely numeric edits (e.g. user changing "3点" to "4点").
@@ -128,6 +145,26 @@ enum CorrectionExtractor {
         }
 
         return [LearnedCorrection(spokenForm: spokenRaw, writtenForm: writtenRaw)]
+    }
+
+    private static func hasReasonableSimilarity(_ a: String, _ b: String) -> Bool {
+        let aChars = Array(a)
+        let bChars = Array(b)
+        let maxLen = max(aChars.count, bChars.count)
+        guard maxLen > 0 else { return false }
+
+        // Require normalized Levenshtein distance <= 0.5 (e.g. "kuberntes"->"kubernetes", "王晓明"->"王小明").
+        var prev = Array(0...bChars.count)
+        var curr = Array(repeating: 0, count: bChars.count + 1)
+        for i in 1...aChars.count {
+            curr[0] = i
+            for j in 1...bChars.count {
+                let cost = aChars[i - 1] == bChars[j - 1] ? 0 : 1
+                curr[j] = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            }
+            swap(&prev, &curr)
+        }
+        return Double(prev[bChars.count]) / Double(maxLen) <= 0.5
     }
 
     private static func isASCIIWordChar(_ ch: Character) -> Bool {
@@ -174,12 +211,24 @@ final class PostDictationEditObserver {
             return
         }
 
+        let initialElement = Self.copyFocusedElement(pid: targetPID)
+
         observationTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delaySeconds))
             guard !Task.isCancelled, self != nil else { return }
 
-            // Only read if the same app is still active or still exposes a non-secure focused field.
-            guard let fieldValue = Self.readFocusedFieldValue(pid: targetPID) else { return }
+            // Only read when the original target app is still frontmost so unrelated apps/fields aren't diffed.
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
+                return
+            }
+
+            // Perform cross-process AX IPC off MainActor so a stalled Electron/browser window never freezes UI.
+            nonisolated(unsafe) let capturedInitialElement = initialElement
+            let fieldValue = await Task.detached(priority: .utility) {
+                Self.readFocusedFieldValue(pid: targetPID, expectedElement: capturedInitialElement)
+            }.value
+            guard !Task.isCancelled, let fieldValue else { return }
+
             let corrections = CorrectionExtractor.extractCorrections(
                 inserted: insertedText,
                 fieldValueAfterEdit: fieldValue
@@ -189,7 +238,7 @@ final class PostDictationEditObserver {
         }
     }
 
-    private static func readFocusedFieldValue(pid: pid_t) -> String? {
+    private nonisolated static func copyFocusedElement(pid: pid_t) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(pid)
         var focusedValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
@@ -199,13 +248,40 @@ final class PostDictationEditObserver {
         ) == .success, let focusedValue else {
             return nil
         }
-        let element = focusedValue as! AXUIElement
+        return (focusedValue as! AXUIElement)
+    }
 
-        // Never inspect password / secure fields.
+    private nonisolated static func isSecureTextElement(_ element: AXUIElement) -> Bool {
+        var subroleValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleValue) == .success,
+           let subrole = subroleValue as? String,
+           subrole == (kAXSecureTextFieldSubrole as String) {
+            return true
+        }
         var roleValue: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleValue) == .success,
            let role = roleValue as? String,
-           role == "AXSecureTextField" {
+           role == (kAXSecureTextFieldSubrole as String) {
+            return true
+        }
+        return false
+    }
+
+    private nonisolated static func readFocusedFieldValue(
+        pid: pid_t,
+        expectedElement: AXUIElement?
+    ) -> String? {
+        guard let element = copyFocusedElement(pid: pid) else {
+            return nil
+        }
+
+        // If the user moved focus to a different text box in the same app (e.g. URL bar / another chat), skip.
+        if let expectedElement, !CFEqual(expectedElement, element) {
+            return nil
+        }
+
+        // Never inspect password / secure fields (AXSecureTextField is a Subrole on AXTextField).
+        if isSecureTextElement(element) {
             return nil
         }
 

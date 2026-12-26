@@ -17,6 +17,7 @@ final class IMELiveBridge {
     }
 
     let sessionID: String = UUID().uuidString
+    private static var currentOwnerSessionID: String?
     private let targetPID: pid_t
     private(set) var state: State = .idle
     private var previousInputSourceID: String?
@@ -27,7 +28,12 @@ final class IMELiveBridge {
     private var sequence: Int = 0
     private var activationTask: Task<Bool, Never>?
     private var readyContinuation: CheckedContinuation<Bool, Never>?
+    private var readyToken: UInt64 = 0
+    private var readyRetryTask: Task<Void, Never>?
+    private var readyTimeoutTask: Task<Void, Never>?
     private var ackContinuation: CheckedContinuation<Bool, Never>?
+    private var ackToken: UInt64 = 0
+    private var ackTimeoutTask: Task<Void, Never>?
     private var expectedAckKind: String?
     private let onUserInterrupted: () -> Void
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
@@ -160,13 +166,15 @@ final class IMELiveBridge {
 
         sawClientReady = false
         didNudge = false
+        Self.currentOwnerSessionID = sessionID
+        // Mark before awaiting selectInputSource so cancellation mid-switch still triggers restoration.
+        didSwitchInputSource = true
         let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
         guard switched, !Task.isCancelled, state == .activating else {
             imeBridgeLogger.notice("Failed to select VoiceMoreIME; falling back to keyboard injection")
             await teardownAndRestore(clearMarked: false, nextState: .fallback)
             return false
         }
-        didSwitchInputSource = true
 
         // Allow any transient 1ms activate->deactivate bounce from CJK-to-CJK switching to settle
         // before probing the active client.
@@ -261,7 +269,12 @@ final class IMELiveBridge {
     }
 
     private func probeClientReady(timeoutMs: Int, failFastOnNoClient: Bool) async -> Bool {
-        await withCheckedContinuation { continuation in
+        readyToken &+= 1
+        let token = readyToken
+        readyRetryTask?.cancel()
+        readyTimeoutTask?.cancel()
+
+        return await withCheckedContinuation { continuation in
             self.readyFailFast = failFastOnNoClient
             self.readyContinuation = continuation
 
@@ -271,9 +284,11 @@ final class IMELiveBridge {
             )
 
             if timeoutMs > 160 {
-                Task { @MainActor [weak self] in
+                self.readyRetryTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(120))
-                    guard let self, self.readyContinuation != nil else { return }
+                    guard !Task.isCancelled, let self,
+                          self.readyToken == token,
+                          self.readyContinuation != nil else { return }
                     self.post(
                         IMEBridge.NotificationName.ping,
                         userInfo: [IMEBridge.Key.sessionID: self.sessionID]
@@ -281,11 +296,16 @@ final class IMELiveBridge {
                 }
             }
 
-            Task { @MainActor [weak self] in
+            self.readyTimeoutTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(timeoutMs))
-                guard let self, let pending = self.readyContinuation else { return }
+                guard !Task.isCancelled, let self,
+                      self.readyToken == token,
+                      let pending = self.readyContinuation else { return }
                 self.readyContinuation = nil
                 self.readyFailFast = false
+                self.readyRetryTask?.cancel()
+                self.readyRetryTask = nil
+                self.readyTimeoutTask = nil
                 pending.resume(returning: false)
             }
         }
@@ -297,16 +317,23 @@ final class IMELiveBridge {
         userInfo: [AnyHashable: Any],
         timeoutMs: Int
     ) async -> Bool {
-        await withCheckedContinuation { continuation in
+        ackToken &+= 1
+        let token = ackToken
+        ackTimeoutTask?.cancel()
+
+        return await withCheckedContinuation { continuation in
             self.expectedAckKind = ackKind
             self.ackContinuation = continuation
             self.post(name, userInfo: userInfo)
 
-            Task { @MainActor [weak self] in
+            self.ackTimeoutTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(timeoutMs))
-                guard let self, let pending = self.ackContinuation else { return }
+                guard !Task.isCancelled, let self,
+                      self.ackToken == token,
+                      let pending = self.ackContinuation else { return }
                 self.ackContinuation = nil
                 self.expectedAckKind = nil
+                self.ackTimeoutTask = nil
                 pending.resume(returning: false)
             }
         }
@@ -314,13 +341,24 @@ final class IMELiveBridge {
 
     private func teardownAndRestore(clearMarked: Bool, nextState: State) async {
         let wasActive = (state == .active)
-        state = nextState
+        if state != .closed {
+            state = nextState
+        }
 
+        readyToken &+= 1
+        readyRetryTask?.cancel()
+        readyRetryTask = nil
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
         if let pending = readyContinuation {
             readyContinuation = nil
             readyFailFast = false
             pending.resume(returning: false)
         }
+
+        ackToken &+= 1
+        ackTimeoutTask?.cancel()
+        ackTimeoutTask = nil
         if let pending = ackContinuation {
             ackContinuation = nil
             expectedAckKind = nil
@@ -332,28 +370,43 @@ final class IMELiveBridge {
                 IMEBridge.NotificationName.cancel,
                 userInfo: [IMEBridge.Key.sessionID: sessionID]
             )
-            try? await Task.sleep(for: .milliseconds(30))
+            // Use an uncancelled task so brief settle still executes when invoked from a cancelled Task.
+            await Task { try? await Task.sleep(for: .milliseconds(30)) }.value
         }
 
         removeObservers()
 
         if didSwitchInputSource {
             didSwitchInputSource = false
-            if let restoreID = previousInputSourceID {
-                _ = await InputSourceSwitcher.selectInputSource(id: restoreID)
-                if didNudge || InputSourceSwitcher.isInputMethod(id: restoreID) {
-                    let restoreTargetPID = resolvedTargetPIDForRestore()
-                    if restoreTargetPID > 0 {
-                        post(
-                            IMEBridge.NotificationName.nudge,
-                            userInfo: [IMEBridge.Key.targetPID: NSNumber(value: restoreTargetPID)]
-                        )
-                        try? await Task.sleep(for: .milliseconds(40))
+            let stillOwnsIME = (Self.currentOwnerSessionID == nil || Self.currentOwnerSessionID == sessionID)
+            if stillOwnsIME {
+                Self.currentOwnerSessionID = nil
+                let restoreID = previousInputSourceID
+                let needsNudge = didNudge
+                let restoreTargetPID = resolvedTargetPIDForRestore()
+                // Run TIS restore in an uncancelled Task so CJK retry sleeps don't short-circuit
+                // when teardownAndRestore is triggered by cancelling activationTask.
+                await Task { @MainActor in
+                    if let restoreID {
+                        _ = await InputSourceSwitcher.selectInputSource(id: restoreID)
+                        if needsNudge || InputSourceSwitcher.isInputMethod(id: restoreID) {
+                            if restoreTargetPID > 0 {
+                                DistributedNotificationCenter.default().postNotificationName(
+                                    IMEBridge.NotificationName.nudge,
+                                    object: nil,
+                                    userInfo: [IMEBridge.Key.targetPID: NSNumber(value: restoreTargetPID)],
+                                    deliverImmediately: true
+                                )
+                                try? await Task.sleep(for: .milliseconds(40))
+                            }
+                        }
                     }
-                }
+                    if Self.currentOwnerSessionID == nil {
+                        InputSourceSwitcher.clearRestoreTarget()
+                    }
+                }.value
             }
             didNudge = false
-            InputSourceSwitcher.clearRestoreTarget()
         }
     }
 
@@ -373,6 +426,10 @@ final class IMELiveBridge {
                 if hasClient, let pending = self.readyContinuation {
                     self.readyContinuation = nil
                     self.readyFailFast = false
+                    self.readyRetryTask?.cancel()
+                    self.readyRetryTask = nil
+                    self.readyTimeoutTask?.cancel()
+                    self.readyTimeoutTask = nil
                     pending.resume(returning: true)
                 }
             }
@@ -392,11 +449,19 @@ final class IMELiveBridge {
                     if let pending = self.readyContinuation {
                         self.readyContinuation = nil
                         self.readyFailFast = false
+                        self.readyRetryTask?.cancel()
+                        self.readyRetryTask = nil
+                        self.readyTimeoutTask?.cancel()
+                        self.readyTimeoutTask = nil
                         pending.resume(returning: true)
                     }
                 } else if self.readyFailFast, let pending = self.readyContinuation {
                     self.readyContinuation = nil
                     self.readyFailFast = false
+                    self.readyRetryTask?.cancel()
+                    self.readyRetryTask = nil
+                    self.readyTimeoutTask?.cancel()
+                    self.readyTimeoutTask = nil
                     pending.resume(returning: false)
                 }
             }
@@ -419,6 +484,8 @@ final class IMELiveBridge {
                 }
                 self.ackContinuation = nil
                 self.expectedAckKind = nil
+                self.ackTimeoutTask?.cancel()
+                self.ackTimeoutTask = nil
                 pending.resume(returning: ok)
             }
         }
