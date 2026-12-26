@@ -1173,4 +1173,96 @@ final class VoiceMoreTests: XCTestCase {
             [LearnedCorrection(spokenForm: "kuberntes", writtenForm: "Kubernetes")]
         )
     }
+
+    func testSpeculativeDraftModelMappingMatchesCompatibleQwen3ModelsOnly() {
+        XCTAssertEqual(
+            ModelCatalog.draftModelID(for: "mlx-community/Qwen3-8B-4bit"),
+            ModelCatalog.defaultDraftLLMID
+        )
+        XCTAssertEqual(
+            ModelCatalog.draftModelID(for: "mlx-community/Qwen3-8B-6bit"),
+            ModelCatalog.defaultDraftLLMID
+        )
+        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3-4B-4bit"))
+        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3.5-4B-4bit"))
+        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3.5-9B-6bit"))
+    }
+
+    func testSilenceVerifiedInterimTailReuseSafetyPredicate() {
+        // Safe: >=5 silence frames (160ms), zero new voiced frames, interim already saw >=3 silence frames (96ms)
+        XCTAssertTrue(
+            LocalASREngine.canReuseSilenceVerifiedInterim(
+                rawInterimText: "现在看一下输入法",
+                currentTrailingSilenceFrames: 5,
+                currentSpeechFrames: 30,
+                lastInterimSpeechFrames: 30,
+                lastInterimTrailingSilenceFrames: 3
+            )
+        )
+        // Unsafe: user released mid-speech (trailing silence < 5 frames)
+        XCTAssertFalse(
+            LocalASREngine.canReuseSilenceVerifiedInterim(
+                rawInterimText: "现在看一下输入",
+                currentTrailingSilenceFrames: 2,
+                currentSpeechFrames: 30,
+                lastInterimSpeechFrames: 30,
+                lastInterimTrailingSilenceFrames: 3
+            )
+        )
+        // Unsafe: new speech occurred after the last interim pass
+        XCTAssertFalse(
+            LocalASREngine.canReuseSilenceVerifiedInterim(
+                rawInterimText: "现在看一下",
+                currentTrailingSilenceFrames: 6,
+                currentSpeechFrames: 34,
+                lastInterimSpeechFrames: 30,
+                lastInterimTrailingSilenceFrames: 3
+            )
+        )
+        // Unsafe: last interim pass ran before trailing silence settled (fast-speech cutoff risk)
+        XCTAssertFalse(
+            LocalASREngine.canReuseSilenceVerifiedInterim(
+                rawInterimText: "现在看一下输入法",
+                currentTrailingSilenceFrames: 6,
+                currentSpeechFrames: 30,
+                lastInterimSpeechFrames: 30,
+                lastInterimTrailingSilenceFrames: 1
+            )
+        )
+    }
+
+    func testQwen3DecodedTextParserStripsLanguagePrefix() {
+        let auto = LocalASREngine.parseQwen3DecodedText("language Chinese<asr_text>现在看一下输入法", forcedLanguage: nil)
+        XCTAssertEqual(auto.language, "Chinese")
+        XCTAssertEqual(auto.text, "现在看一下输入法")
+
+        let forced = LocalASREngine.parseQwen3DecodedText("  hello world  ", forcedLanguage: "English")
+        XCTAssertEqual(forced.language, "English")
+        XCTAssertEqual(forced.text, "hello world")
+
+        let fallback = LocalASREngine.parseQwen3DecodedText("plain text", forcedLanguage: nil)
+        XCTAssertEqual(fallback.language, "English")
+        XCTAssertEqual(fallback.text, "plain text")
+    }
+
+    func testStreamingVADTracksTrailingSilenceAndCommitsAt448msPause() {
+        var chunker = StreamingVADChunker(config: .standard)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 14)
+
+        let frame = Array(repeating: Float(0.15), count: 512)
+        for _ in 0..<32 {
+            XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.90))
+        }
+        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 32)
+        XCTAssertEqual(chunker.trailingSilenceFrames, 0)
+
+        for i in 1...13 {
+            XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.05))
+            XCTAssertEqual(chunker.trailingSilenceFrames, i)
+        }
+        // 14th silence frame (~448ms) commits the segment
+        XCTAssertNotNil(chunker.push(frame: frame, speechProbability: 0.05))
+        XCTAssertEqual(chunker.trailingSilenceFrames, 0)
+        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 0)
+    }
 }

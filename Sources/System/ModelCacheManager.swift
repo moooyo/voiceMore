@@ -66,6 +66,7 @@ enum ModelCacheManager {
     static var catalogModelIDs: Set<String> {
         var ids = Set(ModelCatalog.asrPresets.map(\.id))
         ids.formUnion(ModelCatalog.llmPresets.map(\.id))
+        ids.insert(ModelCatalog.defaultDraftLLMID)
         ids.insert(ModelCatalog.defaultVADID)
         return ids
     }

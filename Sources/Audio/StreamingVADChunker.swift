@@ -11,7 +11,7 @@ struct StreamingVADChunker: Sendable {
         var trailingPadFrames: Int = 4      // ~128 ms after speech ends
         var minSpeechFrames: Int = 5        // ~160 ms minimum valid speech
         var minCommitSpeechFrames: Int = 32 // ~1.02 s speech before mid-recording commit
-        var commitSilenceFrames: Int = 18   // ~576 ms pause triggers mid-recording commit
+        var commitSilenceFrames: Int = 14   // ~448 ms pause triggers mid-recording commit
         var shortSpeechCommitSilenceFrames: Int = 36 // ~1.15 s pause commits short 0.2s–1.0s utterances cleanly
         var maxSegmentFrames: Int = 625     // ~20.0 s hard split for uninterrupted speech
 
@@ -26,7 +26,7 @@ struct StreamingVADChunker: Sendable {
             trailingPadFrames: 5,
             minSpeechFrames: 4,
             minCommitSpeechFrames: 24,
-            commitSilenceFrames: 18,
+            commitSilenceFrames: 14,
             shortSpeechCommitSilenceFrames: 36,
             maxSegmentFrames: 625
         )
@@ -46,6 +46,16 @@ struct StreamingVADChunker: Sendable {
 
     var isCurrentlySpeaking: Bool {
         inSpeech && consecutiveSilenceFrames < 4
+    }
+
+    /// Consecutive trailing silence frames buffered after the last voiced frame in the active segment.
+    var trailingSilenceFrames: Int {
+        inSpeech ? consecutiveSilenceFrames : 0
+    }
+
+    /// Total voiced frames accumulated in the active uncommitted speech segment.
+    var bufferedSpeechFrameCount: Int {
+        inSpeech ? speechFrameCount : 0
     }
 
     /// Snapshot of currently buffered uncommitted speech samples for live interim ASR preview.

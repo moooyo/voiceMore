@@ -59,6 +59,8 @@ actor LocalASREngine {
         var rawInterimText: String = ""
         var displayInterimText: String = ""
         var lastInterimSampleCount: Int = 0
+        var lastInterimSpeechFrames: Int = 0
+        var lastInterimTrailingSilenceFrames: Int = 0
         var lastEmittedFullTranscript: String = ""
         var detectedLanguage: String?
         var totalAsrMs: Int = 0
@@ -70,6 +72,8 @@ actor LocalASREngine {
     private static let interimMediumNewSamples = 6_400     // ~0.40 s refresh cadence for medium utterances (4-8 s)
     private static let interimLongNewSamples = 8_000       // ~0.50 s refresh cadence for long uninterrupted monologues (>8 s)
     private static let finalTailSilencePadSamples = 2_400  // ~0.15 s trailing silence cushion for clean fast-speech endings
+    static let tailReuseMinTrailingSilenceFrames = 5       // >= 160 ms VAD-confirmed trailing silence at release
+    static let tailReuseMinInterimSilenceFrames = 3        // >= 96 ms trailing silence already seen by last interim pass
 
     private nonisolated let releasePending = OSAllocatedUnfairLock(initialState: false)
     private var loadedID: String?
@@ -149,6 +153,45 @@ actor LocalASREngine {
         releasePending.withLock { $0 = true }
     }
 
+    /// Parses Qwen3-ASR's `language <Lang><asr_text><transcript>` output identically to `Qwen3ASRModel`.
+    static func parseQwen3DecodedText(_ decodedText: String, forcedLanguage: String?) -> (language: String?, text: String) {
+        let trimmed = decodedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let forced = forcedLanguage?.trimmingCharacters(in: .whitespacesAndNewlines), !forced.isEmpty {
+            return (forced, trimmed)
+        }
+        let prefix = "language "
+        let marker = "<asr_text>"
+        if trimmed.hasPrefix(prefix), let markerRange = trimmed.range(of: marker) {
+            let langStart = trimmed.index(trimmed.startIndex, offsetBy: prefix.count)
+            let detected = trimmed[langStart..<markerRange.lowerBound]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let transcript = trimmed[markerRange.upperBound...]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !detected.isEmpty {
+                return (detected, transcript)
+            }
+            return (transcript.isEmpty ? nil : "English", transcript)
+        }
+        guard !trimmed.isEmpty else { return (nil, "") }
+        return ("English", trimmed)
+    }
+
+    /// Pure safety predicate deciding whether the last interim transcript already covered the complete
+    /// final utterance plus trailing silence so the redundant post-release tail ASR pass can be skipped.
+    static func canReuseSilenceVerifiedInterim(
+        rawInterimText: String,
+        currentTrailingSilenceFrames: Int,
+        currentSpeechFrames: Int,
+        lastInterimSpeechFrames: Int,
+        lastInterimTrailingSilenceFrames: Int
+    ) -> Bool {
+        !rawInterimText.isEmpty
+            && currentTrailingSilenceFrames >= tailReuseMinTrailingSilenceFrames
+            && lastInterimSpeechFrames > 0
+            && lastInterimSpeechFrames == currentSpeechFrames
+            && lastInterimTrailingSilenceFrames >= tailReuseMinInterimSilenceFrames
+    }
+
     @discardableResult
     func beginStreamingSession(
         modelID: String,
@@ -185,7 +228,7 @@ actor LocalASREngine {
         session = nil
     }
 
-    func processStreamingSamples(_ newSamples: [Float], allowInterim: Bool = true) throws -> StreamingProgressUpdate? {
+    func processStreamingSamples(_ newSamples: [Float], allowInterim: Bool = true) async throws -> StreamingProgressUpdate? {
         guard var active = session, let vadModel else { return nil }
         guard !newSamples.isEmpty else {
             return StreamingProgressUpdate(
@@ -234,6 +277,8 @@ actor LocalASREngine {
                 active.rawInterimText = ""
                 active.displayInterimText = ""
                 active.lastInterimSampleCount = 0
+                active.lastInterimSpeechFrames = 0
+                active.lastInterimTrailingSilenceFrames = 0
                 committedInThisCall = true
             }
         }
@@ -242,31 +287,45 @@ actor LocalASREngine {
             active.pendingSamples.removeFirst(offset)
         }
 
-        // Run a fast interim ASR pass on the currently spoken uncommitted sentence so text appears live while speaking.
+        // Run a cancellable interim ASR pass on the currently spoken uncommitted sentence so text
+        // appears live while speaking, yet aborts within ~5-10ms if the user releases the hotkey mid-decode.
         let isReleasing = releasePending.withLock { $0 }
         if allowInterim && active.enableInterimASR && !committedInThisCall && !isReleasing {
             let liveSamples = active.chunker.currentSpeechSamples()
+            let speechFramesAtStart = active.chunker.bufferedSpeechFrameCount
+            let trailingSilenceAtStart = active.chunker.trailingSilenceFrames
             let delta = liveSamples.count - active.lastInterimSampleCount
             let threshold = active.lastInterimSampleCount == 0
                 ? Self.interimFirstPassSamples
                 : Self.interimNewSamplesThreshold(forLiveSampleCount: liveSamples.count)
-            if liveSamples.count >= Self.interimFirstPassSamples && delta >= threshold {
+            // Trigger one final settle pass once >=96ms trailing silence confirms the user finished a
+            // phrase so the last syllable appears immediately and post-release tail ASR can reuse it at 0ms.
+            let needsSilenceSettle = active.lastInterimSampleCount > 0
+                && trailingSilenceAtStart >= Self.tailReuseMinInterimSilenceFrames
+                && (active.lastInterimTrailingSilenceFrames < Self.tailReuseMinInterimSilenceFrames
+                    || speechFramesAtStart > active.lastInterimSpeechFrames)
+                && liveSamples.count > active.lastInterimSampleCount
+            if liveSamples.count >= Self.interimFirstPassSamples && (delta >= threshold || needsSilenceSettle) {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
                 let interimMaxTokens = min(256, max(48, liveSamples.count / 500))
-                let res = runModel(
+                let res = runCancellableInterimModel(
                     samples: liveSamples,
                     context: ctx,
                     forcedLanguage: active.forcedLanguage,
                     maxTokens: interimMaxTokens
                 )
-                active.lastInterimSampleCount = liveSamples.count
-                if !res.text.isEmpty {
-                    active.rawInterimText = res.text
-                    let stabilized = StreamingVADChunker.stripUnstableInterimTrailingPunctuation(res.text)
-                    active.displayInterimText = stabilized.isEmpty ? res.text : stabilized
-                }
-                if active.detectedLanguage == nil {
-                    active.detectedLanguage = res.language
+                if !res.wasCancelled && !releasePending.withLock({ $0 }) {
+                    active.lastInterimSampleCount = liveSamples.count
+                    active.lastInterimSpeechFrames = speechFramesAtStart
+                    active.lastInterimTrailingSilenceFrames = trailingSilenceAtStart
+                    if !res.text.isEmpty {
+                        active.rawInterimText = res.text
+                        let stabilized = StreamingVADChunker.stripUnstableInterimTrailingPunctuation(res.text)
+                        active.displayInterimText = stabilized.isEmpty ? res.text : stabilized
+                    }
+                    if active.detectedLanguage == nil {
+                        active.detectedLanguage = res.language
+                    }
                 }
             }
         }
@@ -290,10 +349,10 @@ actor LocalASREngine {
         )
     }
 
-    func finishStreamingSession(remainingSamples: [Float]) throws -> ASRResult {
+    func finishStreamingSession(remainingSamples: [Float]) async throws -> ASRResult {
         // Never run a throwaway interim ASR pass on remaining samples right before the final tail pass.
         if !remainingSamples.isEmpty {
-            _ = try processStreamingSamples(remainingSamples, allowInterim: false)
+            _ = try await processStreamingSamples(remainingSamples, allowInterim: false)
         }
         releasePending.withLock { $0 = false }
 
@@ -323,30 +382,47 @@ actor LocalASREngine {
                 active.rawInterimText = ""
                 active.displayInterimText = ""
                 active.lastInterimSampleCount = 0
+                active.lastInterimSpeechFrames = 0
+                active.lastInterimTrailingSilenceFrames = 0
             }
         }
 
         var tailMs = 0
-        if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
-            // Always run a full final ASR pass on release (never reuse a cut-off interim pass)
-            // and append a brief trailing silence cushion so fast final syllables decode cleanly.
-            var paddedTail = tailSegment
-            paddedTail.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+        let canReuseInterim = Self.canReuseSilenceVerifiedInterim(
+            rawInterimText: active.rawInterimText,
+            currentTrailingSilenceFrames: active.chunker.trailingSilenceFrames,
+            currentSpeechFrames: active.chunker.bufferedSpeechFrameCount,
+            lastInterimSpeechFrames: active.lastInterimSpeechFrames,
+            lastInterimTrailingSilenceFrames: active.lastInterimTrailingSilenceFrames
+        )
 
-            let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-            let res = runModel(
-                samples: paddedTail,
-                context: ctx,
-                forcedLanguage: active.forcedLanguage
-            )
-            tailMs = res.elapsedMs
-            active.totalAsrMs += res.elapsedMs
-            active.totalSpeechSamples += tailSegment.count
-            if !res.text.isEmpty {
-                active.completedTexts.append(res.text)
-            }
-            if active.detectedLanguage == nil {
-                active.detectedLanguage = res.language
+        if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
+            if canReuseInterim {
+                // SileroVAD confirmed >=160ms trailing silence AND zero new voiced frames since an
+                // interim pass that already included >=96ms trailing silence — safe 0ms tail reuse.
+                active.totalSpeechSamples += tailSegment.count
+                active.completedTexts.append(active.rawInterimText)
+            } else {
+                // Run a full final ASR pass with a 150ms trailing silence cushion so fast final
+                // syllables never clip when the user releases the hotkey mid-speech.
+                var paddedTail = tailSegment
+                paddedTail.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+
+                let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+                let res = runModel(
+                    samples: paddedTail,
+                    context: ctx,
+                    forcedLanguage: active.forcedLanguage
+                )
+                tailMs = res.elapsedMs
+                active.totalAsrMs += res.elapsedMs
+                active.totalSpeechSamples += tailSegment.count
+                if !res.text.isEmpty {
+                    active.completedTexts.append(res.text)
+                }
+                if active.detectedLanguage == nil {
+                    active.detectedLanguage = res.language
+                }
             }
         }
 
@@ -379,6 +455,98 @@ actor LocalASREngine {
             return interimMediumNewSamples
         }
         return interimLongNewSamples
+    }
+
+    /// Runs Qwen3-ASR interim decoding directly on this actor with `asyncEval` GPU pipelining and
+    /// per-token `releasePending` checks so hotkey release aborts in-flight interim decoding in ~5-10ms
+    /// with zero detached tasks or concurrent Metal access.
+    private func runCancellableInterimModel(
+        samples: [Float],
+        context: String,
+        forcedLanguage: String?,
+        maxTokens: Int
+    ) -> (text: String, language: String?, elapsedMs: Int, wasCancelled: Bool) {
+        guard let model, !samples.isEmpty else {
+            return ("", nil, 0, false)
+        }
+        guard case .qwen3(let qwen) = model,
+              let tokenizer = qwen.tokenizer,
+              samples.count <= 16_000 * 30 else {
+            let res = runModel(samples: samples, context: context, forcedLanguage: forcedLanguage, maxTokens: maxTokens)
+            return (res.text, res.language, res.elapsedMs, false)
+        }
+
+        let start = ContinuousClock.now
+        let elapsedMs: () -> Int = {
+            let duration = start.duration(to: .now)
+            let ms = Int(duration.components.seconds * 1000) + Int(duration.components.attoseconds / 1_000_000_000_000_000)
+            return max(ms, 0)
+        }
+        let shouldAbort: () -> Bool = {
+            self.releasePending.withLock { $0 } || Task.isCancelled
+        }
+
+        if shouldAbort() {
+            return ("", nil, 0, true)
+        }
+
+        let normalizedLanguage = forcedLanguage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let langParam = (normalizedLanguage?.isEmpty == false) ? normalizedLanguage : nil
+
+        let audioArray = MLXArray(samples)
+        let (inputFeatures, featureAttentionMask, numAudioTokens) = qwen.preprocessAudio(audioArray)
+        if shouldAbort() {
+            MLX.Memory.clearCache()
+            return ("", nil, elapsedMs(), true)
+        }
+
+        let inputIds = qwen.buildPrompt(
+            numAudioTokens: numAudioTokens,
+            context: context,
+            language: langParam
+        )
+        let cache = qwen.makeCache()
+        let firstLogits = qwen.callAsFunction(
+            inputIds: inputIds,
+            inputFeatures: inputFeatures,
+            featureAttentionMask: featureAttentionMask,
+            cache: cache
+        )
+        var prevTokenArr = firstLogits[0..., -1, 0...].argMax(axis: -1)
+        asyncEval(prevTokenArr)
+
+        let eosTokenIds = [151645, 151643]
+        var generatedTokens: [Int] = []
+        generatedTokens.reserveCapacity(min(maxTokens, 64))
+
+        for tokenIndex in 0..<maxTokens {
+            let prevTokenInt = prevTokenArr.item(Int.self)
+            if shouldAbort() {
+                MLX.Memory.clearCache()
+                return ("", nil, elapsedMs(), true)
+            }
+            if eosTokenIds.contains(prevTokenInt) {
+                break
+            }
+            generatedTokens.append(prevTokenInt)
+
+            if generatedTokens.count >= 24 && Set(generatedTokens.suffix(24)).count <= 3 {
+                break
+            }
+            if tokenIndex == maxTokens - 1 {
+                break
+            }
+
+            let nextInArr = MLXArray([Int32(prevTokenInt)]).expandedDimensions(axis: 0)
+            let nextLogits = qwen.callAsFunction(inputIds: nextInArr, cache: cache)
+            prevTokenArr = nextLogits[0..., -1, 0...].argMax(axis: -1)
+            asyncEval(prevTokenArr)
+        }
+
+        let decoded = tokenizer.decode(tokens: generatedTokens)
+        let parsed = Self.parseQwen3DecodedText(decoded, forcedLanguage: langParam)
+        MLX.Memory.clearCache()
+        return (parsed.text, parsed.language, elapsedMs(), false)
     }
 
     private func runModel(

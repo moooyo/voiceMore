@@ -97,7 +97,7 @@ enum BenchmarkRunner {
 
         print(String(format: "Audio duration : %.2f s", shortDur))
         print("Raw ASR (\(shortASR.elapsedMs) ms): \(shortASR.text)")
-        print("Polished (\(shortLLM.elapsedMs) ms | prefill \(shortLLM.promptMs) ms [cached \(shortLLM.cachedPromptTokens)/\(shortLLM.cachedPromptTokens + shortLLM.promptTokens)] + gen \(shortLLM.generateMs) ms [\(shortLLM.generationTokens) tok]): \(shortLLM.text)")
+        print("Polished (\(shortLLM.elapsedMs) ms | prefill \(shortLLM.promptMs) ms [cached \(shortLLM.cachedPromptTokens)/\(shortLLM.cachedPromptTokens + shortLLM.promptTokens)] + gen \(shortLLM.generateMs) ms [\(shortLLM.generationTokens) tok, spec \(shortLLM.acceptedDraftTokens)/\(shortLLM.proposedDraftTokens)]): \(shortLLM.text)")
         print("Total warm latency: \(shortASR.elapsedMs + shortLLM.elapsedMs) ms\n")
 
         // Case 1b: Consecutive same-app dictation (exercises full system-prompt KV-cache prefix hit)
@@ -107,7 +107,7 @@ enum BenchmarkRunner {
             dictionary: dictionary
         )
         let followUpLLM = try await llmEngine.rewrite(prompts: followUpPrompts, modelID: settings.llmModelID)
-        print("Case 1b (Same-App Prefix Cache Hit): \(followUpLLM.elapsedMs) ms | prefill \(followUpLLM.promptMs) ms [cached \(followUpLLM.cachedPromptTokens)/\(followUpLLM.cachedPromptTokens + followUpLLM.promptTokens)] + gen \(followUpLLM.generateMs) ms [\(followUpLLM.generationTokens) tok] -> \(followUpLLM.text)\n")
+        print("Case 1b (Same-App Prefix Cache Hit): \(followUpLLM.elapsedMs) ms | prefill \(followUpLLM.promptMs) ms [cached \(followUpLLM.cachedPromptTokens)/\(followUpLLM.cachedPromptTokens + followUpLLM.promptTokens)] + gen \(followUpLLM.generateMs) ms [\(followUpLLM.generationTokens) tok, spec \(followUpLLM.acceptedDraftTokens)/\(followUpLLM.proposedDraftTokens)] -> \(followUpLLM.text)\n")
 
         // --- Case 2: Long multi-sentence speech via SileroVAD streaming ---
         print("------------------------------------------------------------")
@@ -179,7 +179,7 @@ enum BenchmarkRunner {
         print("Segments committed live    : \(midRecordingSegments) / \(streamASR.segmentCount)")
         print("Total background ASR time  : \(streamASR.elapsedMs) ms")
         print("Post-release tail ASR time : \(streamASR.tailElapsedMs) ms")
-        print("LLM full-text polish time  : \(streamLLM.elapsedMs) ms (prefill \(streamLLM.promptMs) ms [cached \(streamLLM.cachedPromptTokens)/\(streamLLM.cachedPromptTokens + streamLLM.promptTokens)] + gen \(streamLLM.generateMs) ms [\(streamLLM.generationTokens) tok])")
+        print("LLM full-text polish time  : \(streamLLM.elapsedMs) ms (prefill \(streamLLM.promptMs) ms [cached \(streamLLM.cachedPromptTokens)/\(streamLLM.cachedPromptTokens + streamLLM.promptTokens)] + gen \(streamLLM.generateMs) ms [\(streamLLM.generationTokens) tok, spec \(streamLLM.acceptedDraftTokens)/\(streamLLM.proposedDraftTokens)])")
         print("Perceived release->paste   : \(releaseToPasteMs) ms")
         print("Joined Raw ASR:\n\(streamASR.text)")
         print("Polished Output:\n\(streamLLM.text)\n")
@@ -202,7 +202,7 @@ enum BenchmarkRunner {
             dictionary: dictionary
         )
         let editLLM = try await llmEngine.rewrite(prompts: editPrompts, modelID: settings.llmModelID)
-        print("Edit LLM (\(editLLM.elapsedMs) ms | prefill \(editLLM.promptMs) ms [cached \(editLLM.cachedPromptTokens)/\(editLLM.cachedPromptTokens + editLLM.promptTokens)] + gen \(editLLM.generateMs) ms [\(editLLM.generationTokens) tok]):\n\(editLLM.text)\n")
+        print("Edit LLM (\(editLLM.elapsedMs) ms | prefill \(editLLM.promptMs) ms [cached \(editLLM.cachedPromptTokens)/\(editLLM.cachedPromptTokens + editLLM.promptTokens)] + gen \(editLLM.generateMs) ms [\(editLLM.generationTokens) tok, spec \(editLLM.acceptedDraftTokens)/\(editLLM.proposedDraftTokens)]):\n\(editLLM.text)\n")
 
         let peakGB = Double(MLX.Memory.peakMemory) / 1e9
         print(String(format: "Peak MLX memory across full benchmark: %.2f GB", peakGB))

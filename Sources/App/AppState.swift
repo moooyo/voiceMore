@@ -106,7 +106,11 @@ final class AppState {
     }
 
     var configuredModelIDs: Set<String> {
-        [settings.asrModelID, settings.llmModelID, settings.vadModelID]
+        var ids: Set<String> = [settings.asrModelID, settings.llmModelID, settings.vadModelID]
+        if let draftID = ModelCatalog.draftModelID(for: settings.llmModelID) {
+            ids.insert(draftID)
+        }
+        return ids
     }
 
     var totalCachedModelBytes: Int64 {
@@ -951,6 +955,9 @@ final class AppState {
         let draft = liveDraftSession
         liveDraftSession = nil
 
+        if sessionIDToCancel != nil {
+            asrEngine.markReleasePending()
+        }
         audioRecorder.stopAndDiscard()
         liveSegmentCount = 0
         livePreviewText = ""

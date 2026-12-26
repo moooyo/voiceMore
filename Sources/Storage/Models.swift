@@ -117,7 +117,22 @@ struct ModelPreset: Identifiable, Hashable, Sendable {
 enum ModelCatalog {
     static let defaultASRID = "mlx-community/Qwen3-ASR-1.7B-8bit"
     static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
+    static let defaultDraftLLMID = "mlx-community/Qwen3-0.6B-4bit"
     static let defaultVADID = "mlx-community/silero-vad"
+
+    /// Returns a matching same-family lightweight draft model for speculative decoding
+    /// when running larger Qwen3 rewrite models (8B+), or nil when unsupported/unnecessary.
+    static func draftModelID(for llmModelID: String) -> String? {
+        let lower = llmModelID.lowercased()
+        // Qwen3.5 uses a different architecture/tokenizer than Qwen3-0.6B.
+        guard lower.contains("qwen3-"), !lower.contains("qwen3.5") else {
+            return nil
+        }
+        if lower.contains("8b") || lower.contains("14b") || lower.contains("32b") {
+            return defaultDraftLLMID
+        }
+        return nil
+    }
 
     static var asrPresets: [ModelPreset] {
         [
