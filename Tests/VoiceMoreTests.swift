@@ -347,6 +347,7 @@ final class VoiceMoreTests: XCTestCase {
         defer { session.finish() }
 
         XCTAssertFalse(session.hasUserIntervened)
+        session.armRewriteGuard()
         session.markUserIntervened()
         XCTAssertTrue(session.hasUserIntervened)
 

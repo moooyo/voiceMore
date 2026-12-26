@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
+import OSLog
+
+private let liveDraftLogger = Logger(subsystem: "com.voicemore.app", category: "LiveDraft")
 
 struct DraftDiff: Equatable, Sendable {
     let deleteGraphemes: Int
@@ -84,18 +87,26 @@ final class LiveDraftSession {
         }
         self.targetPID = app.processIdentifier
         self.targetBundleID = context.bundleID
-        self.mouseMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.markUserIntervened()
-            }
-        }
     }
 
     deinit {
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
+        }
+    }
+
+    /// Arms the mouse-click intervention guard after recording finishes (during post-release
+    /// transcription & LLM polish). Arming only after release ensures accidental trackpad
+    /// touches during long recordings never silently cancel the final polish rewrite.
+    func armRewriteGuard() {
+        guard !isClosed, mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                liveDraftLogger.info("Rewrite aborted: user mouse click detected")
+                self?.markUserIntervened()
+            }
         }
     }
 
@@ -106,24 +117,33 @@ final class LiveDraftSession {
     }
 
     /// Incrementally updates the text already inserted at the cursor to match `targetText`.
-    /// When `allowLargeRewrite` is `false` (during mid-speech interim updates), large backward
-    /// deletions are deferred until release so typing stays calm and flicker-free.
+    /// When `allowLargeRewrite` is `false` (during uncommitted mid-speech interim updates),
+    /// large backward deletions are deferred until VAD segment commit or release.
     /// Returns `true` if applied in place, or `false` if skipped/aborted for safety.
     @discardableResult
     func apply(targetText: String, allowLargeRewrite: Bool = true) async -> Bool {
-        guard !isClosed, !hasUserIntervened else { return false }
-        guard AXIsProcessTrusted() else { return false }
+        guard !isClosed, !hasUserIntervened else {
+            liveDraftLogger.info("Skip apply: closed=\(self.isClosed) intervened=\(self.hasUserIntervened)")
+            return false
+        }
+        guard AXIsProcessTrusted() else {
+            liveDraftLogger.warning("Skip apply: Accessibility not trusted")
+            return false
+        }
 
         let diff = DraftDiff.compute(from: insertedText, to: targetText)
         guard !diff.isEmpty else { return true }
 
         // Never delete or inject into a different app if the user switched focus mid-dictation.
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard frontPID == targetPID else {
+            liveDraftLogger.info("Skip apply: frontmost PID changed (expected=\(self.targetPID), got=\(frontPID ?? -1))")
             return false
         }
 
-        // During live mid-speech interim passes, avoid jarring large deletions of an unstable clause.
-        if !allowLargeRewrite && diff.deleteGraphemes > 12 {
+        // During uncommitted mid-speech interim passes, avoid jarring large deletions of an unstable clause.
+        if !allowLargeRewrite && diff.deleteGraphemes > 24 {
+            liveDraftLogger.info("Defer large interim rewrite: delete=\(diff.deleteGraphemes) insert=\(diff.insertText.count)")
             return false
         }
 
@@ -132,9 +152,11 @@ final class LiveDraftSession {
         // Flutter (FlutterTextInputPlugin : NSTextView) mutate an off-screen hidden NSTextView
         // and report AXValue changed without ever updating the visible input field.
         guard await keyboardReplace(diff: diff) else {
+            liveDraftLogger.info("Apply interrupted mid-replace: delete=\(diff.deleteGraphemes) insert=\(diff.insertText.count)")
             return false
         }
         insertedText = targetText
+        liveDraftLogger.debug("Applied diff: delete=\(diff.deleteGraphemes) insert=\(diff.insertText.count) total=\(targetText.count)")
         return true
     }
 

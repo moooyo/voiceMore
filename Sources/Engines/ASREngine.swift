@@ -35,6 +35,7 @@ struct StreamingProgressUpdate: Sendable {
     let latestTranscript: String
     let isSpeechActive: Bool
     let transcriptChanged: Bool
+    let didCommitSegment: Bool
 }
 
 /// Owns both SileroVAD and the local MLX ASR model on a single actor so all MLX Metal operations serialize safely.
@@ -173,7 +174,8 @@ actor LocalASREngine {
                 fullLiveTranscript: active.lastEmittedFullTranscript,
                 latestTranscript: active.displayInterimText.isEmpty ? (active.completedTexts.last ?? "") : active.displayInterimText,
                 isSpeechActive: active.chunker.isCurrentlySpeaking,
-                transcriptChanged: false
+                transcriptChanged: false,
+                didCommitSegment: false
             )
         }
 
@@ -261,7 +263,8 @@ actor LocalASREngine {
             fullLiveTranscript: fullTranscript,
             latestTranscript: active.displayInterimText.isEmpty ? (active.completedTexts.last ?? "") : active.displayInterimText,
             isSpeechActive: active.chunker.isCurrentlySpeaking,
-            transcriptChanged: changed
+            transcriptChanged: changed,
+            didCommitSegment: committedInThisCall
         )
     }
 

@@ -345,7 +345,7 @@ final class AppState {
                                 if let draft = self.liveDraftSession, self.streamingLoopRunning {
                                     await draft.apply(
                                         targetText: update.fullLiveTranscript,
-                                        allowLargeRewrite: false
+                                        allowLargeRewrite: update.didCommitSegment
                                     )
                                 }
                             }
@@ -418,6 +418,8 @@ final class AppState {
 
             phase = .transcribing
             capsuleController.show()
+            pendingRewriteDraftSession = activeDraft
+            activeDraft?.armRewriteGuard()
 
             Task { [weak self] in
                 guard let self else { return }
@@ -434,6 +436,9 @@ final class AppState {
                         draftSession: activeDraft
                     )
                 } catch {
+                    if self.pendingRewriteDraftSession === activeDraft {
+                        self.pendingRewriteDraftSession = nil
+                    }
                     await activeDraft?.cancel()
                     self.handlePipelineError(error)
                 }
@@ -448,6 +453,8 @@ final class AppState {
 
             phase = .transcribing
             capsuleController.show()
+            pendingRewriteDraftSession = activeDraft
+            activeDraft?.armRewriteGuard()
 
             Task { [weak self] in
                 guard let self else { return }
@@ -472,6 +479,9 @@ final class AppState {
                         draftSession: activeDraft
                     )
                 } catch {
+                    if self.pendingRewriteDraftSession === activeDraft {
+                        self.pendingRewriteDraftSession = nil
+                    }
                     await activeDraft?.cancel()
                     self.handlePipelineError(error)
                 }
@@ -533,8 +543,10 @@ final class AppState {
                 }
             }
 
+            var rewriteSkippedByUser = false
             if let draftSession {
                 let replacedInPlace = await draftSession.apply(targetText: finalText, allowLargeRewrite: true)
+                rewriteSkippedByUser = draftSession.hasUserIntervened
                 draftSession.finish()
                 if !replacedInPlace && draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
                     TextInjector.inject(finalText)
@@ -557,13 +569,17 @@ final class AppState {
                 historyRecords.insert(record, at: 0)
             }
 
-            let perceivedMs = asr.tailElapsedMs + llmMs
-            phase = .completed("\(perceivedMs) ms")
-            activeContext = nil
-            liveSegmentCount = 0
-            livePreviewText = ""
-            isLiveCursorDraftActive = false
-            scheduleCapsuleDismiss(after: 1.0)
+            if rewriteSkippedByUser {
+                resetIdleUI()
+            } else {
+                let perceivedMs = asr.tailElapsedMs + llmMs
+                phase = .completed("\(perceivedMs) ms")
+                activeContext = nil
+                liveSegmentCount = 0
+                livePreviewText = ""
+                isLiveCursorDraftActive = false
+                scheduleCapsuleDismiss(after: 1.0)
+            }
         } catch {
             draftSession?.finish()
             handlePipelineError(error)
