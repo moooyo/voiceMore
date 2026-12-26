@@ -130,6 +130,20 @@ enum StyleLearner {
         return profile
     }
 
+    /// Maps built-in English style trait labels to localized display text for the active UI language.
+    static func localizedTrait(_ trait: String) -> String {
+        switch trait {
+        case "Concise & direct": String(localized: "Concise & direct")
+        case "Detailed & structured": String(localized: "Detailed & structured")
+        case "Balanced detail": String(localized: "Balanced detail")
+        case "Polite & professional": String(localized: "Polite & professional")
+        case "Conversational & casual": String(localized: "Conversational & casual")
+        case "Natural ZH/EN technical mix", "Natural ZH/EN tech mix":
+            String(localized: "Natural ZH/EN technical mix")
+        default: trait
+        }
+    }
+
     static func shouldTriggerAutoDistillation(
         totalDictations: Int,
         lastAnalyzedCount: Int

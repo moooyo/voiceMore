@@ -120,7 +120,7 @@ private struct OverviewTabView: View {
             )
             OverviewStatTile(
                 title: "Active Streak",
-                value: String(localized: "\(stats.currentStreakDays) d"),
+                value: String(localized: "\(stats.currentStreakDays) days"),
                 subtitle: topAppSubtitle(stats),
                 symbol: "flame.fill",
                 tint: .orange
@@ -169,7 +169,7 @@ private struct OverviewTabView: View {
                 if !appState.styleProfile.traits.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(appState.styleProfile.traits.prefix(4), id: \.self) { trait in
-                            Text(trait)
+                            Text(StyleLearner.localizedTrait(trait))
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -369,9 +369,11 @@ private struct PermissionRow: View {
                 Text("Granted")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.green)
+                    .frame(minWidth: 104, alignment: .trailing)
             } else {
                 Button(actionTitle, action: action)
                     .controlSize(.small)
+                    .frame(minWidth: 104)
             }
         }
     }
@@ -520,7 +522,11 @@ private struct HistoryTabView: View {
                                             .foregroundStyle(isPlaying ? .blue : .secondary)
                                     }
                                     .buttonStyle(.borderless)
+                                    .frame(width: 20)
                                     .help(isPlaying ? "Stop playback" : "Play original recording")
+                                } else {
+                                    Color.clear
+                                        .frame(width: 20, height: 16)
                                 }
 
                                 if isRetrying {
@@ -571,11 +577,19 @@ private struct HistoryTabView: View {
                                 .textSelection(.enabled)
 
                             if !record.selectedText.isEmpty {
-                                Text("Selected: \(record.selectedText)")
-                                    .font(.caption)
-                                    .foregroundStyle(.purple.opacity(0.9))
-                                    .lineLimit(2)
-                                    .textSelection(.enabled)
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text("Selected")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(.purple.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(.primary)
+                                    Text(record.selectedText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                        .textSelection(.enabled)
+                                }
                             }
 
                             if record.rawTranscript != record.finalText {
@@ -655,35 +669,39 @@ private struct DictionaryTabView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("Add Term or Correction Rule") {
-                HStack(spacing: 8) {
-                    TextField("Spoken / Misheard (optional)", text: $spokenForm)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 155)
-                    Image(systemName: "arrow.right")
-                        .foregroundStyle(.secondary)
-                    TextField("Exact Spelling (required, e.g. VoiceMore)", text: $writtenForm)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Category", text: $category)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 90)
-                    TextField("Notes (optional)", text: $notes)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 110)
-                    Button("Add") {
-                        appState.addDictionaryEntry(
-                            spokenForm: spokenForm,
-                            writtenForm: writtenForm,
-                            notes: notes,
-                            source: .manual,
-                            category: category
-                        )
-                        spokenForm = ""
-                        writtenForm = ""
-                        notes = ""
-                        category = ""
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField("Spoken / Misheard (optional)", text: $spokenForm)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minWidth: 180)
+                        Image(systemName: "arrow.right")
+                            .foregroundStyle(.secondary)
+                        TextField("Exact Spelling (required, e.g. VoiceMore)", text: $writtenForm)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minWidth: 220)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    HStack(spacing: 8) {
+                        TextField("Category (optional)", text: $category)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 160)
+                        TextField("Notes (optional)", text: $notes)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Add") {
+                            appState.addDictionaryEntry(
+                                spokenForm: spokenForm,
+                                writtenForm: writtenForm,
+                                notes: notes,
+                                source: .manual,
+                                category: category
+                            )
+                            spokenForm = ""
+                            writtenForm = ""
+                            notes = ""
+                            category = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
                 .padding(6)
             }
@@ -917,7 +935,7 @@ private struct PersonalStyleReportSheet: View {
                     if !appState.styleProfile.traits.isEmpty {
                         HStack(spacing: 6) {
                             ForEach(appState.styleProfile.traits, id: \.self) { trait in
-                                Text(trait)
+                                Text(StyleLearner.localizedTrait(trait))
                                     .font(.caption2.weight(.medium))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
@@ -1016,26 +1034,32 @@ private struct AppStylesTabView: View {
 
                 GroupBox("Add / Override Per-App Rule") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Menu("Pick from Running Apps") {
-                            ForEach(runningApps, id: \.processIdentifier) { app in
-                                Button(app.localizedName ?? app.bundleIdentifier ?? String(localized: "App")) {
-                                    bundleID = app.bundleIdentifier ?? ""
-                                    appName = app.localizedName ?? bundleID
+                        HStack(spacing: 12) {
+                            Menu("Pick from Running Apps") {
+                                ForEach(runningApps, id: \.processIdentifier) { app in
+                                    Button(app.localizedName ?? app.bundleIdentifier ?? String(localized: "App")) {
+                                        bundleID = app.bundleIdentifier ?? ""
+                                        appName = app.localizedName ?? bundleID
+                                    }
                                 }
                             }
-                        }
-                        HStack {
-                            TextField("Bundle ID (e.g. com.tencent.xinWeChat)", text: $bundleID)
-                                .textFieldStyle(.roundedBorder)
-                            TextField("App Name", text: $appName)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 150)
+                            .fixedSize()
+
+                            Spacer()
+
                             Picker("Scene", selection: $scene) {
                                 ForEach(WritingScene.allCases) { s in
                                     Text(s.displayName).tag(s)
                                 }
                             }
-                            .frame(width: 180)
+                            .frame(minWidth: 210)
+                        }
+                        HStack(spacing: 8) {
+                            TextField("Bundle ID (e.g. com.apple.mail)", text: $bundleID)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("App Name", text: $appName)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 170)
                         }
                         HStack {
                             TextField("Custom style instruction (optional, e.g. Reply in concise English)", text: $customInstruction)
@@ -1155,59 +1179,64 @@ private struct SettingsTabView: View {
             }
 
             Section("Audio & Feedback") {
-                HStack {
-                    Picker("Microphone", selection: Binding(
-                        get: { appState.settings.selectedMicrophoneUID },
-                        set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Picker("Microphone", selection: Binding(
+                            get: { appState.settings.selectedMicrophoneUID },
+                            set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
+                        )) {
+                            Text("System Default (Auto-detect)").tag("")
+                            ForEach(appState.availableMicrophones) { device in
+                                Text(microphoneLabel(for: device)).tag(device.uid)
+                            }
+                            if selectedMicDisconnected {
+                                Text("Disconnected Microphone").tag(appState.settings.selectedMicrophoneUID)
+                            }
+                        }
+
+                        Button {
+                            appState.refreshMicrophones()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Refresh microphones")
+                    }
+
+                    HStack(spacing: 12) {
+                        Button(appState.isTestingMicrophone ? String(localized: "Stop Test") : String(localized: "Test Microphone")) {
+                            appState.toggleMicrophoneTest()
+                        }
+                        .controlSize(.small)
+
+                        MicLevelMeterBar(level: appState.isTestingMicrophone ? appState.micTestLevel : 0)
+                            .frame(height: 10)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Background Audio", selection: Binding(
+                        get: { appState.settings.backgroundAudioMode },
+                        set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
                     )) {
-                        Text("System Default (Auto-detect)").tag("")
-                        ForEach(appState.availableMicrophones) { device in
-                            Text(microphoneLabel(for: device)).tag(device.uid)
-                        }
-                        if selectedMicDisconnected {
-                            Text("Disconnected Microphone").tag(appState.settings.selectedMicrophoneUID)
+                        ForEach(BackgroundAudioProcessingMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
                         }
                     }
-
-                    Button {
-                        appState.refreshMicrophones()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Refresh microphones")
+                    Text(appState.settings.backgroundAudioMode.shortDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 12) {
-                    Button(appState.isTestingMicrophone ? String(localized: "Stop Test") : String(localized: "Test Microphone")) {
-                        appState.toggleMicrophoneTest()
-                    }
-                    .controlSize(.small)
-
-                    MicLevelMeterBar(level: appState.isTestingMicrophone ? appState.micTestLevel : 0)
-                        .frame(height: 10)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
+                        get: { appState.settings.enableWhisperMode },
+                        set: { val in appState.updateSettings { $0.enableWhisperMode = val } }
+                    ))
+                    Text("Boosts soft voice input and lowers VAD threshold for quiet office environments.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Picker("Background Audio", selection: Binding(
-                    get: { appState.settings.backgroundAudioMode },
-                    set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
-                )) {
-                    ForEach(BackgroundAudioProcessingMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-
-                Text(appState.settings.backgroundAudioMode.shortDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
-                    get: { appState.settings.enableWhisperMode },
-                    set: { val in appState.updateSettings { $0.enableWhisperMode = val } }
-                ))
-                Text("Boosts soft voice input and lowers VAD threshold for quiet office environments.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 Toggle("Interaction Sounds", isOn: Binding(
                     get: { appState.settings.enableInteractionSounds },
@@ -1216,17 +1245,19 @@ private struct SettingsTabView: View {
             }
 
             Section("Hotkeys") {
-                Picker("Activation Mode", selection: Binding(
-                    get: { appState.settings.hotkeyActivationMode },
-                    set: { mode in appState.updateSettings { $0.hotkeyActivationMode = mode } }
-                )) {
-                    ForEach(HotkeyActivationMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Activation Mode", selection: Binding(
+                        get: { appState.settings.hotkeyActivationMode },
+                        set: { mode in appState.updateSettings { $0.hotkeyActivationMode = mode } }
+                    )) {
+                        ForEach(HotkeyActivationMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
                     }
+                    Text(appState.settings.hotkeyActivationMode.shortDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                Text(appState.settings.hotkeyActivationMode.shortDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -1466,13 +1497,15 @@ private struct SettingsTabView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Toggle("Auto-Learn Dictionary from Post-Dictation Edits", isOn: Binding(
-                    get: { appState.settings.enableAutoDictionaryLearning },
-                    set: { val in appState.updateSettings { $0.enableAutoDictionaryLearning = val } }
-                ))
-                Text("Checks the focused text box 12 seconds after dictation via Accessibility (skipping password fields & terminals) to learn manual spelling fixes.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Auto-Learn Dictionary from Post-Dictation Edits", isOn: Binding(
+                        get: { appState.settings.enableAutoDictionaryLearning },
+                        set: { val in appState.updateSettings { $0.enableAutoDictionaryLearning = val } }
+                    ))
+                    Text("Checks the focused text box 12 seconds after dictation via Accessibility (skipping password fields & terminals) to learn manual spelling fixes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Toggle("Auto-Learn Personal Writing Style", isOn: Binding(
                     get: { appState.settings.enablePersonalStyleLearning },

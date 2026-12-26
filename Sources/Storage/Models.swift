@@ -267,7 +267,7 @@ enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable,
     var displayName: String {
         switch self {
         case .voiceProcessing:
-            String(localized: "Echo Cancellation & Denoise (Keep Media Playing)")
+            String(localized: "Echo Cancel & Denoise (Keep Media)")
         case .raw:
             String(localized: "Off (Raw Microphone Audio)")
         }

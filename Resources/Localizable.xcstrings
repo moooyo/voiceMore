@@ -49,6 +49,22 @@
         }
       }
     },
+    "%lld days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天"
+          }
+        }
+      }
+    },
     "%lld dictations": {
       "localizations": {
         "en": {
@@ -737,6 +753,22 @@
         }
       }
     },
+    "Balanced detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balanced detail"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "详略适中"
+          }
+        }
+      }
+    },
     "Balanced · ~1.2 GB · ZH/EN + 22 dialects": {
       "localizations": {
         "en": {
@@ -797,6 +829,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "内置写作场景"
+          }
+        }
+      }
+    },
+    "Bundle ID (e.g. com.apple.mail)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID (e.g. com.apple.mail)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID（如 com.apple.mail）"
           }
         }
       }
@@ -989,6 +1037,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "分类"
+          }
+        }
+      }
+    },
+    "Category (optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category (optional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分类（可选）"
           }
         }
       }
@@ -1201,6 +1265,22 @@
         }
       }
     },
+    "Concise & direct": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concise & direct"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简洁直接"
+          }
+        }
+      }
+    },
     "Conciseness": {
       "localizations": {
         "en": {
@@ -1245,6 +1325,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作说明"
+          }
+        }
+      }
+    },
+    "Conversational & casual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversational & casual"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自然口语化"
           }
         }
       }
@@ -1421,6 +1517,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "详尽展开"
+          }
+        }
+      }
+    },
+    "Detailed & structured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detailed & structured"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "详尽有条理"
           }
         }
       }
@@ -1613,6 +1725,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "下载并加载"
+          }
+        }
+      }
+    },
+    "Echo Cancel & Denoise (Keep Media)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Echo Cancel & Denoise (Keep Media)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回声消除与降噪（不暂停媒体）"
           }
         }
       }
@@ -3169,6 +3297,22 @@
         }
       }
     },
+    "Natural ZH/EN technical mix": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Natural ZH/EN technical mix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中英技术术语混排"
+          }
+        }
+      }
+    },
     "Natural, clear, and concise written style matching the speaker's original language.": {
       "localizations": {
         "en": {
@@ -3585,6 +3729,22 @@
         }
       }
     },
+    "Polite & professional": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polite & professional"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "礼貌专业"
+          }
+        }
+      }
+    },
     "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation.": {
       "localizations": {
         "en": {
@@ -3869,6 +4029,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已就绪 · %@"
+          }
+        }
+      }
+    },
+    "Recommended: In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\".": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommended: In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\"."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议在“系统设置 → 键盘”中将“按下地球仪键时”设为“不执行任何操作”。"
           }
         }
       }
@@ -4253,6 +4429,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜索历史记录…"
+          }
+        }
+      }
+    },
+    "Selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中原文"
           }
         }
       }

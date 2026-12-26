@@ -620,8 +620,16 @@ final class VoiceMoreTests: XCTestCase {
             "轻声模式（悄悄话）"
         )
         XCTAssertEqual(
-            zhBundle.localizedString(forKey: "Echo Cancellation & Denoise (Keep Media Playing)", value: nil, table: "Localizable"),
+            zhBundle.localizedString(forKey: "Echo Cancel & Denoise (Keep Media)", value: nil, table: "Localizable"),
             "回声消除与降噪（不暂停媒体）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Concise & direct", value: nil, table: "Localizable"),
+            "简洁直接"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Natural ZH/EN technical mix", value: nil, table: "Localizable"),
+            "中英技术术语混排"
         )
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "Model Cache & Storage", value: nil, table: "Localizable"),

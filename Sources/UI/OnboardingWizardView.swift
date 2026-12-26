@@ -60,9 +60,12 @@ struct OnboardingWizardView: View {
                 Button("Skip Setup") {
                     finishOnboarding()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .font(.callout)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .focusable(false)
 
                 Spacer()
 
@@ -86,7 +89,7 @@ struct OnboardingWizardView: View {
             }
             .padding(16)
         }
-        .frame(width: 600, height: 470)
+        .frame(width: 610, height: 520)
         .onAppear {
             appState.refreshPermissions()
             appState.refreshMicrophones()
@@ -147,9 +150,14 @@ struct OnboardingWizardView: View {
             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
 
             HStack {
-                Text("Recommended: In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\".")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Recommended: In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\".")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Keyboard Settings") {
                     PermissionManager.openKeyboardGlobeSettings()
@@ -179,9 +187,11 @@ struct OnboardingWizardView: View {
                 Text("Granted")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.green)
+                    .frame(minWidth: 104, alignment: .trailing)
             } else {
                 Button(actionTitle, action: action)
                     .controlSize(.small)
+                    .frame(minWidth: 104)
             }
         }
     }
@@ -197,13 +207,37 @@ struct OnboardingWizardView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 12) {
-                Picker("Microphone", selection: Binding(
-                    get: { appState.settings.selectedMicrophoneUID },
-                    set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
-                )) {
-                    Text("System Default (Auto-detect)").tag("")
-                    ForEach(appState.availableMicrophones) { device in
-                        Text(device.name).tag(device.uid)
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+                    GridRow {
+                        Text("Microphone")
+                            .font(.subheadline.weight(.medium))
+                            .gridColumnAlignment(.leading)
+                        Picker("Microphone", selection: Binding(
+                            get: { appState.settings.selectedMicrophoneUID },
+                            set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
+                        )) {
+                            Text("System Default (Auto-detect)").tag("")
+                            ForEach(appState.availableMicrophones) { device in
+                                Text(device.name).tag(device.uid)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    GridRow {
+                        Text("Background Audio")
+                            .font(.subheadline.weight(.medium))
+                        Picker("Background Audio", selection: Binding(
+                            get: { appState.settings.backgroundAudioMode },
+                            set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
+                        )) {
+                            ForEach(BackgroundAudioProcessingMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
@@ -227,15 +261,6 @@ struct OnboardingWizardView: View {
                 }
 
                 Divider()
-
-                Picker("Background Audio", selection: Binding(
-                    get: { appState.settings.backgroundAudioMode },
-                    set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
-                )) {
-                    ForEach(BackgroundAudioProcessingMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
 
                 Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
                     get: { appState.settings.enableWhisperMode },
@@ -350,7 +375,7 @@ struct OnboardingWizardView: View {
 
             TextEditor(text: $sandboxText)
                 .font(.body)
-                .frame(height: 150)
+                .frame(height: appState.asrLoaded ? 160 : 120)
                 .padding(8)
                 .background(.background, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(
