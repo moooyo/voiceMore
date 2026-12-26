@@ -61,6 +61,12 @@ struct MainWindowView: View {
         .onAppear {
             appState.refreshPermissions()
         }
+        .sheet(isPresented: Binding(
+            get: { appState.showOnboardingWizard },
+            set: { appState.showOnboardingWizard = $0 }
+        )) {
+            OnboardingWizardView(appState: appState)
+        }
     }
 }
 
@@ -74,6 +80,7 @@ private struct OverviewTabView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerCard
+                productivityStatsGrid
                 personalStyleCard
                 permissionsCard
                 modelsCard
@@ -85,6 +92,47 @@ private struct OverviewTabView: View {
         .sheet(isPresented: $showStyleReport) {
             PersonalStyleReportSheet(appState: appState)
         }
+    }
+
+    private var productivityStatsGrid: some View {
+        let stats = appState.usageStats
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
+            OverviewStatTile(
+                title: "Words Dictated",
+                value: "\(stats.totalWords)",
+                subtitle: String(localized: "Today: \(stats.todayWords)"),
+                symbol: "text.word.spacing",
+                tint: .blue
+            )
+            OverviewStatTile(
+                title: "Average Speed",
+                value: stats.averageWPM > 0 ? String(localized: "\(stats.averageWPM) WPM") : "—",
+                subtitle: String(localized: "vs ~45 WPM typing"),
+                symbol: "gauge.with.needle",
+                tint: .green
+            )
+            OverviewStatTile(
+                title: "Time Saved",
+                value: stats.formattedTimeSaved,
+                subtitle: String(localized: "\(stats.totalDictations) dictations"),
+                symbol: "clock.badge.checkmark",
+                tint: .purple
+            )
+            OverviewStatTile(
+                title: "Active Streak",
+                value: String(localized: "\(stats.currentStreakDays) d"),
+                subtitle: topAppSubtitle(stats),
+                symbol: "flame.fill",
+                tint: .orange
+            )
+        }
+    }
+
+    private func topAppSubtitle(_ stats: UsageStatistics) -> String {
+        if let top = stats.topApps.first {
+            return String(localized: "Top: \(top.appName)")
+        }
+        return String(localized: "Start speaking today")
     }
 
     private var personalStyleCard: some View {
@@ -150,6 +198,10 @@ private struct OverviewTabView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button("Setup Guide") {
+                appState.showOnboardingWizard = true
+            }
+            .controlSize(.small)
         }
         .padding(18)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
@@ -1378,6 +1430,10 @@ private struct SettingsTabView: View {
                     get: { appState.settings.enableAutoPreload },
                     set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
                 ))
+                Toggle("Contextual Voice Nudge (Suggest Dictation When Typing Long Text)", isOn: Binding(
+                    get: { appState.settings.enableContextualNudge },
+                    set: { val in appState.updateSettings { $0.enableContextualNudge = val } }
+                ))
             }
 
             Section("History, Privacy & Personalization") {
@@ -1576,5 +1632,37 @@ private struct FlowShortcutChips: View {
                 }
             }
         }
+    }
+}
+
+private struct OverviewStatTile: View {
+    let title: LocalizedStringKey
+    let value: String
+    let subtitle: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.caption)
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.title2.weight(.bold))
+                .lineLimit(1)
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -357,7 +357,7 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var runLoopSource: CFRunLoopSource?
     private var stateMachine: MultiModeHotkeyStateMachine
     private let onEvent: @Sendable (HotkeyEvent) -> Void
-    private let onUserKeyDown: (@Sendable () -> Void)?
+    private let onUserKeyDown: (@Sendable (Bool) -> Void)?
     private var isSuspended: Bool = false
 
     init(
@@ -365,7 +365,7 @@ final class HotkeyMonitor: @unchecked Sendable {
         dictationShortcuts: [ShortcutBinding],
         translationShortcuts: [ShortcutBinding],
         onEvent: @escaping @Sendable (HotkeyEvent) -> Void,
-        onUserKeyDown: (@Sendable () -> Void)? = nil
+        onUserKeyDown: (@Sendable (Bool) -> Void)? = nil
     ) {
         self.stateMachine = MultiModeHotkeyStateMachine(
             activationMode: activationMode,
@@ -482,7 +482,11 @@ final class HotkeyMonitor: @unchecked Sendable {
             if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
                 onEvent(ev)
             } else if stateMachine.phase == .idle {
-                onUserKeyDown?()
+                let commandModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]
+                let hasCommandModifier = !event.flags.intersection(commandModifiers).isEmpty
+                // Plain typing keys exclude modifier shortcuts, navigation arrows, Esc, and function keys.
+                let isNavigationOrControl = keyCode == 53 || keyCode == 48 || (keyCode >= 123 && keyCode <= 126) || (keyCode >= 96 && keyCode <= 122)
+                onUserKeyDown?(!hasCommandModifier && !isNavigationOrControl)
             }
         }
     }

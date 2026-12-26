@@ -938,4 +938,83 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertTrue(prompts.system.contains("Learned personal style: Polite, concise technical Chinese"))
     }
+
+    // MARK: - Wave 4: Productivity Analytics & Contextual Typing Nudge
+
+    func testUsageAnalyticsCountsMixedCJKAndEnglishWordsStreaksAndTimeSaved() {
+        let cal = Calendar(identifier: .gregorian)
+        let now = Date(timeIntervalSince1970: 1_766_750_400) // fixed reference timestamp
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+        let twoDaysAgo = cal.date(byAdding: .day, value: -2, to: now)!
+
+        XCTAssertEqual(UsageAnalytics.countWords(in: "明天用 VoiceMore 和 Python 跑测试"), 9)
+        XCTAssertEqual(UsageAnalytics.countWords(in: "Hello world, 2026!"), 3)
+
+        let records = [
+            DictationRecord(
+                id: 1, createdAt: now, appName: "Slack", bundleID: "com.tinyspeck.slackmacgap",
+                mode: .dictation, rawTranscript: "", finalText: String(repeating: "测试", count: 30), // 60 CJK words
+                selectedText: "", asrMs: 100, llmMs: 120, audioDurationSeconds: 18.0
+            ),
+            DictationRecord(
+                id: 2, createdAt: yesterday, appName: "Slack", bundleID: "com.tinyspeck.slackmacgap",
+                mode: .dictation, rawTranscript: "", finalText: "Quick update for the team meeting tomorrow morning.",
+                selectedText: "", asrMs: 80, llmMs: 90, audioDurationSeconds: 4.0
+            ),
+            DictationRecord(
+                id: 3, createdAt: twoDaysAgo, appName: "Mail", bundleID: "com.apple.mail",
+                mode: .dictation, rawTranscript: "", finalText: "感谢确认方案细节。",
+                selectedText: "", asrMs: 90, llmMs: 100, audioDurationSeconds: 3.0
+            )
+        ]
+
+        let stats = UsageAnalytics.compute(from: records, now: now, calendar: cal)
+        XCTAssertEqual(stats.totalDictations, 3)
+        XCTAssertEqual(stats.totalWords, 60 + 8 + 8)
+        XCTAssertEqual(stats.todayWords, 60)
+        XCTAssertEqual(stats.currentStreakDays, 3)
+        XCTAssertGreaterThan(stats.averageWPM, 150)
+        XCTAssertGreaterThan(stats.estimatedTimeSavedSeconds, 60)
+        XCTAssertEqual(stats.topApps.first?.appName, "Slack")
+        XCTAssertEqual(stats.topApps.first?.count, 2)
+    }
+
+    func testTypingNudgeTrackerRespectsThresholdPauseCooldownAndTerminalExclusions() {
+        var tracker = TypingNudgeTracker(
+            burstKeystrokeThreshold: 10,
+            burstWindowSeconds: 10.0,
+            maxPauseSeconds: 2.0,
+            cooldownSeconds: 600.0,
+            maxNudgesPerDay: 2
+        )
+
+        // Terminal apps never trigger nudges
+        for i in 0..<15 {
+            XCTAssertFalse(tracker.recordTypingKeystroke(at: Double(i) * 0.2, bundleID: "com.apple.Terminal"))
+        }
+
+        // Sustained typing in Mail triggers on 10th keystroke
+        var triggered = false
+        for i in 0..<10 {
+            triggered = tracker.recordTypingKeystroke(at: 100.0 + Double(i) * 0.2, bundleID: "com.apple.mail")
+        }
+        XCTAssertTrue(triggered)
+
+        // Within cooldown (600s), another burst does not trigger
+        for i in 0..<12 {
+            XCTAssertFalse(tracker.recordTypingKeystroke(at: 200.0 + Double(i) * 0.2, bundleID: "com.apple.mail"))
+        }
+
+        // After cooldown expires, second nudge triggers
+        var secondTrigger = false
+        for i in 0..<10 {
+            secondTrigger = tracker.recordTypingKeystroke(at: 800.0 + Double(i) * 0.2, bundleID: "com.apple.mail")
+        }
+        XCTAssertTrue(secondTrigger)
+
+        // Daily cap (max 2/day) blocks a third nudge on the same day even after cooldown
+        for i in 0..<12 {
+            XCTAssertFalse(tracker.recordTypingKeystroke(at: 2000.0 + Double(i) * 0.2, bundleID: "com.apple.mail"))
+        }
+    }
 }

@@ -65,7 +65,10 @@ struct VoiceMoreApp: App {
         let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         guard !isRunningTests else { return }
 
-        if !appState.permissions.allGranted {
+        if !appState.permissions.allGranted || !appState.settings.hasCompletedOnboarding {
+            if !appState.settings.hasCompletedOnboarding {
+                appState.showOnboardingWizard = true
+            }
             appState.setDashboardVisible(true)
             openWindow(id: "dashboard")
             NSApp.activate(ignoringOtherApps: true)

@@ -9,6 +9,7 @@ enum PipelinePhase: Equatable, Sendable {
     case transcribing
     case rewriting
     case selectionPreview
+    case typingNudge
     case completed(String)
     case error(String)
 
@@ -63,6 +64,8 @@ final class AppState {
     var isDistillingStyle: Bool = false
     var retryingHistoryID: Int64?
     var audioArchiveBytes: Int64 = 0
+    var usageStats: UsageStatistics = .empty
+    var showOnboardingWizard: Bool = false
     let audioPlayback = AudioPlaybackController()
 
     var dictionaryEntries: [DictionaryEntry] = []
@@ -74,6 +77,7 @@ final class AppState {
     private let database: DatabaseStore?
     private let audioArchive: AudioArchiveStore?
     private let editObserver = PostDictationEditObserver()
+    private var typingNudgeTracker = TypingNudgeTracker()
     private let audioRecorder = AudioRecorder()
     private let micTestRecorder = AudioRecorder()
     private let asrEngine = LocalASREngine()
@@ -124,6 +128,7 @@ final class AppState {
             self.audioArchive = try? AudioArchiveStore()
             applyHistoryRetentionPolicy()
             reloadDatabase()
+            refreshAnalytics()
             refreshStyleBaseline()
             refreshAudioArchiveSize()
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
@@ -249,14 +254,45 @@ final class AppState {
                     self?.handleHotkeyEvent(event)
                 }
             },
-            onUserKeyDown: { [weak self] in
+            onUserKeyDown: { [weak self] isPlainTyping in
                 Task { @MainActor in
-                    self?.pendingRewriteDraftSession?.markUserIntervened()
+                    self?.handleUserKeyDown(isPlainTyping: isPlainTyping)
                 }
             }
         )
         self.hotkeyMonitor = monitor
         startHotkeyMonitor()
+    }
+
+    private func handleUserKeyDown(isPlainTyping: Bool) {
+        pendingRewriteDraftSession?.markUserIntervened()
+        guard isPlainTyping, settings.enableContextualNudge, phase == .idle else { return }
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        guard bundleID != Bundle.main.bundleIdentifier else { return }
+        let shouldNudge = typingNudgeTracker.recordTypingKeystroke(
+            at: ProcessInfo.processInfo.systemUptime,
+            bundleID: bundleID
+        )
+        if shouldNudge {
+            phase = .typingNudge
+            capsuleController.show()
+            scheduleCapsuleDismiss(after: 6.0)
+        }
+    }
+
+    func dismissTypingNudge() {
+        if case .typingNudge = phase {
+            resetIdleUI()
+        }
+    }
+
+    func disableContextualNudge() {
+        updateSettings { $0.enableContextualNudge = false }
+        dismissTypingNudge()
+    }
+
+    func refreshAnalytics() {
+        usageStats = UsageAnalytics.compute(from: historyRecords)
     }
 
     func startHotkeyMonitor() {
@@ -566,6 +602,8 @@ final class AppState {
         case .escapePressed:
             if case .selectionPreview = phase {
                 cancelSelectionEditSession()
+            } else if case .typingNudge = phase {
+                dismissTypingNudge()
             }
         }
     }
@@ -705,6 +743,7 @@ final class AppState {
 
         stopMicrophoneTest()
         editObserver.cancel()
+        typingNudgeTracker.resetBurst()
         audioPlayback.stop()
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()
@@ -1247,6 +1286,7 @@ final class AppState {
             audioFile: savedAudioFilename
         ) {
             historyRecords.insert(record, at: 0)
+            refreshAnalytics()
             refreshStyleBaseline()
 
             let dictationCount = historyRecords.filter { $0.mode == .dictation }.count
@@ -1271,6 +1311,7 @@ final class AppState {
                 audioArchive?.delete(filenames: removedAudio)
             }
             historyRecords = (try? database.listHistory()) ?? historyRecords
+            refreshAnalytics()
             refreshAudioArchiveSize()
         }
     }
@@ -1511,6 +1552,7 @@ final class AppState {
         }
         try? database.deleteHistory(id: id)
         historyRecords.removeAll { $0.id == id }
+        refreshAnalytics()
         refreshStyleBaseline()
     }
 
@@ -1521,6 +1563,7 @@ final class AppState {
         audioArchiveBytes = 0
         try? database.clearHistory()
         historyRecords.removeAll()
+        refreshAnalytics()
         refreshStyleBaseline()
     }
 

@@ -17,6 +17,118 @@
         }
       }
     },
+    "%lld WPM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld WPM"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 字/分"
+          }
+        }
+      }
+    },
+    "%lld d": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天"
+          }
+        }
+      }
+    },
+    "%lld dictations": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dictations"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %lld 次听写"
+          }
+        }
+      }
+    },
+    "%lldh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 小时"
+          }
+        }
+      }
+    },
+    "%lldh %lldm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldh %lldm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 小时 %lld 分钟"
+          }
+        }
+      }
+    },
+    "%lldm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 分钟"
+          }
+        }
+      }
+    },
+    "%llds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%llds"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒"
+          }
+        }
+      }
+    },
     "1 Month": {
       "localizations": {
         "en": {
@@ -173,6 +285,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "触发方式"
+          }
+        }
+      }
+    },
+    "Active Streak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Streak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续使用"
           }
         }
       }
@@ -561,6 +689,38 @@
         }
       }
     },
+    "Average Speed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Average Speed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均语速"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一步"
+          }
+        }
+      }
+    },
     "Background Audio": {
       "localizations": {
         "en": {
@@ -753,6 +913,22 @@
         }
       }
     },
+    "Captures local audio for offline speech recognition.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captures local audio for offline speech recognition."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采集本地音频用于离线语音识别。"
+          }
+        }
+      }
+    },
     "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces.": {
       "localizations": {
         "en": {
@@ -897,6 +1073,22 @@
         }
       }
     },
+    "Choose Microphone & Audio Processing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Microphone & Audio Processing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择麦克风与音频处理"
+          }
+        }
+      }
+    },
     "Clear All": {
       "localizations": {
         "en": {
@@ -925,6 +1117,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理未使用"
+          }
+        }
+      }
+    },
+    "Click the box below, hold %@, and speak naturally—even with filler words or mid-sentence corrections.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click the box below, hold %@, and speak naturally—even with filler words or mid-sentence corrections."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击下方输入框，按住 %@ 自然说话——带语气词或中途改口也没关系。"
           }
         }
       }
@@ -1005,6 +1213,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "简洁程度"
+          }
+        }
+      }
+    },
+    "Contextual Voice Nudge (Suggest Dictation When Typing Long Text)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contextual Voice Nudge (Suggest Dictation When Typing Long Text)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续打字情境轻提示（长时间打字时提示改用语音）"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一步"
           }
         }
       }
@@ -1233,6 +1473,22 @@
         }
       }
     },
+    "Dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音听写"
+          }
+        }
+      }
+    },
     "Dictation Shortcuts (Supports External Keyboards)": {
       "localizations": {
         "en": {
@@ -1341,6 +1597,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "文档与笔记"
+          }
+        }
+      }
+    },
+    "Don't show": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't show"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再提示"
           }
         }
       }
@@ -1697,6 +1969,22 @@
         }
       }
     },
+    "Finish Setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish Setup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成设置"
+          }
+        }
+      }
+    },
     "Finish and insert": {
       "localizations": {
         "en": {
@@ -1837,6 +2125,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "全局风格偏好（可选）"
+          }
+        }
+      }
+    },
+    "Grant macOS Permissions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant macOS Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予 macOS 系统权限"
           }
         }
       }
@@ -2513,6 +2817,22 @@
         }
       }
     },
+    "Listens for your global dictation shortcut across all apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listens for your global dictation shortcut across all apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所有应用中监听你的全局听写快捷键。"
+          }
+        }
+      }
+    },
     "Live Streaming via SileroVAD (Long Speech)": {
       "localizations": {
         "en": {
@@ -2525,6 +2845,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过 SileroVAD 实时流式分段（长语音）"
+          }
+        }
+      }
+    },
+    "Live Translation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Translation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时翻译"
           }
         }
       }
@@ -2669,6 +3005,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "本地 MLX 模型（Apple 芯片）"
+          }
+        }
+      }
+    },
+    "Local MLX models are not loaded yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local MLX models are not loaded yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地 MLX 模型尚未加载"
           }
         }
       }
@@ -3201,6 +3553,22 @@
         }
       }
     },
+    "Pick your preferred microphone and test input levels. Tip: if you wear Bluetooth headphones for music, select your Mac's built-in mic to keep audio quality crystal clear.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick your preferred microphone and test input levels. Tip: if you wear Bluetooth headphones for music, select your Mac's built-in mic to keep audio quality crystal clear."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择常用麦克风并测试收音电平。提示：戴蓝牙耳机听歌时，选 Mac 内置麦可保持音乐音质清晰不发糊。"
+          }
+        }
+      }
+    },
     "Play original recording": {
       "localizations": {
         "en": {
@@ -3505,6 +3873,22 @@
         }
       }
     },
+    "Reads selected text for voice editing and inserts polished text at cursor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads selected text for voice editing and inserts polished text at cursor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取选中文本用于语音改写，并在光标处插入润色结果。"
+          }
+        }
+      }
+    },
     "Ready · %@": {
       "localizations": {
         "en": {
@@ -3517,6 +3901,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已就绪 · %@"
+          }
+        }
+      }
+    },
+    "Recommended: In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\".": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommended: In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\"."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议在“系统设置 → 键盘”中将“按下 🌐 键时”设为“不执行任何操作”。"
           }
         }
       }
@@ -3953,6 +4353,22 @@
         }
       }
     },
+    "Set Your Shortcuts & Trigger Style": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Your Shortcuts & Trigger Style"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置快捷键与触发方式"
+          }
+        }
+      }
+    },
     "Settings": {
       "localizations": {
         "en": {
@@ -3965,6 +4381,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "设置"
+          }
+        }
+      }
+    },
+    "Setup Guide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup Guide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上手引导"
           }
         }
       }
@@ -3997,6 +4429,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "单击开始 / 再次单击结束（切换）"
+          }
+        }
+      }
+    },
+    "Skip Setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip Setup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过引导"
           }
         }
       }
@@ -4077,6 +4525,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "口述 / 误识词（可选）"
+          }
+        }
+      }
+    },
+    "Start speaking today": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start speaking today"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天开始第一次听写"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %lld of %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld / %lld 步"
           }
         }
       }
@@ -4209,6 +4689,22 @@
         }
       }
     },
+    "Time Saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time Saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "估算节省时间"
+          }
+        }
+      }
+    },
     "Tip for Left Fn (Globe) Key": {
       "localizations": {
         "en": {
@@ -4221,6 +4717,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "左 Fn（地球仪）键使用提示"
+          }
+        }
+      }
+    },
+    "Today: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today: %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今日：%lld"
+          }
+        }
+      }
+    },
+    "Top: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最常用：%@"
           }
         }
       }
@@ -4321,6 +4849,54 @@
         }
       }
     },
+    "Try Dictating Right Here": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Dictating Right Here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在就试说一句"
+          }
+        }
+      }
+    },
+    "Try saying: \"嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。\"": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try saying: \"嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试试这样说：“嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。”"
+          }
+        }
+      }
+    },
+    "Typing a lot? Try %@ to dictate faster": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typing a lot? Try %@ to dictate faster"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续打字中？试试按 %@ 语音输入更快"
+          }
+        }
+      }
+    },
     "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs": {
       "localizations": {
         "en": {
@@ -4413,6 +4989,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "卸载"
+          }
+        }
+      }
+    },
+    "Use Dictation anywhere you type, Live Translation to speak in your native language and output another, or select text and speak an edit command.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Dictation anywhere you type, Live Translation to speak in your native language and output another, or select text and speak an edit command."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写可在任意输入框使用；实时翻译支持说母语直出外语；选中文本后可直接语音改写。"
           }
         }
       }
@@ -4529,6 +5121,22 @@
         }
       }
     },
+    "Voice More runs 100% locally on Apple Silicon. Grant these three permissions so global shortcuts and instant text insertion work in every app.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice More runs 100% locally on Apple Silicon. Grant these three permissions so global shortcuts and instant text insertion work in every app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice More 100% 运行在本地 Apple Silicon 芯片上。授予以下三项权限即可在任意应用中全局唤醒与瞬时上屏。"
+          }
+        }
+      }
+    },
     "Voice More · 100% Local Offline Dictation": {
       "localizations": {
         "en": {
@@ -4541,6 +5149,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voice More · 100% 本地离线语音听写"
+          }
+        }
+      }
+    },
+    "Welcome to Voice More": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Voice More"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎使用 Voice More"
           }
         }
       }
@@ -4577,6 +5201,22 @@
         }
       }
     },
+    "Words Dictated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Words Dictated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计听写字数"
+          }
+        }
+      }
+    },
     "macOS Permissions": {
       "localizations": {
         "en": {
@@ -4589,6 +5229,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 权限"
+          }
+        }
+      }
+    },
+    "vs ~45 WPM typing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vs ~45 WPM typing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对比键盘 ~45 字/分"
           }
         }
       }
