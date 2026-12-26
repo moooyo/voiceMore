@@ -42,6 +42,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Resources/Assets.xcassets
       - path: Resources/Localizable.xcstrings
       - path: Resources/InfoPlist.xcstrings
     info:
@@ -66,7 +67,7 @@ targets:
         PRODUCT_MODULE_NAME: VoiceMore
         PRODUCT_BUNDLE_IDENTIFIER: com.voicemore.app
         COMBINE_HIDPI_IMAGES: YES
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
