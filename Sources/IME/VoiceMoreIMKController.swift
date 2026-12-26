@@ -10,7 +10,6 @@ final class IMEBridgeCoordinator {
     static let shared = IMEBridgeCoordinator()
 
     private weak var activeController: VoiceMoreIMKController?
-    private var activeClient: (any IMKTextInput & NSObjectProtocol)?
     private var activeSessionID: String?
     private var currentMarkedText: String = ""
     private var lastAppliedSeq: Int = -1
@@ -51,19 +50,20 @@ final class IMEBridgeCoordinator {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
-        imeLogger.info("IMEBridgeCoordinator started")
+        imeLogger.notice("IMEBridgeCoordinator started")
     }
 
-    func registerActive(controller: VoiceMoreIMKController, client: Any?) {
+    func registerActive(controller: VoiceMoreIMKController) {
         activeController = controller
-        activeClient = client as? (any IMKTextInput & NSObjectProtocol)
-        let bundleID = activeClient?.bundleIdentifier() ?? ""
-        imeLogger.debug("Activated IMK client: \(bundleID, privacy: .public)")
+        let client = controller.client()
+        let hasClient = (client != nil)
+        let bundleID = client?.bundleIdentifier() ?? ""
+        imeLogger.notice("activateServer: hasClient=\(hasClient) bundle=\(bundleID, privacy: .public)")
 
         post(
             IMEBridge.NotificationName.ready,
             userInfo: [
-                IMEBridge.Key.hasClient: activeClient != nil,
+                IMEBridge.Key.hasClient: hasClient,
                 IMEBridge.Key.clientBundleID: bundleID
             ]
         )
@@ -71,16 +71,16 @@ final class IMEBridgeCoordinator {
 
     func unregister(controller: VoiceMoreIMKController) {
         guard activeController === controller else { return }
+        imeLogger.notice("deactivateServer")
         activeController = nil
-        activeClient = nil
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
     }
 
-    func commitCurrentMarkedText(for client: Any?) {
+    func commitCurrentMarkedText(for controller: VoiceMoreIMKController) {
         guard !currentMarkedText.isEmpty,
-              let textClient = (client as? (any IMKTextInput & NSObjectProtocol)) ?? activeClient else {
+              let textClient = controller.client() ?? activeController?.client() else {
             return
         }
         let text = currentMarkedText
@@ -88,9 +88,9 @@ final class IMEBridgeCoordinator {
         textClient.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
     }
 
-    func notifyUserInterruptedIfComposing() {
+    func notifyUserInterruptedIfComposing(for controller: VoiceMoreIMKController) {
         guard let sessionID = activeSessionID, !currentMarkedText.isEmpty else { return }
-        commitCurrentMarkedText(for: activeClient)
+        commitCurrentMarkedText(for: controller)
         post(
             IMEBridge.NotificationName.userInterrupted,
             userInfo: [IMEBridge.Key.sessionID: sessionID]
@@ -101,8 +101,9 @@ final class IMEBridgeCoordinator {
 
     @objc private func handlePing(_ notification: Notification) {
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
-        let client = resolvedClient()
+        let client = activeController?.client()
         let bundleID = client?.bundleIdentifier() ?? ""
+        imeLogger.notice("handlePing: hasClient=\(client != nil) bundle=\(bundleID, privacy: .public)")
         post(
             IMEBridge.NotificationName.pong,
             userInfo: [
@@ -128,7 +129,8 @@ final class IMEBridgeCoordinator {
         guard seq >= lastAppliedSeq else { return }
         lastAppliedSeq = seq
 
-        guard let client = resolvedClient() else {
+        guard let client = activeController?.client() else {
+            imeLogger.notice("handleUpdateMarked failed: no client")
             postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
             return
         }
@@ -146,6 +148,7 @@ final class IMEBridgeCoordinator {
 
         client.setMarkedText(attributed, selectionRange: selectionRange, replacementRange: replacementRange)
         currentMarkedText = text
+        imeLogger.notice("handleUpdateMarked ok: len=\(text.count)")
         postAck(sessionID: sessionID, kind: "updateMarked", ok: true)
     }
 
@@ -156,7 +159,8 @@ final class IMEBridgeCoordinator {
             return
         }
 
-        guard let client = resolvedClient() else {
+        guard let client = activeController?.client() else {
+            imeLogger.notice("handleCommit failed: no client")
             currentMarkedText = ""
             activeSessionID = nil
             postAck(sessionID: sessionID, kind: "commit", ok: false)
@@ -168,12 +172,13 @@ final class IMEBridgeCoordinator {
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
+        imeLogger.notice("handleCommit ok: len=\(text.count)")
         postAck(sessionID: sessionID, kind: "commit", ok: true)
     }
 
     @objc private func handleCancel(_ notification: Notification) {
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
-        if let client = resolvedClient(), !currentMarkedText.isEmpty {
+        if let client = activeController?.client(), !currentMarkedText.isEmpty {
             client.setMarkedText(
                 "",
                 selectionRange: NSRange(location: 0, length: 0),
@@ -184,17 +189,6 @@ final class IMEBridgeCoordinator {
         activeSessionID = nil
         lastAppliedSeq = -1
         postAck(sessionID: sessionID, kind: "cancel", ok: true)
-    }
-
-    private func resolvedClient() -> (any IMKTextInput & NSObjectProtocol)? {
-        if let activeClient {
-            return activeClient
-        }
-        if let controllerClient = activeController?.client() as? (any IMKTextInput & NSObjectProtocol) {
-            activeClient = controllerClient
-            return controllerClient
-        }
-        return nil
     }
 
     private func postAck(sessionID: String, kind: String, ok: Bool) {
@@ -220,29 +214,32 @@ final class IMEBridgeCoordinator {
 
 @objc(VoiceMoreIMKController)
 final class VoiceMoreIMKController: IMKInputController {
+    override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {
+        super.init(server: server, delegate: delegate, client: inputClient)
+        imeLogger.notice("VoiceMoreIMKController init")
+    }
+
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         nonisolated(unsafe) let controller = self
-        nonisolated(unsafe) let clientObj: Any? = sender ?? self.client()
         MainActor.assumeIsolated {
-            IMEBridgeCoordinator.shared.registerActive(controller: controller, client: clientObj)
+            IMEBridgeCoordinator.shared.registerActive(controller: controller)
         }
     }
 
     override func deactivateServer(_ sender: Any!) {
         nonisolated(unsafe) let controller = self
-        nonisolated(unsafe) let clientObj: Any? = sender ?? self.client()
         MainActor.assumeIsolated {
-            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: clientObj)
+            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: controller)
             IMEBridgeCoordinator.shared.unregister(controller: controller)
         }
         super.deactivateServer(sender)
     }
 
     override func commitComposition(_ sender: Any!) {
-        nonisolated(unsafe) let clientObj: Any? = sender ?? self.client()
+        nonisolated(unsafe) let controller = self
         MainActor.assumeIsolated {
-            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: clientObj)
+            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: controller)
         }
     }
 
@@ -250,8 +247,9 @@ final class VoiceMoreIMKController: IMKInputController {
         // Transparent pass-through: if the user presses any real key while VoiceMoreIME is active,
         // commit any pending marked text and let the event flow normally so typing is never blocked.
         if event?.type == .keyDown {
+            nonisolated(unsafe) let controller = self
             MainActor.assumeIsolated {
-                IMEBridgeCoordinator.shared.notifyUserInterruptedIfComposing()
+                IMEBridgeCoordinator.shared.notifyUserInterruptedIfComposing(for: controller)
             }
         }
         return false

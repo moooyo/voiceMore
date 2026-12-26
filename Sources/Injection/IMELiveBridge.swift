@@ -148,6 +148,9 @@ final class IMELiveBridge {
             InputSourceSwitcher.recordRestoreTargetIfNeeded(previousInputSourceID)
         }
 
+        // Ensure VoiceMoreIME.app is running even when installed mid-session (before next macOS login).
+        await ensureIMEProcessRunning()
+
         let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
         guard switched, !Task.isCancelled, state == .activating else {
             imeBridgeLogger.warning("Failed to select VoiceMoreIME; falling back to keyboard injection")
@@ -166,6 +169,20 @@ final class IMELiveBridge {
         state = .active
         imeBridgeLogger.info("VoiceMoreIME active and attached to IMK client")
         return true
+    }
+
+    private func ensureIMEProcessRunning() async {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID).isEmpty else {
+            return
+        }
+        let imeURL = IMEBridge.installedIMEURL
+        guard FileManager.default.fileExists(atPath: imeURL.path) else { return }
+
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = true
+        _ = try? await NSWorkspace.shared.openApplication(at: imeURL, configuration: config)
+        try? await Task.sleep(for: .milliseconds(120))
     }
 
     private func waitForIMEClientReady(timeoutMs: Int) async -> Bool {

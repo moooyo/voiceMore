@@ -85,5 +85,8 @@ for id in ["com.voicemore.inputmethod.VoiceMore"] {
 }
 SWIFT
 
+echo "==> Launching VoiceMoreIME in background..."
+open -g "$IME_INSTALL_APP" >/dev/null 2>&1 || true
+
 echo "==> Installed: $INSTALL_APP"
 codesign -dv -r - "$INSTALL_APP" 2>&1 | grep -E "Authority|TeamIdentifier|designated" || true
