@@ -36,11 +36,11 @@ struct VoiceMoreApp: App {
         Window("Voice More", id: "dashboard") {
             MainWindowView(appState: appState)
                 .onAppear {
-                    NSApp.setActivationPolicy(.regular)
+                    appState.setDashboardVisible(true)
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 .onDisappear {
-                    NSApp.setActivationPolicy(.accessory)
+                    appState.setDashboardVisible(false)
                 }
         }
         .defaultSize(width: 860, height: 600)
@@ -50,8 +50,14 @@ struct VoiceMoreApp: App {
         guard !didConfigureLaunch else { return }
         didConfigureLaunch = true
 
-        appDelegate.onReopen = { [openWindow] in
-            NSApp.setActivationPolicy(.regular)
+        DesktopPreferences.applyAppearance(appState.settings.appearance)
+        DesktopPreferences.applyDockPolicy(
+            showInDock: appState.settings.showInDock,
+            isDashboardVisible: false
+        )
+
+        appDelegate.onReopen = { [openWindow, appState] in
+            appState.setDashboardVisible(true)
             openWindow(id: "dashboard")
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -60,7 +66,7 @@ struct VoiceMoreApp: App {
         guard !isRunningTests else { return }
 
         if !appState.permissions.allGranted {
-            NSApp.setActivationPolicy(.regular)
+            appState.setDashboardVisible(true)
             openWindow(id: "dashboard")
             NSApp.activate(ignoringOtherApps: true)
         }

@@ -1,2326 +1,2886 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "• Double-tap %@ → Hands-free continuous recording; tap again to finish." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• Double-tap %@ → Hands-free continuous recording; tap again to finish."
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ (Default)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Default)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• 双击%@ → 锁定免持连续录音；再次轻按结束听写。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（默认）"
           }
         }
       }
     },
-    "• Hold %@ → Speak → Release to polish & paste at cursor." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• Hold %@ → Speak → Release to polish & paste at cursor."
+    "AI Polish (Local LLM)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Polish (Local LLM)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• 按住%@ → 说话 → 松开后自动润色并粘贴到光标处。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 润色（本地大模型）"
           }
         }
       }
     },
-    "• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically."
+    "ASR %lldms · LLM %lldms · %@s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASR %1$lldms · LLM %2$lldms · %3$@s"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• 录音时按 Esc 可取消。按下 Fn + Delete 等组合键会自动取消。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASR %1$lldms · LLM %2$lldms · %3$@ 秒"
           }
         }
       }
     },
-    "• Select text first + hold %@ → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\")." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• Select text first + hold %@ → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\")."
+    "ASR: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASR: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "• 先选中文本再按住%@ → 说出修改指令（例如“改简短一点” / “翻译成英文”）。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASR：%@"
           }
         }
       }
     },
-    "Accessibility" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accessibility"
+    "Accessibility": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辅助功能"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辅助功能"
           }
         }
       }
     },
-    "Accessibility permission required" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accessibility permission required"
+    "Accessibility permission required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility permission required"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要辅助功能权限"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要辅助功能权限"
           }
         }
       }
     },
-    "Add" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add"
+    "Add": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
           }
         }
       }
     },
-    "Add / Override Per-App Rule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add / Override Per-App Rule"
+    "Add / Override Per-App Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add / Override Per-App Rule"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加 / 覆盖单应用规则"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 / 覆盖单应用规则"
           }
         }
       }
     },
-    "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting."
+    "Add Term or Correction Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Term or Correction Rule"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加人名、项目缩写或同音替换规则。词条会同时注入本地语音识别上下文和本地大模型润色提示词。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加词汇或纠错规则"
           }
         }
       }
     },
-    "Add Term or Correction Rule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Term or Correction Rule"
+    "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add names, project acronyms, or phonetic replacements. Terms are injected into both ASR context and local LLM rewriting."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加词汇或纠错规则"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加人名、项目缩写或同音替换规则。词条会同时注入本地语音识别上下文和本地大模型润色提示词。"
           }
         }
       }
     },
-    "AI Polish (Local LLM)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI Polish (Local LLM)"
+    "App": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 润色（本地大模型）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
           }
         }
       }
     },
-    "App" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App"
+    "App Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Name"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用名称"
           }
         }
       }
     },
-    "App Name" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App Name"
+    "App Styles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Styles"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用名称"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用风格"
           }
         }
       }
     },
-    "App Styles" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App Styles"
+    "Appearance": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用风格"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外观主题"
           }
         }
       }
     },
-    "ASR %lldms · LLM %lldms · %@s" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ASR %1$lldms · LLM %2$lldms · %3$@s"
+    "Approval required in System Settings → Login Items.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval required in System Settings → Login Items."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ASR %1$lldms · LLM %2$lldms · %3$@ 秒"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要在“系统设置 → 登录项”中允许。"
           }
         }
       }
     },
-    "ASR: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ASR: %@"
+    "Audio & Feedback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio & Feedback"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ASR：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频与反馈"
           }
         }
       }
     },
-    "Audio capture failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Audio capture failed"
+    "Audio capture failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio capture failed"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "录音启动失败"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录音启动失败"
           }
         }
       }
     },
-    "Auto-switches on trigger hold for underlined live draft, then restores your previous input source." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto-switches on trigger hold for underlined live draft, then restores your previous input source."
+    "Auto-switches on trigger hold for underlined live draft, then restores your previous input source.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-switches on trigger hold for underlined live draft, then restores your previous input source."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住触发键自动切换以下划线实时预上屏，润色提交后自动切回你原来的输入法。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住触发键自动切换以下划线实时预上屏，润色提交后自动切回你原来的输入法。"
           }
         }
       }
     },
-    "Balanced · ~1.2 GB · ZH/EN + 22 dialects" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Balanced · ~1.2 GB · ZH/EN + 22 dialects"
+    "Background Audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background Audio"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "均衡 · 约 1.2 GB · 中英文及 22 种方言"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景音处理"
           }
         }
       }
     },
-    "Behavior" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Behavior"
+    "Balanced · ~1.2 GB · ZH/EN + 22 dialects": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balanced · ~1.2 GB · ZH/EN + 22 dialects"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "行为"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "均衡 · 约 1.2 GB · 中英文及 22 种方言"
           }
         }
       }
     },
-    "Built-in Writing Scenes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in Writing Scenes"
+    "Behavior": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behavior"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置写作场景"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行为"
           }
         }
       }
     },
-    "Bundle ID (e.g. com.tencent.xinWeChat)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bundle ID (e.g. com.tencent.xinWeChat)"
+    "Boosts soft voice input and lowers VAD threshold for quiet office environments.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boosts soft voice input and lowers VAD threshold for quiet office environments."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bundle ID（如 com.tencent.xinWeChat）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提升轻声语音增益并降低 VAD 触发阈值，适合安静的办公环境。"
           }
         }
       }
     },
-    "Captures local 16 kHz audio during push-to-talk." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Captures local 16 kHz audio during push-to-talk."
+    "Built-in Writing Scenes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in Writing Scenes"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住说话时在本地采集 16 kHz 音频。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置写作场景"
           }
         }
       }
     },
-    "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence."
+    "Bundle ID (e.g. com.tencent.xinWeChat)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID (e.g. com.tencent.xinWeChat)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻松、口语化、简短直接的聊天风格；单句短消息省略句末句号。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID（如 com.tencent.xinWeChat）"
           }
         }
       }
     },
-    "Chat" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat"
+    "Cached on disk: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cached on disk: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聊天"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地缓存：%@"
           }
         }
       }
     },
-    "Chat & Messaging" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat & Messaging"
+    "Cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聊天与消息"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
           }
         }
       }
     },
-    "Clear All" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear All"
+    "Cancel Loading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel Loading"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清空全部"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消加载"
           }
         }
       }
     },
-    "Code" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Code"
+    "Captures local 16 kHz audio during push-to-talk.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captures local 16 kHz audio during push-to-talk."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代码"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住说话时在本地采集 16 kHz 音频。"
           }
         }
       }
     },
-    "Code & Technical" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Code & Technical"
+    "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代码与技术"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采集未经处理的原始麦克风音频，延迟最低，适合有线耳机或外置声卡。"
           }
         }
       }
     },
-    "Companion Input Method (VoiceMoreIME)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Companion Input Method (VoiceMoreIME)"
+    "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "伴生输入法（VoiceMoreIME）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻松、口语化、简短直接的聊天风格；单句短消息省略句末句号。"
           }
         }
       }
     },
-    "Controls" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Controls"
+    "Chat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "操作说明"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天"
           }
         }
       }
     },
-    "Copy Last Result" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy Last Result"
+    "Chat & Messaging": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat & Messaging"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制上次结果"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天与消息"
           }
         }
       }
     },
-    "Copy polished text" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy polished text"
+    "Clear All": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear All"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制润色后的文本"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空全部"
           }
         }
       }
     },
-    "Custom App Rules" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom App Rules"
+    "Clear Unused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Unused"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自定义应用规则"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理未使用"
           }
         }
       }
     },
-    "Custom style instruction (optional, e.g. Reply in concise English)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom style instruction (optional, e.g. Reply in concise English)"
+    "Code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自定义风格指令（可选，如“用简洁英文回复”）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码"
           }
         }
       }
     },
-    "Database execute failed: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Database execute failed: %@"
+    "Code & Technical": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code & Technical"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "执行数据库语句失败：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码与技术"
           }
         }
       }
     },
-    "Database prepare failed: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Database prepare failed: %@"
+    "Companion Input Method (VoiceMoreIME)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Companion Input Method (VoiceMoreIME)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "准备数据库语句失败：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伴生输入法（VoiceMoreIME）"
           }
         }
       }
     },
-    "Detects global Left Fn (Globe) press/release across all apps." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detects global Left Fn (Globe) press/release across all apps."
+    "Controls": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在所有应用中全局监听左 Fn（地球仪）键的按下与松开。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作说明"
           }
         }
       }
     },
-    "Dictation Trigger Key" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation Trigger Key"
+    "Copy Last Result": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Last Result"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "听写触发键"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制上次结果"
           }
         }
       }
     },
-    "Dictionary" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictionary"
+    "Copy polished text": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy polished text"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人词典"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制润色后的文本"
           }
         }
       }
     },
-    "Docs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Docs"
+    "Custom App Rules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom App Rules"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文档"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义应用规则"
           }
         }
       }
     },
-    "Docs & Notes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Docs & Notes"
+    "Custom style instruction (optional, e.g. Reply in concise English)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom style instruction (optional, e.g. Reply in concise English)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文档与笔记"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义风格指令（可选，如“用简洁英文回复”）"
           }
         }
       }
     },
-    "Download & Load" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download & Load"
+    "Dark": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载并加载"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
           }
         }
       }
     },
-    "Edit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit"
+    "Database execute failed: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database execute failed: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行数据库语句失败：%@"
           }
         }
       }
     },
-    "Email" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Email"
+    "Database prepare failed: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database prepare failed: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "邮件"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备数据库语句失败：%@"
           }
         }
       }
     },
-    "Enable AI Polish & Rewrite" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable AI Polish & Rewrite"
+    "Delete cached model files": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete cached model files"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用 AI 润色与改写"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除缓存的模型文件"
           }
         }
       }
     },
-    "Enable in Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable in Settings"
+    "Detects global Left Fn (Globe) press/release across all apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detects global Left Fn (Globe) press/release across all apps."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去系统设置启用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所有应用中全局监听左 Fn（地球仪）键的按下与松开。"
           }
         }
       }
     },
-    "Enabled" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enabled"
+    "Dictation Trigger Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation Trigger Key"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已启用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写触发键"
           }
         }
       }
     },
-    "Enable Selection Voice Edit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable Selection Voice Edit"
+    "Dictionary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictionary"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用选中文本语音编辑"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人词典"
           }
         }
       }
     },
-    "Exact Spelling (required, e.g. VoiceMore)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exact Spelling (required, e.g. VoiceMore)"
+    "Disconnected Microphone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected Microphone"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标准写法（必填，如 VoiceMore）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已断开的麦克风"
           }
         }
       }
     },
-    "Failed to create 16 kHz mono audio converter." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to create 16 kHz mono audio converter."
+    "Docs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docs"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "创建 16 kHz 单声道音频转换器失败。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文档"
           }
         }
       }
     },
-    "Failed to open database: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to open database: %@"
+    "Docs & Notes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docs & Notes"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开数据库失败：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文档与笔记"
           }
         }
       }
     },
-    "Failed: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed: %@"
+    "Download & Load": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download & Load"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "失败：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载并加载"
           }
         }
       }
     },
-    "Fastest · ~0.9 GB · ZH/EN + 22 dialects" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fastest · ~0.9 GB · ZH/EN + 22 dialects"
+    "Echo Cancellation & Denoise (Keep Media Playing)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Echo Cancellation & Denoise (Keep Media Playing)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最快 · 约 0.9 GB · 中英文及 22 种方言"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回声消除与降噪（不暂停媒体）"
           }
         }
       }
     },
-    "Force Language (empty = Auto ZH/EN)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Force Language (empty = Auto ZH/EN)"
+    "Edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指定识别语言（留空为自动检测中英文）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
           }
         }
       }
     },
-    "General" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "General"
+    "Email": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "邮件"
           }
         }
       }
     },
-    "Global Style Preference (optional)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Global Style Preference (optional)"
+    "Enable AI Polish & Rewrite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable AI Polish & Rewrite"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全局风格偏好（可选）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 AI 润色与改写"
           }
         }
       }
     },
-    "Granted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Granted"
+    "Enable Selection Voice Edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Selection Voice Edit"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已授权"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用选中文本语音编辑"
           }
         }
       }
     },
-    "History" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "History"
+    "Enable in Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable in Settings"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "历史记录"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去系统设置启用"
           }
         }
       }
     },
-    "Hold %@ anywhere to start dictating." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hold %@ anywhere to start dictating."
+    "Enabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在任意位置按住%@即可开始听写。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用"
           }
         }
       }
     },
-    "Hold %@ to speak, release to insert polished text. Double-tap to lock hands-free." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hold %@ to speak, release to insert polished text. Double-tap to lock hands-free."
+    "Exact Spelling (required, e.g. VoiceMore)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact Spelling (required, e.g. VoiceMore)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住%@说话，松开自动润色并输入。双击锁定免持连续听写。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准写法（必填，如 VoiceMore）"
           }
         }
       }
     },
-    "Hotkey" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hotkey"
+    "Failed to create 16 kHz mono audio converter.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to create 16 kHz mono audio converter."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "快捷键"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建 16 kHz 单声道音频转换器失败。"
           }
         }
       }
     },
-    "Hugging Face Model ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hugging Face Model ID"
+    "Failed to open database: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to open database: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hugging Face 模型 ID"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开数据库失败：%@"
           }
         }
       }
     },
-    "In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt."
+    "Failed: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在“系统设置 → 键盘”中将“按下 🌐 键时”设为“不执行任何操作”，避免 macOS 表情选择器打断听写。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失败：%@"
           }
         }
       }
     },
-    "Input Monitoring" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Input Monitoring"
+    "Fastest · ~0.9 GB · ZH/EN + 22 dialects": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fastest · ~0.9 GB · ZH/EN + 22 dialects"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入监控"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最快 · 约 0.9 GB · 中英文及 22 种方言"
           }
         }
       }
     },
-    "Install & Enable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install & Enable"
+    "Force Language (empty = Auto ZH/EN)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force Language (empty = Auto ZH/EN)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装并启用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定识别语言（留空为自动检测中英文）"
           }
         }
       }
     },
-    "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources."
+    "General": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已安装至 ~/Library/Input Methods，请在“系统设置 → 键盘 → 输入法”中启用“Voice More”。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用"
           }
         }
       }
     },
-    "Invalid Hugging Face repository ID: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invalid Hugging Face repository ID: %@"
+    "Global Style Preference (optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Style Preference (optional)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无效的 Hugging Face 仓库 ID：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局风格偏好（可选）"
           }
         }
       }
     },
-    "Keyboard Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keyboard Settings"
+    "Granted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Granted"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "键盘设置"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已授权"
           }
         }
       }
     },
-    "Last Dictation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last Dictation"
+    "History": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近一次听写"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史记录"
           }
         }
       }
     },
-    "Left Fn (Globe)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Left Fn (Globe)"
+    "Hold %@ anywhere to start dictating.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold %@ anywhere to start dictating."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "左 Fn（地球仪）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在任意位置按住%@即可开始听写。"
           }
         }
       }
     },
-    "Live Streaming via SileroVAD (Long Speech)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Streaming via SileroVAD (Long Speech)"
+    "Hold %@ to speak, release to insert polished text. Double-tap to lock hands-free.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold %@ to speak, release to insert polished text. Double-tap to lock hands-free."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过 SileroVAD 实时流式分段（长语音）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住%@说话，松开自动润色并输入。双击锁定免持连续听写。"
           }
         }
       }
     },
-    "Live Type Draft & Polish" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Type Draft & Polish"
+    "Hotkey": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hotkey"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时输入草稿并润色"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键"
           }
         }
       }
     },
-    "Live Type Draft & Polish in Place" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Type Draft & Polish in Place"
+    "Hugging Face Model ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face Model ID"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时输入草稿并原地润色"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face 模型 ID"
           }
         }
       }
     },
-    "LLM: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LLM: %@"
+    "In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LLM：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“系统设置 → 键盘”中将“按下 🌐 键时”设为“不执行任何操作”，避免 macOS 表情选择器打断听写。"
           }
         }
       }
     },
-    "LLM: %@ (Paused)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LLM: %@ (Paused)"
+    "In Use": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Use"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LLM：%@（已暂停）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
           }
         }
       }
     },
-    "Load failed: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Load failed: %@"
+    "Input Monitoring": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input Monitoring"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加载失败：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入监控"
           }
         }
       }
     },
-    "Loading ASR (%@)…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading ASR (%@)…"
+    "Install & Enable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install & Enable"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载 ASR (%@)…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装并启用"
           }
         }
       }
     },
-    "Loading LLM (%@)…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading LLM (%@)…"
+    "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载 LLM (%@)…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装至 ~/Library/Input Methods，请在“系统设置 → 键盘 → 输入法”中启用“Voice More”。"
           }
         }
       }
     },
-    "Loading Silero VAD…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading Silero VAD…"
+    "Interaction Sounds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interaction Sounds"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载 Silero VAD…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交互提示音"
           }
         }
       }
     },
-    "Local ASR Model (MLX)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local ASR Model (MLX)"
+    "Invalid Hugging Face repository ID: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Hugging Face repository ID: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地语音识别模型 (MLX)"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的 Hugging Face 仓库 ID：%@"
           }
         }
       }
     },
-    "Local MLX Models (Apple Silicon)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local MLX Models (Apple Silicon)"
+    "Keyboard Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard Settings"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地 MLX 模型（Apple 芯片）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘设置"
           }
         }
       }
     },
-    "Local Polish LLM (MLX)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Local Polish LLM (MLX)"
+    "LLM: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地润色大模型 (MLX)"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM：%@"
           }
         }
       }
     },
-    "LOCKED" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LOCKED"
+    "LLM: %@ (Paused)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM: %@ (Paused)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已锁定"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM：%@（已暂停）"
           }
         }
       }
     },
-    "Low latency · ~2.5 GB · Ultra-fast rewrite" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Low latency · ~2.5 GB · Ultra-fast rewrite"
+    "LOCKED": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LOCKED"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "低延迟 · 约 2.5 GB · 极速润色"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
           }
         }
       }
     },
-    "macOS Permissions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS Permissions"
+    "Last Dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Dictation"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS 权限"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近一次听写"
           }
         }
       }
     },
-    "Microphone" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Microphone"
+    "Launch at Login": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch at Login"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "麦克风"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开机自启动"
           }
         }
       }
     },
-    "Microphone permission required" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Microphone permission required"
+    "Left Fn (Globe)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Fn (Globe)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要麦克风权限"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Fn（地球仪）"
           }
         }
       }
     },
-    "Model load failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Model load failed"
+    "Light": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型加载失败"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
           }
         }
       }
     },
-    "Models not loaded" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Models not loaded"
+    "Live Streaming via SileroVAD (Long Speech)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Streaming via SileroVAD (Long Speech)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型未加载"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 SileroVAD 实时流式分段（长语音）"
           }
         }
       }
     },
-    "Models unloaded from memory" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Models unloaded from memory"
+    "Live Type Draft & Polish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Type Draft & Polish"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已从内存卸载模型"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时输入草稿并润色"
           }
         }
       }
     },
-    "Natural, clear, and concise written style matching the speaker's original language." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Natural, clear, and concise written style matching the speaker's original language."
+    "Live Type Draft & Polish in Place": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Type Draft & Polish in Place"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自然、清晰、简洁的书面表达，保持说话人原本使用的语言。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时输入草稿并原地润色"
           }
         }
       }
     },
-    "No Dictations Yet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Dictations Yet"
+    "Load failed: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load failed: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无听写记录"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载失败：%@"
           }
         }
       }
     },
-    "No valid audio input format available." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No valid audio input format available."
+    "Loading ASR (%@)…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading ASR (%@)…"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有可用的有效音频输入格式。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载 ASR (%@)…"
           }
         }
       }
     },
-    "Not installed yet. Install to enable zero-backspace underlined dictation." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not installed yet. Install to enable zero-backspace underlined dictation."
+    "Loading LLM (%@)…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading LLM (%@)…"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未安装。安装后即可使用下划线实时预上屏与零退格瞬时重写。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载 LLM (%@)…"
           }
         }
       }
     },
-    "Notes (optional)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes (optional)"
+    "Loading Silero VAD…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading Silero VAD…"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "备注（可选）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载 Silero VAD…"
           }
         }
       }
     },
-    "Offline & Ready" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offline & Ready"
+    "Local ASR Model (MLX)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local ASR Model (MLX)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线就绪"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地语音识别模型 (MLX)"
           }
         }
       }
     },
-    "Open Dashboard…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Dashboard…"
+    "Local MLX Models (Apple Silicon)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local MLX Models (Apple Silicon)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开控制面板…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地 MLX 模型（Apple 芯片）"
           }
         }
       }
     },
-    "Open Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Settings"
+    "Local Polish LLM (MLX)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Polish LLM (MLX)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开设置"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地润色大模型 (MLX)"
           }
         }
       }
     },
-    "Overview" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Overview"
+    "Low latency · ~2.5 GB · Ultra-fast rewrite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low latency · ~2.5 GB · Ultra-fast rewrite"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "概览"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低延迟 · 约 2.5 GB · 极速润色"
           }
         }
       }
     },
-    "Permissions required" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Permissions required"
+    "Microphone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要授予权限"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风"
           }
         }
       }
     },
-    "Personal Dictionary" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personal Dictionary"
+    "Microphone permission required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone permission required"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人词典"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要麦克风权限"
           }
         }
       }
     },
-    "Personal Dictionary is Empty" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personal Dictionary is Empty"
+    "Model Cache & Storage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model Cache & Storage"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "个人词典为空"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型缓存与存储"
           }
         }
       }
     },
-    "Pick from Running Apps" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pick from Running Apps"
+    "Model load failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model load failed"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从正在运行的应用中选择"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型加载失败"
           }
         }
       }
     },
-    "Polished · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Polished · %@"
+    "Model loading cancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model loading cancelled"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已润色 · %@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消模型加载"
           }
         }
       }
     },
-    "Polishing…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Polishing…"
+    "Models not loaded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models not loaded"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "润色中…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型未加载"
           }
         }
       }
     },
-    "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation."
+    "Models unloaded from memory": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models unloaded from memory"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "礼貌、结构清晰、专业的邮件表达，分段合理且标点规范。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从内存卸载模型"
           }
         }
       }
     },
-    "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully."
+    "Natural, clear, and concise written style matching the speaker's original language.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Natural, clear, and concise written style matching the speaker's original language."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "严谨准确的技术风格，忠实保留标识符、API 名称、命令行参数、文件名、驼峰/下划线命名及中英混排工程术语。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自然、清晰、简洁的书面表达，保持说话人原本使用的语言。"
           }
         }
       }
     },
-    "Preload Models" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preload Models"
+    "No Dictations Yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Dictations Yet"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预加载模型"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无听写记录"
           }
         }
       }
     },
-    "Preload Models on Launch" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preload Models on Launch"
+    "No cached MLX models found on disk.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No cached MLX models found on disk."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启动时预加载模型"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地未发现已缓存的 MLX 模型。"
           }
         }
       }
     },
-    "Preset" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preset"
+    "No valid audio input format available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No valid audio input format available."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预设模型"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用的有效音频输入格式。"
           }
         }
       }
     },
-    "Quality-first · ~2.2 GB · ZH/EN + 22 dialects" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quality-first · ~2.2 GB · ZH/EN + 22 dialects"
+    "Not installed yet. Install to enable zero-backspace underlined dictation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed yet. Install to enable zero-backspace underlined dictation."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "质量优先 · 约 2.2 GB · 中英文及 22 种方言"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未安装。安装后即可使用下划线实时预上屏与零退格瞬时重写。"
           }
         }
       }
     },
-    "Quality-first · ~4.8 GB · Fast non-thinking rewrite" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quality-first · ~4.8 GB · Fast non-thinking rewrite"
+    "Notes (optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes (optional)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "质量优先 · 约 4.8 GB · 快速非思考模式润色"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备注（可选）"
           }
         }
       }
     },
-    "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese"
+    "Off (Raw Microphone Audio)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off (Raw Microphone Audio)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻声优化 · 约 1.1 GB · 中英粤语"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭（原始麦克风音频）"
           }
         }
       }
     },
-    "Quit Voice More" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quit Voice More"
+    "Offline & Ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline & Ready"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出 Voice More"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线就绪"
           }
         }
       }
     },
-    "Raw ASR: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Raw ASR: %@"
+    "Open Dashboard…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Dashboard…"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原始识别：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开控制面板…"
           }
         }
       }
     },
-    "Reads selected text & active window title, and inserts text via Cmd+V." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reads selected text & active window title, and inserts text via Cmd+V."
+    "Open Login Items": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Login Items"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "读取选中文本与活跃窗口标题，并通过 Cmd+V 插入文本。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开登录项"
           }
         }
       }
     },
-    "Ready · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready · %@"
+    "Open Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已就绪 · %@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置"
           }
         }
       }
     },
-    "Reload" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reload"
+    "Overview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新加载"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "概览"
           }
         }
       }
     },
-    "Reload Models" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reload Models"
+    "Permissions required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions required"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新加载模型"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要授予权限"
           }
         }
       }
     },
-    "Request" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Request"
+    "Personal Dictionary": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal Dictionary"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请求权限"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人词典"
           }
         }
       }
     },
-    "Right Command (⌘)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Right Command (⌘)"
+    "Personal Dictionary is Empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal Dictionary is Empty"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右 Command（⌘）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人词典为空"
           }
         }
       }
     },
-    "Right Option (⌥)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Right Option (⌥)"
+    "Pick from Running Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick from Running Apps"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右 Option（⌥）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从正在运行的应用中选择"
           }
         }
       }
     },
-    "Save Rule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save Rule"
+    "Polished · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polished · %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存规则"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已润色 · %@"
           }
         }
       }
     },
-    "Scene" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scene"
+    "Polishing…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polishing…"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "场景"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "润色中…"
           }
         }
       }
     },
-    "Scene: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scene: %@"
+    "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "场景：%@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "礼貌、结构清晰、专业的邮件表达，分段合理且标点规范。"
           }
         }
       }
     },
-    "Scene: %@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scene: %1$@ · %2$@"
+    "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "场景：%1$@ · %2$@"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "严谨准确的技术风格，忠实保留标识符、API 名称、命令行参数、文件名、驼峰/下划线命名及中英混排工程术语。"
           }
         }
       }
     },
-    "Search history…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search history…"
+    "Preload Models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preload Models"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索历史记录…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预加载模型"
           }
         }
       }
     },
-    "Selection Edit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selection Edit"
+    "Preload Models on Launch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preload Models on Launch"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选中文本编辑"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动时预加载模型"
           }
         }
       }
     },
-    "Selection Voice Edit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selection Voice Edit"
+    "Preset": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preset"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选中文本语音编辑"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预设模型"
           }
         }
       }
     },
-    "Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settings"
+    "Quality-first · ~2.2 GB · ZH/EN + 22 dialects": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quality-first · ~2.2 GB · ZH/EN + 22 dialects"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "质量优先 · 约 2.2 GB · 中英文及 22 种方言"
           }
         }
       }
     },
-    "Spoken / Misheard (optional)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spoken / Misheard (optional)"
+    "Quality-first · ~4.8 GB · Fast non-thinking rewrite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quality-first · ~4.8 GB · Fast non-thinking rewrite"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "口述 / 误识词（可选）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "质量优先 · 约 4.8 GB · 快速非思考模式润色"
           }
         }
       }
     },
-    "Tip for Left Fn (Globe) Key" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tip for Left Fn (Globe) Key"
+    "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "左 Fn（地球仪）键使用提示"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻声优化 · 约 1.1 GB · 中英粤语"
           }
         }
       }
     },
-    "Transcribing…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transcribing…"
+    "Quit Voice More": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Voice More"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "转写中…"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 Voice More"
           }
         }
       }
     },
-    "Trigger" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trigger"
+    "Raw ASR: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw ASR: %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "触发键"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始识别：%@"
           }
         }
       }
     },
-    "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs"
+    "Reads selected text & active window title, and inserts text via Cmd+V.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads selected text & active window title, and inserts text via Cmd+V."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "极高质量 · 约 6.8 GB · 适合 48 GB 以上内存 Mac"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取选中文本与活跃窗口标题，并通过 Cmd+V 插入文本。"
           }
         }
       }
     },
-    "Unknown" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unknown"
+    "Ready · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready · %@"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未知应用"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪 · %@"
           }
         }
       }
     },
-    "Unknown error" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unknown error"
+    "Refresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未知错误"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新"
           }
         }
       }
     },
-    "Unknown SQLite error" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unknown SQLite error"
+    "Refresh microphones": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh microphones"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未知 SQLite 错误"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新麦克风列表"
           }
         }
       }
     },
-    "Unload" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unload"
+    "Reload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "卸载"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加载"
           }
         }
       }
     },
-    "Use Input Method Marked Text (Zero-Backspace Rewrite)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use Input Method Marked Text (Zero-Backspace Rewrite)"
+    "Reload Models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Models"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用系统输入法预上屏（零退格瞬时重写）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加载模型"
           }
         }
       }
     },
-    "VAD: %@ (Live Streaming)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VAD: %@ (Live Streaming)"
+    "Request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VAD：%@（实时流式）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求权限"
           }
         }
       }
     },
-    "VAD: %@ (Off)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VAD: %@ (Off)"
+    "Right Command (⌘)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right Command (⌘)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VAD：%@（已关闭）"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右 Command（⌘）"
           }
         }
       }
     },
-    "Voice More · 100% Local Offline Dictation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voice More · 100% Local Offline Dictation"
+    "Right Option (⌥)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right Option (⌥)"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voice More · 100% 本地离线语音听写"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右 Option（⌥）"
           }
         }
       }
     },
-    "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful."
+    "Save Rule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Rule"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "条理清晰的书面文本，适合笔记与文档写作；口述列举内容时自动整理为清晰列表。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存规则"
+          }
+        }
+      }
+    },
+    "Scanning model cache…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning model cache…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在扫描模型缓存…"
+          }
+        }
+      }
+    },
+    "Scene": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "场景"
+          }
+        }
+      }
+    },
+    "Scene: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "场景：%@"
+          }
+        }
+      }
+    },
+    "Scene: %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene: %1$@ · %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "场景：%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Search history…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search history…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索历史记录…"
+          }
+        }
+      }
+    },
+    "Selection Edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中文本编辑"
+          }
+        }
+      }
+    },
+    "Selection Voice Edit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection Voice Edit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中文本语音编辑"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
+    "Show App in Dock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show App in Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在程序坞中显示"
+          }
+        }
+      }
+    },
+    "Spoken / Misheard (optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spoken / Misheard (optional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "口述 / 误识词（可选）"
+          }
+        }
+      }
+    },
+    "Stop Test": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Test"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止测试"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        }
+      }
+    },
+    "System Default (Auto-detect)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Default (Auto-detect)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统默认（自动检测）"
+          }
+        }
+      }
+    },
+    "Test Microphone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test Microphone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试麦克风"
+          }
+        }
+      }
+    },
+    "Tip for Left Fn (Globe) Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tip for Left Fn (Globe) Key"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Fn（地球仪）键使用提示"
+          }
+        }
+      }
+    },
+    "Total Cached Size: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total Cached Size: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缓存总占用：%@"
+          }
+        }
+      }
+    },
+    "Transcribing…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转写中…"
+          }
+        }
+      }
+    },
+    "Trigger": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trigger"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触发键"
+          }
+        }
+      }
+    },
+    "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "极高质量 · 约 6.8 GB · 适合 48 GB 以上内存 Mac"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知应用"
+          }
+        }
+      }
+    },
+    "Unknown SQLite error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown SQLite error"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知 SQLite 错误"
+          }
+        }
+      }
+    },
+    "Unknown error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown error"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        }
+      }
+    },
+    "Unload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unload"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载"
+          }
+        }
+      }
+    },
+    "Use Input Method Marked Text (Zero-Backspace Rewrite)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Input Method Marked Text (Zero-Backspace Rewrite)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用系统输入法预上屏（零退格瞬时重写）"
+          }
+        }
+      }
+    },
+    "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 macOS 原生 Voice Processing IO 消除扬声器外放声与环境噪声，不暂停音乐或视频。"
+          }
+        }
+      }
+    },
+    "VAD: %@ (Live Streaming)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VAD: %@ (Live Streaming)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VAD：%@（实时流式）"
+          }
+        }
+      }
+    },
+    "VAD: %@ (Off)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VAD: %@ (Off)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VAD：%@（已关闭）"
+          }
+        }
+      }
+    },
+    "Voice More · 100% Local Offline Dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice More · 100% Local Offline Dictation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice More · 100% 本地离线语音听写"
+          }
+        }
+      }
+    },
+    "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "条理清晰的书面文本，适合笔记与文档写作；口述列举内容时自动整理为清晰列表。"
+          }
+        }
+      }
+    },
+    "Whisper Mode (Quiet Speech)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whisper Mode (Quiet Speech)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻声模式（悄悄话）"
+          }
+        }
+      }
+    },
+    "macOS Permissions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 权限"
+          }
+        }
+      }
+    },
+    "• Double-tap %@ → Hands-free continuous recording; tap again to finish.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Double-tap %@ → Hands-free continuous recording; tap again to finish."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 双击%@ → 锁定免持连续录音；再次轻按结束听写。"
+          }
+        }
+      }
+    },
+    "• Hold %@ → Speak → Release to polish & paste at cursor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Hold %@ → Speak → Release to polish & paste at cursor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 按住%@ → 说话 → 松开后自动润色并粘贴到光标处。"
+          }
+        }
+      }
+    },
+    "• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 录音时按 Esc 可取消。按下 Fn + Delete 等组合键会自动取消。"
+          }
+        }
+      }
+    },
+    "• Select text first + hold %@ → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\").": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Select text first + hold %@ → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\")."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 先选中文本再按住%@ → 说出修改指令（例如“改简短一点” / “翻译成英文”）。"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

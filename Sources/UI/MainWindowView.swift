@@ -168,19 +168,33 @@ private struct OverviewTabView: View {
                         Text(appState.modelStatusMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if appState.totalCachedModelBytes > 0 {
+                            let cacheSize = ByteCountFormatter.string(
+                                fromByteCount: appState.totalCachedModelBytes,
+                                countStyle: .file
+                            )
+                            Text("Cached on disk: \(cacheSize)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     HStack(spacing: 8) {
-                        if appState.asrLoaded || appState.llmLoaded {
-                            Button("Unload") {
-                                Task { await appState.unloadModels() }
+                        if appState.isLoadingModels {
+                            Button("Cancel") {
+                                appState.cancelModelLoading()
                             }
+                        } else {
+                            if appState.asrLoaded || appState.llmLoaded {
+                                Button("Unload") {
+                                    Task { await appState.unloadModels() }
+                                }
+                            }
+                            Button(appState.asrLoaded ? String(localized: "Reload") : String(localized: "Download & Load")) {
+                                appState.startPreloadModels()
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        Button(appState.asrLoaded ? String(localized: "Reload") : String(localized: "Download & Load")) {
-                            Task { await appState.preloadModels() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(appState.isLoadingModels)
                     }
                 }
 
@@ -569,8 +583,114 @@ private struct AppStylesTabView: View {
 private struct SettingsTabView: View {
     let appState: AppState
 
+    private var hasUnusedCachedModels: Bool {
+        let active = appState.configuredModelIDs
+        return appState.cachedModels.contains { !active.contains($0.id) }
+    }
+
+    private var selectedMicDisconnected: Bool {
+        let uid = appState.settings.selectedMicrophoneUID
+        guard !uid.isEmpty else { return false }
+        return !appState.availableMicrophones.contains { $0.uid == uid }
+    }
+
     var body: some View {
         Form {
+            Section("General") {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { appState.launchAtLoginStatus.isEnabled },
+                    set: { enabled in appState.setLaunchAtLogin(enabled) }
+                ))
+
+                if appState.launchAtLoginStatus == .requiresApproval {
+                    HStack {
+                        Text("Approval required in System Settings → Login Items.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Open Login Items") {
+                            DesktopPreferences.openLoginItemsSettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Toggle("Show App in Dock", isOn: Binding(
+                    get: { appState.settings.showInDock },
+                    set: { val in appState.updateSettings { $0.showInDock = val } }
+                ))
+
+                Picker("Appearance", selection: Binding(
+                    get: { appState.settings.appearance },
+                    set: { val in appState.updateSettings { $0.appearance = val } }
+                )) {
+                    ForEach(AppAppearance.allCases) { item in
+                        Text(item.displayName).tag(item)
+                    }
+                }
+            }
+
+            Section("Audio & Feedback") {
+                HStack {
+                    Picker("Microphone", selection: Binding(
+                        get: { appState.settings.selectedMicrophoneUID },
+                        set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
+                    )) {
+                        Text("System Default (Auto-detect)").tag("")
+                        ForEach(appState.availableMicrophones) { device in
+                            Text(microphoneLabel(for: device)).tag(device.uid)
+                        }
+                        if selectedMicDisconnected {
+                            Text("Disconnected Microphone").tag(appState.settings.selectedMicrophoneUID)
+                        }
+                    }
+
+                    Button {
+                        appState.refreshMicrophones()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Refresh microphones")
+                }
+
+                HStack(spacing: 12) {
+                    Button(appState.isTestingMicrophone ? String(localized: "Stop Test") : String(localized: "Test Microphone")) {
+                        appState.toggleMicrophoneTest()
+                    }
+                    .controlSize(.small)
+
+                    MicLevelMeterBar(level: appState.isTestingMicrophone ? appState.micTestLevel : 0)
+                        .frame(height: 10)
+                }
+
+                Picker("Background Audio", selection: Binding(
+                    get: { appState.settings.backgroundAudioMode },
+                    set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
+                )) {
+                    ForEach(BackgroundAudioProcessingMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Text(appState.settings.backgroundAudioMode.shortDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
+                    get: { appState.settings.enableWhisperMode },
+                    set: { val in appState.updateSettings { $0.enableWhisperMode = val } }
+                ))
+                Text("Boosts soft voice input and lowers VAD threshold for quiet office environments.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Interaction Sounds", isOn: Binding(
+                    get: { appState.settings.enableInteractionSounds },
+                    set: { val in appState.updateSettings { $0.enableInteractionSounds = val } }
+                ))
+            }
+
             Section("Hotkey") {
                 Picker("Dictation Trigger Key", selection: Binding(
                     get: { appState.settings.triggerKey },
@@ -669,9 +789,84 @@ private struct SettingsTabView: View {
                     set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
                 ))
             }
+
+            Section("Model Cache & Storage") {
+                HStack {
+                    let totalText = ByteCountFormatter.string(
+                        fromByteCount: appState.totalCachedModelBytes,
+                        countStyle: .file
+                    )
+                    Text("Total Cached Size: \(totalText)")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button("Refresh") {
+                        appState.refreshModelCache()
+                    }
+                    .controlSize(.small)
+                    .disabled(appState.isScanningCache)
+
+                    Button("Clear Unused", role: .destructive) {
+                        Task { await appState.clearUnusedModelCache() }
+                    }
+                    .controlSize(.small)
+                    .disabled(!hasUnusedCachedModels || appState.isLoadingModels)
+                }
+
+                if appState.cachedModels.isEmpty {
+                    Text(appState.isScanningCache ? String(localized: "Scanning model cache…") : String(localized: "No cached MLX models found on disk."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(appState.cachedModels) { model in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(model.id)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    if appState.configuredModelIDs.contains(model.id) {
+                                        Text("In Use")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(.blue.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(.blue)
+                                    }
+                                }
+                                Text(model.formattedSize)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(role: .destructive) {
+                                Task { await appState.deleteCachedModel(model) }
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(appState.isLoadingModels)
+                            .help("Delete cached model files")
+                        }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .onAppear {
+            appState.refreshMicrophones()
+            appState.refreshModelCache()
+        }
+        .onDisappear {
+            appState.stopMicrophoneTest()
+        }
+    }
+
+    private func microphoneLabel(for device: AudioInputDevice) -> String {
+        if device.isDefault {
+            return String(localized: "\(device.name) (Default)")
+        }
+        return device.name
     }
 
     private var imeStatusDescription: String {
@@ -683,5 +878,29 @@ private struct SettingsTabView: View {
         case .notInstalled:
             String(localized: "Not installed yet. Install to enable zero-backspace underlined dictation.")
         }
+    }
+}
+
+private struct MicLevelMeterBar: View {
+    let level: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            let clamped = CGFloat(min(max(level, 0), 1))
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.quaternary)
+                Capsule()
+                    .fill(barColor(for: clamped))
+                    .frame(width: max(clamped > 0.01 ? 6 : 0, geo.size.width * clamped))
+                    .animation(.easeOut(duration: 0.07), value: level)
+            }
+        }
+    }
+
+    private func barColor(for level: CGFloat) -> Color {
+        if level > 0.85 { return .orange }
+        if level > 0.05 { return .blue }
+        return .secondary
     }
 }

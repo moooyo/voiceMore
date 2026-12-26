@@ -475,4 +475,139 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(prompts.system.contains("(scene: Code & Technical)"))
         XCTAssertTrue(prompts.system.contains("Precise technical style."))
     }
+
+    // MARK: - Wave 1: Audio, Whisper Mode, Sounds, Settings & Model Cache
+
+    func testWhisperGainBoostsQuietSpeechAndSoftLimitsPeaks() {
+        var samples: [Float] = [0.0, 0.05, -0.05, 0.8, -0.9]
+        AudioProcessing.applyWhisperGain(samples: &samples, gain: 4.0)
+
+        XCTAssertEqual(samples[0], 0.0, accuracy: 1e-6)
+        XCTAssertGreaterThan(samples[1], 0.18) // boosted ~4x
+        XCTAssertLessThan(samples[2], -0.18)
+        XCTAssertLessThanOrEqual(samples[3], 1.0)
+        XCTAssertGreaterThanOrEqual(samples[4], -1.0)
+    }
+
+    func testWhisperVADConfigDetectsQuieterSpeechProbabilities() {
+        let frame = Array(repeating: Float(0.05), count: 512)
+        var standard = StreamingVADChunker(config: .standard)
+        var whisper = StreamingVADChunker(config: .whisper)
+
+        // Probability 0.35 sits below standard 0.50 threshold but above whisper 0.28 threshold
+        for _ in 0..<6 {
+            _ = standard.push(frame: frame, speechProbability: 0.35)
+            _ = whisper.push(frame: frame, speechProbability: 0.35)
+        }
+        XCTAssertNil(standard.flush())
+        XCTAssertNotNil(whisper.flush())
+    }
+
+    func testSoundFeedbackGeneratesValidWAVHeaders() {
+        for event in SoundFeedbackEvent.allCases {
+            let wav = SoundFeedback.generateWAVData(for: event)
+            XCTAssertGreaterThan(wav.count, 44)
+            XCTAssertEqual(String(data: wav.prefix(4), encoding: .ascii), "RIFF")
+            XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+        }
+    }
+
+    func testAudioDeviceLookupHandlesEmptyAndUnknownUID() {
+        XCTAssertNil(AudioDeviceManager.deviceID(forUID: ""))
+        XCTAssertNil(AudioDeviceManager.deviceID(forUID: "nonexistent-mic-uid-xyz"))
+    }
+
+    func testAppSettingsWave1DefaultsAndRoundTrip() throws {
+        var settings = AppSettings()
+        XCTAssertEqual(settings.selectedMicrophoneUID, "")
+        XCTAssertEqual(settings.backgroundAudioMode, .voiceProcessing)
+        XCTAssertFalse(settings.enableWhisperMode)
+        XCTAssertTrue(settings.enableInteractionSounds)
+        XCTAssertFalse(settings.showInDock)
+        XCTAssertEqual(settings.appearance, .system)
+
+        settings.selectedMicrophoneUID = "BuiltInMicrophoneDevice"
+        settings.backgroundAudioMode = .raw
+        settings.enableWhisperMode = true
+        settings.enableInteractionSounds = false
+        settings.showInDock = true
+        settings.appearance = .dark
+
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertEqual(decoded, settings)
+    }
+
+    func testModelCacheManagerScansMergesWithoutDoubleCountingSymlinksAndDeletesUnused() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("VoiceMoreCacheTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        // Model A: standard HF hub dir with blob + snapshot symlink + companion metadata + mlx-audio mirror
+        let modelAHub = tempRoot.appendingPathComponent("models--mlx-community--Qwen3-8B-4bit", isDirectory: true)
+        let modelABlobs = modelAHub.appendingPathComponent("blobs", isDirectory: true)
+        let modelASnap = modelAHub.appendingPathComponent("snapshots/rev1", isDirectory: true)
+        let modelAMeta = tempRoot.appendingPathComponent(".metadata/models--mlx-community--Qwen3-8B-4bit", isDirectory: true)
+        let modelAMlxAudio = tempRoot.appendingPathComponent("mlx-audio/mlx-community_Qwen3-8B-4bit", isDirectory: true)
+
+        try fm.createDirectory(at: modelABlobs, withIntermediateDirectories: true)
+        try fm.createDirectory(at: modelASnap, withIntermediateDirectories: true)
+        try fm.createDirectory(at: modelAMeta, withIntermediateDirectories: true)
+        try fm.createDirectory(at: modelAMlxAudio, withIntermediateDirectories: true)
+
+        let blobFile = modelABlobs.appendingPathComponent("weights.bin")
+        try Data(repeating: 0xAB, count: 16_384).write(to: blobFile)
+        try fm.createSymbolicLink(at: modelASnap.appendingPathComponent("model.safetensors"), withDestinationURL: blobFile)
+        try Data(repeating: 0xCD, count: 8_192).write(to: modelAMlxAudio.appendingPathComponent("config.bin"))
+
+        // Model B: unused cached model
+        let modelBHub = tempRoot.appendingPathComponent("models--mlx-community--Old-Model", isDirectory: true)
+        try fm.createDirectory(at: modelBHub, withIntermediateDirectories: true)
+        try Data(repeating: 0xEF, count: 4_096).write(to: modelBHub.appendingPathComponent("weights.bin"))
+
+        let scanned = ModelCacheManager.scanCachedModels(roots: [tempRoot])
+        XCTAssertEqual(scanned.count, 2)
+
+        let qwen = try XCTUnwrap(scanned.first { $0.id == "mlx-community/Qwen3-8B-4bit" })
+        // Must include hub + metadata + mlx-audio paths
+        XCTAssertEqual(qwen.paths.count, 3)
+        // Must not double-count the symlink inside snapshots/
+        let exactHubBlobSize = ModelCacheManager.directoryDiskUsage(at: modelAHub)
+        let directBlobOnly = ModelCacheManager.directoryDiskUsage(at: modelABlobs)
+        XCTAssertEqual(exactHubBlobSize, directBlobOnly)
+
+        // Delete unused models while keeping Model A
+        let freed = try ModelCacheManager.deleteUnusedModels(
+            from: scanned,
+            keeping: ["mlx-community/Qwen3-8B-4bit"]
+        )
+        XCTAssertGreaterThan(freed, 0)
+
+        let remaining = ModelCacheManager.scanCachedModels(roots: [tempRoot])
+        XCTAssertEqual(remaining.map(\.id), ["mlx-community/Qwen3-8B-4bit"])
+        XCTAssertFalse(fm.fileExists(atPath: modelBHub.path))
+    }
+
+    func testWave1ChineseLocalizationStringsResolve() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let zhPath = try XCTUnwrap(appBundle.path(forResource: "zh-Hans", ofType: "lproj"))
+        let zhBundle = try XCTUnwrap(Bundle(path: zhPath))
+
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Launch at Login", value: nil, table: "Localizable"),
+            "开机自启动"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Whisper Mode (Quiet Speech)", value: nil, table: "Localizable"),
+            "轻声模式（悄悄话）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Echo Cancellation & Denoise (Keep Media Playing)", value: nil, table: "Localizable"),
+            "回声消除与降噪（不暂停媒体）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Model Cache & Storage", value: nil, table: "Localizable"),
+            "模型缓存与存储"
+        )
+    }
 }

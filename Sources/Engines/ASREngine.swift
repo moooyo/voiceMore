@@ -145,7 +145,8 @@ actor LocalASREngine {
         vadModelID: String,
         baseContext: String,
         forcedLanguage: String?,
-        enableInterimASR: Bool = true
+        enableInterimASR: Bool = true,
+        vadConfig: StreamingVADChunker.Config = .standard
     ) async throws {
         try await load(modelID: modelID)
         try await loadVAD(modelID: vadModelID)
@@ -158,7 +159,7 @@ actor LocalASREngine {
             forcedLanguage: forcedLanguage,
             enableInterimASR: enableInterimASR,
             vadState: initialState,
-            chunker: StreamingVADChunker()
+            chunker: StreamingVADChunker(config: vadConfig)
         )
     }
 

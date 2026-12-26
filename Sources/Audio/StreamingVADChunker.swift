@@ -13,6 +13,21 @@ struct StreamingVADChunker: Sendable {
         var minCommitSpeechFrames: Int = 32 // ~1.02 s speech before mid-recording commit
         var commitSilenceFrames: Int = 18   // ~576 ms pause triggers mid-recording commit
         var maxSegmentFrames: Int = 625     // ~20.0 s hard split for uninterrupted speech
+
+        static let standard = Config()
+
+        /// Lower speech probability threshold and longer pre-roll for quiet / whispered office dictation.
+        static let whisper = Config(
+            sampleRate: 16_000,
+            frameSize: 512,
+            speechThreshold: 0.28,
+            preRollFrames: 7,
+            trailingPadFrames: 5,
+            minSpeechFrames: 4,
+            minCommitSpeechFrames: 24,
+            commitSilenceFrames: 18,
+            maxSegmentFrames: 625
+        )
     }
 
     let config: Config

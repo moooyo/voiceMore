@@ -168,6 +168,11 @@ private struct FloatingCapsuleView: View {
         case .recording(let locked):
             HStack(spacing: 8) {
                 WaveformBarsView(levels: appState.waveformLevels)
+                if appState.settings.enableWhisperMode {
+                    Image(systemName: "waveform.low")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                }
                 if appState.liveSegmentCount > 0 {
                     Text(verbatim: "✓\(appState.liveSegmentCount)")
                         .font(.system(size: 10, weight: .bold))

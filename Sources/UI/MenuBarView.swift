@@ -54,6 +54,13 @@ struct MenuBarView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
+                get: { appState.settings.enableWhisperMode },
+                set: { newValue in appState.updateSettings { $0.enableWhisperMode = newValue } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             if let latest = appState.historyRecords.first {
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
@@ -75,10 +82,15 @@ struct MenuBarView: View {
             Divider()
 
             HStack(spacing: 8) {
-                Button(appState.asrLoaded ? String(localized: "Reload Models") : String(localized: "Preload Models")) {
-                    Task { await appState.preloadModels() }
+                if appState.isLoadingModels {
+                    Button("Cancel Loading") {
+                        appState.cancelModelLoading()
+                    }
+                } else {
+                    Button(appState.asrLoaded ? String(localized: "Reload Models") : String(localized: "Preload Models")) {
+                        appState.startPreloadModels()
+                    }
                 }
-                .disabled(appState.isLoadingModels)
 
                 Spacer()
 
@@ -100,7 +112,7 @@ struct MenuBarView: View {
     }
 
     private func openDashboard() {
-        NSApp.setActivationPolicy(.regular)
+        appState.setDashboardVisible(true)
         openWindow(id: "dashboard")
         NSApp.activate(ignoringOtherApps: true)
     }

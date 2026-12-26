@@ -205,6 +205,31 @@ struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
     var audioDurationSeconds: Double
 }
 
+enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case voiceProcessing
+    case raw
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .voiceProcessing:
+            String(localized: "Echo Cancellation & Denoise (Keep Media Playing)")
+        case .raw:
+            String(localized: "Off (Raw Microphone Audio)")
+        }
+    }
+
+    var shortDescription: String {
+        switch self {
+        case .voiceProcessing:
+            String(localized: "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos.")
+        case .raw:
+            String(localized: "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces.")
+        }
+    }
+}
+
 struct AppSettings: Codable, Equatable, Sendable {
     var triggerKey: TriggerKey = .leftFn
     var asrModelID: String = ModelCatalog.defaultASRID
@@ -218,6 +243,14 @@ struct AppSettings: Codable, Equatable, Sendable {
     var enableAutoPreload: Bool = true
     var forcedLanguage: String = "" // Empty means automatic language detection
     var customGlobalInstruction: String = ""
+    // Audio & feedback
+    var selectedMicrophoneUID: String = "" // Empty means macOS system default input
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .voiceProcessing
+    var enableWhisperMode: Bool = false
+    var enableInteractionSounds: Bool = true
+    // Desktop preferences
+    var showInDock: Bool = false
+    var appearance: AppAppearance = .system
 
     private static let defaultsKey = "VoiceMore.AppSettings.v1"
 
@@ -237,6 +270,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         enableAutoPreload = try c.decodeIfPresent(Bool.self, forKey: .enableAutoPreload) ?? true
         forcedLanguage = try c.decodeIfPresent(String.self, forKey: .forcedLanguage) ?? ""
         customGlobalInstruction = try c.decodeIfPresent(String.self, forKey: .customGlobalInstruction) ?? ""
+        selectedMicrophoneUID = try c.decodeIfPresent(String.self, forKey: .selectedMicrophoneUID) ?? ""
+        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .voiceProcessing
+        enableWhisperMode = try c.decodeIfPresent(Bool.self, forKey: .enableWhisperMode) ?? false
+        enableInteractionSounds = try c.decodeIfPresent(Bool.self, forKey: .enableInteractionSounds) ?? true
+        showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
+        appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .system
     }
 
     static func load() -> AppSettings {

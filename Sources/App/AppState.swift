@@ -41,6 +41,14 @@ final class AppState {
     var livePreviewText: String = ""
     var isLiveCursorDraftActive: Bool = false
 
+    var availableMicrophones: [AudioInputDevice] = []
+    var isTestingMicrophone: Bool = false
+    var micTestLevel: Float = 0
+
+    var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
+    var cachedModels: [CachedModelInfo] = []
+    var isScanningCache: Bool = false
+
     var dictionaryEntries: [DictionaryEntry] = []
     var appStyleRules: [AppStyleRule] = []
     var historyRecords: [DictationRecord] = []
@@ -49,17 +57,38 @@ final class AppState {
 
     private let database: DatabaseStore?
     private let audioRecorder = AudioRecorder()
+    private let micTestRecorder = AudioRecorder()
     private let asrEngine = LocalASREngine()
     private let llmEngine = LocalLLMEngine()
     private var hotkeyMonitor: HotkeyMonitor?
+    private var deviceObserver: AudioDeviceObserver?
     private let capsuleController = FloatingCapsuleController()
     private var dismissTask: Task<Void, Never>?
+    private var modelLoadTask: Task<Void, Never>?
     private var permissionTimer: Timer?
     private var streamingTask: Task<Void, Never>?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
     private var liveDraftSession: LiveDraftSession?
     private var pendingRewriteDraftSession: LiveDraftSession?
+    private var isDashboardVisible: Bool = false
+    private var recordingStartedAt: TimeInterval = 0
+
+    var currentAudioCaptureConfig: AudioCaptureConfig {
+        AudioCaptureConfig(
+            deviceUID: settings.selectedMicrophoneUID,
+            backgroundAudioMode: settings.backgroundAudioMode,
+            whisperMode: settings.enableWhisperMode
+        )
+    }
+
+    var configuredModelIDs: Set<String> {
+        [settings.asrModelID, settings.llmModelID, settings.vadModelID]
+    }
+
+    var totalCachedModelBytes: Int64 {
+        cachedModels.reduce(0) { $0 + $1.sizeBytes }
+    }
 
     init() {
         self.settings = AppSettings.load()
@@ -73,33 +102,101 @@ final class AppState {
                 self.lastError = error.localizedDescription
             }
             reloadDatabase()
+            launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
+            DesktopPreferences.applyAppearance(settings.appearance)
+            refreshMicrophones()
+            deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
+                Task { @MainActor in
+                    self?.refreshMicrophones()
+                }
+            }
+            refreshModelCache()
             capsuleController.bind(appState: self)
             setupHotkeyMonitor()
             startPermissionPolling()
 
             if settings.enableAutoPreload {
-                Task { [weak self] in
-                    await self?.preloadModels()
-                }
+                startPreloadModels()
             }
         } else {
             self.database = nil
         }
     }
 
-    // MARK: - Lifecycle & Permissions
+    // MARK: - Lifecycle, Permissions & Desktop Preferences
 
     func refreshPermissions() {
         let updated = PermissionManager.currentStatus()
         let becameReady = !permissions.inputMonitoring && updated.inputMonitoring
         permissions = updated
         imeStatus = InputSourceSwitcher.status()
+        launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
 
         if !isHotkeyActive && (updated.inputMonitoring || updated.accessibility) {
             startHotkeyMonitor()
         } else if becameReady {
             startHotkeyMonitor()
         }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            launchAtLoginStatus = try DesktopPreferences.setLaunchAtLogin(enabled)
+            lastError = nil
+        } catch {
+            launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
+            lastError = error.localizedDescription
+        }
+    }
+
+    func setDashboardVisible(_ visible: Bool) {
+        isDashboardVisible = visible
+        DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: visible)
+        if !visible {
+            stopMicrophoneTest()
+        }
+    }
+
+    func refreshMicrophones() {
+        availableMicrophones = AudioDeviceManager.listInputDevices()
+    }
+
+    func toggleMicrophoneTest() {
+        if isTestingMicrophone {
+            stopMicrophoneTest()
+        } else {
+            startMicrophoneTest()
+        }
+    }
+
+    func startMicrophoneTest() {
+        guard !phase.isBusy else { return }
+        permissions = PermissionManager.currentStatus()
+        guard permissions.microphone else {
+            lastError = String(localized: "Microphone permission required")
+            return
+        }
+        do {
+            try micTestRecorder.start(config: currentAudioCaptureConfig) { [weak self] level in
+                Task { @MainActor in
+                    guard let self, self.isTestingMicrophone else { return }
+                    self.micTestLevel = level
+                }
+            }
+            isTestingMicrophone = true
+            lastError = nil
+        } catch {
+            isTestingMicrophone = false
+            micTestLevel = 0
+            lastError = error.localizedDescription
+        }
+    }
+
+    func stopMicrophoneTest() {
+        guard isTestingMicrophone else { return }
+        micTestRecorder.stopAndDiscard()
+        isTestingMicrophone = false
+        micTestLevel = 0
     }
 
     func installAndEnableIME() {
@@ -144,6 +241,10 @@ final class AppState {
         let oldKey = settings.triggerKey
         let oldASR = settings.asrModelID
         let oldLLM = settings.llmModelID
+        let oldAppearance = settings.appearance
+        let oldShowInDock = settings.showInDock
+        let oldAudioConfig = currentAudioCaptureConfig
+        let oldSounds = settings.enableInteractionSounds
 
         mutate(&settings)
         settings.save()
@@ -160,24 +261,57 @@ final class AppState {
             llmLoaded = false
             Task { await llmEngine.unload() }
         }
+        if settings.appearance != oldAppearance {
+            DesktopPreferences.applyAppearance(settings.appearance)
+        }
+        if settings.showInDock != oldShowInDock {
+            DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: isDashboardVisible)
+        }
+        if isTestingMicrophone && currentAudioCaptureConfig != oldAudioConfig {
+            stopMicrophoneTest()
+            startMicrophoneTest()
+        }
+        if !oldSounds && settings.enableInteractionSounds {
+            SoundFeedback.play(.recordingStart, enabled: true)
+        }
     }
 
-    // MARK: - Models
+    // MARK: - Models & Cache Management
+
+    func startPreloadModels() {
+        guard !isLoadingModels else { return }
+        modelLoadTask?.cancel()
+        modelLoadTask = Task { [weak self] in
+            await self?.preloadModels()
+        }
+    }
+
+    func cancelModelLoading() {
+        guard isLoadingModels else { return }
+        modelLoadTask?.cancel()
+        modelLoadTask = nil
+    }
 
     func preloadModels() async {
         guard !isLoadingModels else { return }
         isLoadingModels = true
         lastError = nil
         llmDownloadProgress = 0
-        defer { isLoadingModels = false }
+        defer {
+            isLoadingModels = false
+            modelLoadTask = nil
+            refreshModelCache()
+        }
 
         do {
+            try Task.checkCancellation()
             if settings.enableStreamingVAD {
                 modelStatusMessage = String(localized: "Loading Silero VAD…")
                 if case .idle = phase {
                     phase = .loadingModels(modelStatusMessage)
                 }
                 try await asrEngine.loadVAD(modelID: settings.vadModelID)
+                try Task.checkCancellation()
                 vadLoaded = true
             }
 
@@ -187,6 +321,7 @@ final class AppState {
                 phase = .loadingModels(modelStatusMessage)
             }
             try await asrEngine.load(modelID: settings.asrModelID)
+            try Task.checkCancellation()
             asrLoaded = true
 
             if settings.enableLLMRewrite {
@@ -200,6 +335,7 @@ final class AppState {
                         self?.llmDownloadProgress = progress
                     }
                 }
+                try Task.checkCancellation()
                 llmLoaded = true
                 llmDownloadProgress = 1.0
             }
@@ -213,6 +349,12 @@ final class AppState {
             }
             let modelSummary = loadedModels.joined(separator: " + ")
             modelStatusMessage = String(localized: "Ready · \(modelSummary)")
+            if case .loadingModels = phase {
+                phase = .idle
+            }
+        } catch is CancellationError {
+            llmDownloadProgress = 0
+            modelStatusMessage = String(localized: "Model loading cancelled")
             if case .loadingModels = phase {
                 phase = .idle
             }
@@ -236,6 +378,54 @@ final class AppState {
         modelStatusMessage = String(localized: "Models unloaded from memory")
     }
 
+    func refreshModelCache() {
+        guard !isScanningCache else { return }
+        isScanningCache = true
+        Task.detached(priority: .utility) {
+            let scanned = ModelCacheManager.scanCachedModels()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.cachedModels = scanned
+                self.isScanningCache = false
+            }
+        }
+    }
+
+    func deleteCachedModel(_ model: CachedModelInfo) async {
+        if model.id == settings.asrModelID || model.id == settings.vadModelID {
+            await asrEngine.unload()
+            asrLoaded = false
+            vadLoaded = false
+        }
+        if model.id == settings.llmModelID {
+            await llmEngine.unload()
+            llmLoaded = false
+        }
+        do {
+            try await Task.detached(priority: .utility) {
+                try ModelCacheManager.deleteCachedModel(model)
+            }.value
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        refreshModelCache()
+    }
+
+    func clearUnusedModelCache() async {
+        let snapshot = cachedModels
+        let active = configuredModelIDs
+        do {
+            try await Task.detached(priority: .utility) {
+                _ = try ModelCacheManager.deleteUnusedModels(from: snapshot, keeping: active)
+            }.value
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        refreshModelCache()
+    }
+
     // MARK: - Dictation Flow
 
     private func handleHotkeyAction(_ action: HotkeyAction) {
@@ -245,6 +435,7 @@ final class AppState {
         case .lockRecording:
             if case .recording = phase {
                 phase = .recording(locked: true)
+                SoundFeedback.play(.recordingLocked, enabled: settings.enableInteractionSounds)
             } else {
                 beginRecording(locked: true)
             }
@@ -263,15 +454,18 @@ final class AppState {
             break
         }
 
+        stopMicrophoneTest()
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()
         guard permissions.microphone else {
+            SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Microphone permission required"))
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.4)
             return
         }
         guard permissions.accessibility else {
+            SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Accessibility permission required"))
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.6)
@@ -288,12 +482,14 @@ final class AppState {
         livePreviewText = ""
 
         do {
-            try audioRecorder.start { [weak self] level in
+            try audioRecorder.start(config: currentAudioCaptureConfig) { [weak self] level in
                 Task { @MainActor in
                     self?.pushWaveformLevel(level)
                 }
             }
+            recordingStartedAt = ProcessInfo.processInfo.systemUptime
             phase = .recording(locked: locked)
+            SoundFeedback.play(locked ? .recordingLocked : .recordingStart, enabled: settings.enableInteractionSounds)
             capsuleController.show()
 
             if settings.enableLiveCursorDraft {
@@ -315,6 +511,7 @@ final class AppState {
             }
         } catch {
             lastError = error.localizedDescription
+            SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
             phase = .error(String(localized: "Audio capture failed"))
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.2)
@@ -328,6 +525,7 @@ final class AppState {
         let modelID = settings.asrModelID
         let vadID = settings.vadModelID
         let forcedLang = settings.forcedLanguage
+        let vadConfig: StreamingVADChunker.Config = settings.enableWhisperMode ? .whisper : .standard
         let asrContext = PromptBuilder.buildASRContext(
             dictionary: dictionaryEntries,
             context: captured
@@ -341,7 +539,8 @@ final class AppState {
                     vadModelID: vadID,
                     baseContext: asrContext,
                     forcedLanguage: forcedLang,
-                    enableInterimASR: true
+                    enableInterimASR: true,
+                    vadConfig: vadConfig
                 )
 
                 while !Task.isCancelled && self.streamingLoopRunning {
@@ -371,6 +570,14 @@ final class AppState {
     }
 
     func cancelRecording() {
+        let wasDeliberateCancel: Bool
+        if case .recording(let locked) = phase {
+            let heldDuration = ProcessInfo.processInfo.systemUptime - recordingStartedAt
+            wasDeliberateCancel = locked || heldDuration >= 0.28
+        } else {
+            wasDeliberateCancel = false
+        }
+
         streamingLoopRunning = false
         streamingTask?.cancel()
         streamingTask = nil
@@ -387,6 +594,10 @@ final class AppState {
         waveformLevels = Array(repeating: 0.08, count: 16)
         phase = .idle
         capsuleController.hide()
+
+        if wasDeliberateCancel {
+            SoundFeedback.play(.recordingCancel, enabled: settings.enableInteractionSounds)
+        }
 
         Task {
             await draft?.cancel()
@@ -428,6 +639,7 @@ final class AppState {
                 return
             }
 
+            SoundFeedback.play(.recordingCommit, enabled: settingsSnapshot.enableInteractionSounds)
             phase = .transcribing
             capsuleController.show()
             pendingRewriteDraftSession = activeDraft
@@ -463,6 +675,7 @@ final class AppState {
                 return
             }
 
+            SoundFeedback.play(.recordingCommit, enabled: settingsSnapshot.enableInteractionSounds)
             phase = .transcribing
             capsuleController.show()
             pendingRewriteDraftSession = activeDraft
@@ -599,6 +812,7 @@ final class AppState {
 
     private func handlePipelineError(_ error: Error) {
         lastError = error.localizedDescription
+        SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
         phase = .error(String(localized: "Failed: \(error.localizedDescription)"))
         activeContext = nil
         liveSegmentCount = 0
