@@ -31,7 +31,7 @@ final class AppState {
     var vadLoaded: Bool = false
     var llmLoaded: Bool = false
     var isLoadingModels: Bool = false
-    var modelStatusMessage: String = "Models not loaded"
+    var modelStatusMessage: String = String(localized: "Models not loaded")
     var llmDownloadProgress: Double = 0
 
     var waveformLevels: [Float] = Array(repeating: 0.08, count: 16)
@@ -154,7 +154,7 @@ final class AppState {
 
         do {
             if settings.enableStreamingVAD {
-                modelStatusMessage = "Loading Silero VAD…"
+                modelStatusMessage = String(localized: "Loading Silero VAD…")
                 if case .idle = phase {
                     phase = .loadingModels(modelStatusMessage)
                 }
@@ -162,7 +162,8 @@ final class AppState {
                 vadLoaded = true
             }
 
-            modelStatusMessage = "Loading ASR (\(shortModelName(settings.asrModelID)))…"
+            let asrShortName = shortModelName(settings.asrModelID)
+            modelStatusMessage = String(localized: "Loading ASR (\(asrShortName))…")
             if case .idle = phase {
                 phase = .loadingModels(modelStatusMessage)
             }
@@ -170,7 +171,8 @@ final class AppState {
             asrLoaded = true
 
             if settings.enableLLMRewrite {
-                modelStatusMessage = "Loading LLM (\(shortModelName(settings.llmModelID)))…"
+                let llmShortName = shortModelName(settings.llmModelID)
+                modelStatusMessage = String(localized: "Loading LLM (\(llmShortName))…")
                 if case .loadingModels = phase {
                     phase = .loadingModels(modelStatusMessage)
                 }
@@ -183,17 +185,23 @@ final class AppState {
                 llmDownloadProgress = 1.0
             }
 
-            modelStatusMessage = "Ready · \(shortModelName(settings.asrModelID))"
-                + (settings.enableLLMRewrite ? " + \(shortModelName(settings.llmModelID))" : "")
-                + (vadLoaded ? " + SileroVAD" : "")
+            var loadedModels = [asrShortName]
+            if settings.enableLLMRewrite {
+                loadedModels.append(shortModelName(settings.llmModelID))
+            }
+            if vadLoaded {
+                loadedModels.append("SileroVAD")
+            }
+            let modelSummary = loadedModels.joined(separator: " + ")
+            modelStatusMessage = String(localized: "Ready · \(modelSummary)")
             if case .loadingModels = phase {
                 phase = .idle
             }
         } catch {
             lastError = error.localizedDescription
-            modelStatusMessage = "Load failed: \(error.localizedDescription)"
+            modelStatusMessage = String(localized: "Load failed: \(error.localizedDescription)")
             if case .loadingModels = phase {
-                phase = .error("Model load failed")
+                phase = .error(String(localized: "Model load failed"))
                 scheduleCapsuleDismiss(after: 2.6)
             }
         }
@@ -206,7 +214,7 @@ final class AppState {
         vadLoaded = false
         llmLoaded = false
         llmDownloadProgress = 0
-        modelStatusMessage = "Models unloaded from memory"
+        modelStatusMessage = String(localized: "Models unloaded from memory")
     }
 
     // MARK: - Dictation Flow
@@ -239,7 +247,7 @@ final class AppState {
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()
         guard permissions.microphone else {
-            phase = .error("Microphone permission required")
+            phase = .error(String(localized: "Microphone permission required"))
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.4)
             return
@@ -278,7 +286,7 @@ final class AppState {
             }
         } catch {
             lastError = error.localizedDescription
-            phase = .error("Audio capture failed")
+            phase = .error(String(localized: "Audio capture failed"))
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.2)
         }
@@ -535,7 +543,7 @@ final class AppState {
 
     private func handlePipelineError(_ error: Error) {
         lastError = error.localizedDescription
-        phase = .error("Failed: \(error.localizedDescription)")
+        phase = .error(String(localized: "Failed: \(error.localizedDescription)"))
         activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""

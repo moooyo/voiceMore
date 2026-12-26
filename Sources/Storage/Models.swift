@@ -11,6 +11,28 @@ enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
+        case .general: String(localized: "General")
+        case .chat: String(localized: "Chat & Messaging")
+        case .email: String(localized: "Email")
+        case .code: String(localized: "Code & Technical")
+        case .document: String(localized: "Docs & Notes")
+        }
+    }
+
+    /// Short badge label displayed inside the compact floating capsule.
+    var badgeName: String {
+        switch self {
+        case .general: String(localized: "General")
+        case .chat: String(localized: "Chat")
+        case .email: String(localized: "Email")
+        case .code: String(localized: "Code")
+        case .document: String(localized: "Docs")
+        }
+    }
+
+    /// Invariant English scene name sent to the local LLM system prompt.
+    var promptName: String {
+        switch self {
         case .general: "General"
         case .chat: "Chat & Messaging"
         case .email: "Email"
@@ -29,6 +51,23 @@ enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// Localized scene description displayed in the App Styles UI.
+    var localizedDescription: String {
+        switch self {
+        case .general:
+            String(localized: "Natural, clear, and concise written style matching the speaker's original language.")
+        case .chat:
+            String(localized: "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence.")
+        case .email:
+            String(localized: "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation.")
+        case .code:
+            String(localized: "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully.")
+        case .document:
+            String(localized: "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful.")
+        }
+    }
+
+    /// Invariant English style guideline sent to the local LLM system prompt.
     var defaultStyleInstruction: String {
         switch self {
         case .general:
@@ -54,9 +93,9 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .leftFn: "Left Fn (Globe)"
-        case .rightOption: "Right Option (⌥)"
-        case .rightCommand: "Right Command (⌘)"
+        case .leftFn: String(localized: "Left Fn (Globe)")
+        case .rightOption: String(localized: "Right Option (⌥)")
+        case .rightCommand: String(localized: "Right Command (⌘)")
         }
     }
 
@@ -80,46 +119,50 @@ enum ModelCatalog {
     static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
     static let defaultVADID = "mlx-community/silero-vad"
 
-    static let asrPresets: [ModelPreset] = [
-        ModelPreset(
-            id: "mlx-community/Qwen3-ASR-1.7B-8bit",
-            displayName: "Qwen3-ASR 1.7B (8-bit)",
-            subtitle: "Quality-first · ~2.2 GB · ZH/EN + 22 dialects"
-        ),
-        ModelPreset(
-            id: "mlx-community/Qwen3-ASR-1.7B-4bit",
-            displayName: "Qwen3-ASR 1.7B (4-bit)",
-            subtitle: "Balanced · ~1.2 GB · ZH/EN + 22 dialects"
-        ),
-        ModelPreset(
-            id: "mlx-community/Qwen3-ASR-0.6B-8bit",
-            displayName: "Qwen3-ASR 0.6B (8-bit)",
-            subtitle: "Fastest · ~0.9 GB · ZH/EN + 22 dialects"
-        ),
-        ModelPreset(
-            id: "mlx-community/GLM-ASR-Nano-2512-4bit",
-            displayName: "GLM-ASR Nano 2512 (4-bit)",
-            subtitle: "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese"
-        )
-    ]
+    static var asrPresets: [ModelPreset] {
+        [
+            ModelPreset(
+                id: "mlx-community/Qwen3-ASR-1.7B-8bit",
+                displayName: "Qwen3-ASR 1.7B (8-bit)",
+                subtitle: String(localized: "Quality-first · ~2.2 GB · ZH/EN + 22 dialects")
+            ),
+            ModelPreset(
+                id: "mlx-community/Qwen3-ASR-1.7B-4bit",
+                displayName: "Qwen3-ASR 1.7B (4-bit)",
+                subtitle: String(localized: "Balanced · ~1.2 GB · ZH/EN + 22 dialects")
+            ),
+            ModelPreset(
+                id: "mlx-community/Qwen3-ASR-0.6B-8bit",
+                displayName: "Qwen3-ASR 0.6B (8-bit)",
+                subtitle: String(localized: "Fastest · ~0.9 GB · ZH/EN + 22 dialects")
+            ),
+            ModelPreset(
+                id: "mlx-community/GLM-ASR-Nano-2512-4bit",
+                displayName: "GLM-ASR Nano 2512 (4-bit)",
+                subtitle: String(localized: "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese")
+            )
+        ]
+    }
 
-    static let llmPresets: [ModelPreset] = [
-        ModelPreset(
-            id: "mlx-community/Qwen3-8B-4bit",
-            displayName: "Qwen3 8B (4-bit)",
-            subtitle: "Quality-first · ~4.8 GB · Fast non-thinking rewrite"
-        ),
-        ModelPreset(
-            id: "mlx-community/Qwen3-8B-6bit",
-            displayName: "Qwen3 8B (6-bit)",
-            subtitle: "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs"
-        ),
-        ModelPreset(
-            id: "mlx-community/Qwen3-4B-4bit",
-            displayName: "Qwen3 4B (4-bit)",
-            subtitle: "Low latency · ~2.5 GB · Ultra-fast rewrite"
-        )
-    ]
+    static var llmPresets: [ModelPreset] {
+        [
+            ModelPreset(
+                id: "mlx-community/Qwen3-8B-4bit",
+                displayName: "Qwen3 8B (4-bit)",
+                subtitle: String(localized: "Quality-first · ~4.8 GB · Fast non-thinking rewrite")
+            ),
+            ModelPreset(
+                id: "mlx-community/Qwen3-8B-6bit",
+                displayName: "Qwen3 8B (6-bit)",
+                subtitle: String(localized: "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs")
+            ),
+            ModelPreset(
+                id: "mlx-community/Qwen3-4B-4bit",
+                displayName: "Qwen3 4B (4-bit)",
+                subtitle: String(localized: "Low latency · ~2.5 GB · Ultra-fast rewrite")
+            )
+        ]
+    }
 }
 
 enum DictationMode: String, Codable, Sendable {

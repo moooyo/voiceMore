@@ -70,8 +70,8 @@ enum AudioRecorderError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidInputFormat: "No valid audio input format available."
-        case .converterCreationFailed: "Failed to create 16 kHz mono audio converter."
+        case .invalidInputFormat: String(localized: "No valid audio input format available.")
+        case .converterCreationFailed: String(localized: "Failed to create 16 kHz mono audio converter.")
         }
     }
 }

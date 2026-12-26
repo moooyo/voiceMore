@@ -123,7 +123,7 @@ enum PromptBuilder {
 
     private static func buildStyleBlock(context: CapturedContext, globalInstruction: String) -> String {
         var lines: [String] = [
-            "Active app: \(context.appName) (scene: \(context.scene.displayName))",
+            "Active app: \(context.appName) (scene: \(context.scene.promptName))",
             "Style guideline: \(context.scene.defaultStyleInstruction)"
         ]
         let custom = context.customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)

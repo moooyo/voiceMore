@@ -1,6 +1,7 @@
 name: VoiceMore
 options:
   bundleIdPrefix: com.voicemore
+  developmentLanguage: en
   deploymentTarget:
     macOS: "15.0"
   xcodeVersion: "16.0"
@@ -41,6 +42,8 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Resources/Localizable.xcstrings
+      - path: Resources/InfoPlist.xcstrings
     info:
       path: Resources/Info.plist
       properties:

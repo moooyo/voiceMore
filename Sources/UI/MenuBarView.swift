@@ -9,7 +9,7 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Voice More")
+                    Text(verbatim: "Voice More")
                         .font(.headline)
                     Text(statusSubtitle)
                         .font(.caption)
@@ -75,7 +75,7 @@ struct MenuBarView: View {
             Divider()
 
             HStack(spacing: 8) {
-                Button(appState.asrLoaded ? "Reload Models" : "Preload Models") {
+                Button(appState.asrLoaded ? String(localized: "Reload Models") : String(localized: "Preload Models")) {
                     Task { await appState.preloadModels() }
                 }
                 .disabled(appState.isLoadingModels)
@@ -107,13 +107,13 @@ struct MenuBarView: View {
 
     private var statusSubtitle: String {
         if !appState.permissions.allGranted {
-            return "Permissions required"
+            return String(localized: "Permissions required")
         }
         if appState.isLoadingModels {
             return appState.modelStatusMessage
         }
         if appState.asrLoaded && (!appState.settings.enableLLMRewrite || appState.llmLoaded) {
-            return "Offline & Ready"
+            return String(localized: "Offline & Ready")
         }
         return appState.modelStatusMessage
     }

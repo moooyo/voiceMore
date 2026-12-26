@@ -10,9 +10,9 @@ enum DatabaseError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .openFailed(let msg): "Failed to open database: \(msg)"
-        case .executeFailed(let msg): "Database execute failed: \(msg)"
-        case .prepareFailed(let msg): "Database prepare failed: \(msg)"
+        case .openFailed(let msg): String(localized: "Failed to open database: \(msg)")
+        case .executeFailed(let msg): String(localized: "Database execute failed: \(msg)")
+        case .prepareFailed(let msg): String(localized: "Database prepare failed: \(msg)")
         }
     }
 }
@@ -35,7 +35,7 @@ final class DatabaseStore: @unchecked Sendable {
 
     init(path: String) throws {
         if sqlite3_open(path, &db) != SQLITE_OK {
-            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unknown error"
+            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? String(localized: "Unknown error")
             sqlite3_close(db)
             db = nil
             throw DatabaseError.openFailed(msg)
@@ -104,7 +104,7 @@ final class DatabaseStore: @unchecked Sendable {
     }
 
     private func lastErrorMessage() -> String {
-        db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unknown SQLite error"
+        db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? String(localized: "Unknown SQLite error")
     }
 
     // MARK: - Dictionary

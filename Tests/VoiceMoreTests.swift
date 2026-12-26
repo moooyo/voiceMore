@@ -314,4 +314,98 @@ final class VoiceMoreTests: XCTestCase {
         let noop = DraftDiff.compute(from: polished, to: polished)
         XCTAssertTrue(noop.isEmpty)
     }
+
+    // MARK: - Localization
+
+    func testChineseAndEnglishLocalizationsAreBundled() {
+        let bundle = Bundle(for: AppState.self)
+        XCTAssertTrue(bundle.localizations.contains("en"), "Missing en localization: \(bundle.localizations)")
+        XCTAssertTrue(bundle.localizations.contains("zh-Hans"), "Missing zh-Hans localization: \(bundle.localizations)")
+    }
+
+    func testChineseLocalizationResolvesUIAndInfoPlistStrings() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let zhPath = try XCTUnwrap(appBundle.path(forResource: "zh-Hans", ofType: "lproj"))
+        let enPath = try XCTUnwrap(appBundle.path(forResource: "en", ofType: "lproj"))
+        let zhBundle = try XCTUnwrap(Bundle(path: zhPath))
+        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Overview", value: nil, table: "Localizable"),
+            "概览"
+        )
+        XCTAssertEqual(
+            enBundle.localizedString(forKey: "Overview", value: nil, table: "Localizable"),
+            "Overview"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Left Fn (Globe)", value: nil, table: "Localizable"),
+            "左 Fn（地球仪）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Open Dashboard…", value: nil, table: "Localizable"),
+            "打开控制面板…"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "LOCKED", value: nil, table: "Localizable"),
+            "已锁定"
+        )
+
+        // Verify single- and multi-placeholder format strings match runtime lookup keys
+        let modelName = "Qwen3-ASR"
+        XCTAssertEqual(
+            String(localized: "Loading ASR (\(modelName))…", bundle: zhBundle),
+            "正在加载 ASR (Qwen3-ASR)…"
+        )
+        let asrMs = 320
+        let llmMs = 240
+        let duration = "2.5"
+        XCTAssertEqual(
+            String(localized: "ASR \(asrMs)ms · LLM \(llmMs)ms · \(duration)s", bundle: zhBundle),
+            "ASR 320ms · LLM 240ms · 2.5 秒"
+        )
+        XCTAssertEqual(
+            String(localized: "ASR \(asrMs)ms · LLM \(llmMs)ms · \(duration)s", bundle: enBundle),
+            "ASR 320ms · LLM 240ms · 2.5s"
+        )
+        let sceneName = "邮件"
+        let customPref = "保持简洁"
+        XCTAssertEqual(
+            String(localized: "Scene: \(sceneName) · \(customPref)", bundle: zhBundle),
+            "场景：邮件 · 保持简洁"
+        )
+
+        // Verify InfoPlist usage descriptions are localized
+        let micUsageZh = zhBundle.localizedString(
+            forKey: "NSMicrophoneUsageDescription",
+            value: nil,
+            table: "InfoPlist"
+        )
+        XCTAssertTrue(micUsageZh.contains("本地录制语音"), "Unexpected zh-Hans mic usage: \(micUsageZh)")
+
+        let appleEventsZh = zhBundle.localizedString(
+            forKey: "NSAppleEventsUsageDescription",
+            value: nil,
+            table: "InfoPlist"
+        )
+        XCTAssertTrue(appleEventsZh.contains("活跃应用"), "Unexpected zh-Hans AppleEvents usage: \(appleEventsZh)")
+    }
+
+    func testPromptBuilderKeepsInvariantEnglishSceneMetadata() {
+        let ctx = CapturedContext(
+            bundleID: "com.apple.dt.Xcode",
+            appName: "Xcode",
+            windowTitle: "App.swift",
+            scene: .code,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let prompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "测试一下",
+            context: ctx,
+            dictionary: []
+        )
+        XCTAssertTrue(prompts.system.contains("(scene: Code & Technical)"))
+        XCTAssertTrue(prompts.system.contains("Precise technical style."))
+    }
 }

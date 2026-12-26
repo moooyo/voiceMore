@@ -10,6 +10,16 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var title: String {
+        switch self {
+        case .overview: String(localized: "Overview")
+        case .history: String(localized: "History")
+        case .dictionary: String(localized: "Dictionary")
+        case .appStyles: String(localized: "App Styles")
+        case .settings: String(localized: "Settings")
+        }
+    }
+
     var symbol: String {
         switch self {
         case .overview: "waveform.circle"
@@ -28,7 +38,7 @@ struct MainWindowView: View {
     var body: some View {
         NavigationSplitView {
             List(DashboardTab.allCases, selection: $selectedTab) { tab in
-                Label(tab.rawValue, systemImage: tab.symbol)
+                Label(tab.title, systemImage: tab.symbol)
                     .tag(tab)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190)
@@ -149,11 +159,11 @@ private struct OverviewTabView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("ASR: \(appState.settings.asrModelID)")
+                        Text(String(localized: "ASR: \(appState.settings.asrModelID)"))
                             .font(.subheadline.weight(.medium))
-                        Text("LLM: \(appState.settings.llmModelID) \(appState.settings.enableLLMRewrite ? "" : "(Paused)")")
+                        Text(llmModelLine)
                             .font(.subheadline.weight(.medium))
-                        Text("VAD: \(appState.settings.vadModelID) \(appState.settings.enableStreamingVAD ? "(Live Streaming)" : "(Off)")")
+                        Text(vadModelLine)
                             .font(.subheadline.weight(.medium))
                         Text(appState.modelStatusMessage)
                             .font(.caption)
@@ -166,7 +176,7 @@ private struct OverviewTabView: View {
                                 Task { await appState.unloadModels() }
                             }
                         }
-                        Button(appState.asrLoaded ? "Reload" : "Download & Load") {
+                        Button(appState.asrLoaded ? String(localized: "Reload") : String(localized: "Download & Load")) {
                             Task { await appState.preloadModels() }
                         }
                         .buttonStyle(.borderedProminent)
@@ -188,6 +198,20 @@ private struct OverviewTabView: View {
         }
     }
 
+    private var llmModelLine: String {
+        if appState.settings.enableLLMRewrite {
+            return String(localized: "LLM: \(appState.settings.llmModelID)")
+        }
+        return String(localized: "LLM: \(appState.settings.llmModelID) (Paused)")
+    }
+
+    private var vadModelLine: String {
+        if appState.settings.enableStreamingVAD {
+            return String(localized: "VAD: \(appState.settings.vadModelID) (Live Streaming)")
+        }
+        return String(localized: "VAD: \(appState.settings.vadModelID) (Off)")
+    }
+
     private var usageGuideCard: some View {
         GroupBox("Controls") {
             VStack(alignment: .leading, spacing: 6) {
@@ -205,10 +229,10 @@ private struct OverviewTabView: View {
 }
 
 private struct PermissionRow: View {
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     let granted: Bool
-    let actionTitle: String
+    let actionTitle: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
@@ -268,12 +292,13 @@ private struct HistoryTabView: View {
                     systemImage: "waveform",
                     description: Text("Hold \(appState.settings.triggerKey.displayName) anywhere to start dictating.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(filtered) { record in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
-                                Text(record.appName)
+                                Text(record.appName == "Unknown" ? String(localized: "Unknown") : record.appName)
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
@@ -287,7 +312,8 @@ private struct HistoryTabView: View {
                                         .background(.purple.opacity(0.15), in: Capsule())
                                 }
 
-                                Text("ASR \(record.asrMs)ms · LLM \(record.llmMs)ms · \(String(format: "%.1fs", record.audioDurationSeconds))")
+                                let duration = String(format: "%.1f", record.audioDurationSeconds)
+                                Text("ASR \(record.asrMs)ms · LLM \(record.llmMs)ms · \(duration)s")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
@@ -348,12 +374,14 @@ private struct DictionaryTabView: View {
                 HStack(spacing: 10) {
                     TextField("Spoken / Misheard (optional)", text: $spokenForm)
                         .textFieldStyle(.roundedBorder)
+                        .frame(width: 170)
                     Image(systemName: "arrow.right")
                         .foregroundStyle(.secondary)
                     TextField("Exact Spelling (required, e.g. VoiceMore)", text: $writtenForm)
                         .textFieldStyle(.roundedBorder)
                     TextField("Notes (optional)", text: $notes)
                         .textFieldStyle(.roundedBorder)
+                        .frame(width: 115)
                     Button("Add") {
                         appState.addDictionaryEntry(
                             spokenForm: spokenForm,
@@ -377,6 +405,7 @@ private struct DictionaryTabView: View {
                     systemImage: "character.book.closed",
                     description: Text("Add names, project acronyms, or phonetic replacements. Terms are injected into both Qwen3-ASR context and Qwen3-8B rewriting.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(appState.dictionaryEntries) { entry in
@@ -391,7 +420,7 @@ private struct DictionaryTabView: View {
                             Text(entry.writtenForm)
                                 .fontWeight(.semibold)
                             if !entry.notes.isEmpty {
-                                Text("· \(entry.notes)")
+                                Text(verbatim: "· \(entry.notes)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -438,7 +467,7 @@ private struct AppStylesTabView: View {
                                     .foregroundStyle(.blue)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.displayName).font(.subheadline.weight(.semibold))
-                                    Text(item.defaultStyleInstruction).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.localizedDescription).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -451,7 +480,7 @@ private struct AppStylesTabView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Menu("Pick from Running Apps") {
                             ForEach(runningApps, id: \.processIdentifier) { app in
-                                Button(app.localizedName ?? app.bundleIdentifier ?? "App") {
+                                Button(app.localizedName ?? app.bundleIdentifier ?? String(localized: "App")) {
                                     bundleID = app.bundleIdentifier ?? ""
                                     appName = app.localizedName ?? bundleID
                                 }
@@ -462,12 +491,13 @@ private struct AppStylesTabView: View {
                                 .textFieldStyle(.roundedBorder)
                             TextField("App Name", text: $appName)
                                 .textFieldStyle(.roundedBorder)
+                                .frame(width: 150)
                             Picker("Scene", selection: $scene) {
                                 ForEach(WritingScene.allCases) { s in
                                     Text(s.displayName).tag(s)
                                 }
                             }
-                            .frame(width: 170)
+                            .frame(width: 180)
                         }
                         HStack {
                             TextField("Custom style instruction (optional, e.g. Reply in concise English)", text: $customInstruction)
@@ -498,9 +528,9 @@ private struct AppStylesTabView: View {
                             ForEach(appState.appStyleRules) { rule in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(rule.appName) (\(rule.bundleID))")
+                                        Text(verbatim: "\(rule.appName) (\(rule.bundleID))")
                                             .font(.subheadline.weight(.medium))
-                                        Text("Scene: \(rule.scene.displayName)" + (rule.customInstruction.isEmpty ? "" : " · \(rule.customInstruction)"))
+                                        Text(ruleSummary(for: rule))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
@@ -524,6 +554,13 @@ private struct AppStylesTabView: View {
             .padding(24)
         }
         .navigationTitle("App Styles")
+    }
+
+    private func ruleSummary(for rule: AppStyleRule) -> String {
+        if rule.customInstruction.isEmpty {
+            return String(localized: "Scene: \(rule.scene.displayName)")
+        }
+        return String(localized: "Scene: \(rule.scene.displayName) · \(rule.customInstruction)")
     }
 }
 
@@ -551,7 +588,7 @@ private struct SettingsTabView: View {
                     set: { id in appState.updateSettings { $0.asrModelID = id } }
                 )) {
                     ForEach(ModelCatalog.asrPresets) { preset in
-                        Text("\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                        Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
                     }
                 }
                 TextField("Hugging Face Model ID", text: Binding(
@@ -574,7 +611,7 @@ private struct SettingsTabView: View {
                     set: { id in appState.updateSettings { $0.llmModelID = id } }
                 )) {
                     ForEach(ModelCatalog.llmPresets) { preset in
-                        Text("\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                        Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
                     }
                 }
                 TextField("Hugging Face Model ID", text: Binding(

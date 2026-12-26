@@ -15,7 +15,7 @@ private enum HubBridgeError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidRepositoryID(let id): "Invalid Hugging Face repository ID: \(id)"
+        case .invalidRepositoryID(let id): String(localized: "Invalid Hugging Face repository ID: \(id)")
         }
     }
 }

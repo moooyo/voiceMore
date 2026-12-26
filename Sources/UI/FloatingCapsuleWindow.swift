@@ -167,7 +167,7 @@ private struct FloatingCapsuleView: View {
             HStack(spacing: 8) {
                 WaveformBarsView(levels: appState.waveformLevels)
                 if appState.liveSegmentCount > 0 {
-                    Text("✓\(appState.liveSegmentCount)")
+                    Text(verbatim: "✓\(appState.liveSegmentCount)")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.green)
                 }
@@ -208,7 +208,7 @@ private struct FloatingCapsuleView: View {
         guard let ctx = appState.activeContext else { return nil }
         switch appState.phase {
         case .recording, .transcribing, .rewriting:
-            return ctx.effectiveMode == .selectionEdit ? "Edit" : ctx.scene.displayName.components(separatedBy: " ").first
+            return ctx.effectiveMode == .selectionEdit ? String(localized: "Edit") : ctx.scene.badgeName
         default:
             return nil
         }
