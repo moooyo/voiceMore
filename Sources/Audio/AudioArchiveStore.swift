@@ -37,13 +37,27 @@ final class AudioArchiveStore: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Saves 16 kHz mono Float32 PCM samples as compact AAC (.m4a) and enforces `maxDiskBytes`.
+    /// Saves 16 kHz mono Float32 PCM samples as compact AAC (.m4a) atomically and enforces `maxDiskBytes`.
     @discardableResult
     func save(
         samples: [Float],
         sampleRate: Double = 16_000,
         maxDiskBytes: Int64 = 500 * 1024 * 1024
     ) throws -> String {
+        try saveAndEnforceBudget(
+            samples: samples,
+            sampleRate: sampleRate,
+            maxDiskBytes: maxDiskBytes
+        ).filename
+    }
+
+    /// Writes AAC to a hidden temp file, closes it so the MP4 moov atom is flushed to disk,
+    /// atomically moves it into place, and enforces `maxDiskBytes` returning any evicted filenames.
+    func saveAndEnforceBudget(
+        samples: [Float],
+        sampleRate: Double = 16_000,
+        maxDiskBytes: Int64 = 500 * 1024 * 1024
+    ) throws -> (filename: String, evictedFilenames: [String]) {
         guard !samples.isEmpty else {
             throw NSError(
                 domain: "AudioArchiveStore",
@@ -53,6 +67,7 @@ final class AudioArchiveStore: @unchecked Sendable {
         }
 
         let filename = "rec-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).m4a"
+        let tempURL = directoryURL.appendingPathComponent(".\(filename).tmp.m4a")
         let destination = directoryURL.appendingPathComponent(filename)
 
         guard let pcmFormat = AVAudioFormat(
@@ -85,16 +100,26 @@ final class AudioArchiveStore: @unchecked Sendable {
             AVEncoderBitRateKey: 24_000
         ]
 
-        let outputFile = try AVAudioFile(
-            forWriting: destination,
-            settings: aacSettings,
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
-        try outputFile.write(from: buffer)
+        let fm = FileManager.default
+        do {
+            // Scope AVAudioFile so it closes and flushes the MP4 moov atom BEFORE moving and sizing.
+            try {
+                let outputFile = try AVAudioFile(
+                    forWriting: tempURL,
+                    settings: aacSettings,
+                    commonFormat: .pcmFormatFloat32,
+                    interleaved: false
+                )
+                try outputFile.write(from: buffer)
+            }()
+            try fm.moveItem(at: tempURL, to: destination)
+        } catch {
+            try? fm.removeItem(at: tempURL)
+            throw error
+        }
 
-        enforceDiskBudget(maxBytes: maxDiskBytes, protectedFilenames: [filename])
-        return filename
+        let evicted = enforceDiskBudget(maxBytes: maxDiskBytes, protectedFilenames: [filename])
+        return (filename, evicted)
     }
 
     /// Decodes an archived `.m4a` recording back into 16 kHz mono Float32 PCM samples for ASR retry.
@@ -109,26 +134,70 @@ final class AudioArchiveStore: @unchecked Sendable {
 
         let audioFile = try AVAudioFile(forReading: url)
         let processingFormat = audioFile.processingFormat
-        let totalFrames = AVAudioFrameCount(audioFile.length)
-        guard totalFrames > 0,
-              let inputBuffer = AVAudioPCMBuffer(pcmFormat: processingFormat, frameCapacity: totalFrames) else {
+        let rawLength = audioFile.length
+        guard rawLength > 0, processingFormat.sampleRate > 0, processingFormat.channelCount > 0 else {
             return []
         }
-        try audioFile.read(into: inputBuffer)
 
-        if processingFormat.sampleRate == 16_000,
-           processingFormat.channelCount == 1,
-           processingFormat.commonFormat == .pcmFormatFloat32,
-           let ptr = inputBuffer.floatChannelData?[0] {
-            return Array(UnsafeBufferPointer(start: ptr, count: Int(inputBuffer.frameLength)))
+        // Read in chunks until EOF because compressed AAC (.m4a) length is an estimate and
+        // ExtAudioFileRead may return partial frames per call.
+        let chunkFrames: AVAudioFrameCount = 4096
+        guard let chunkBuffer = AVAudioPCMBuffer(pcmFormat: processingFormat, frameCapacity: chunkFrames) else {
+            return []
         }
 
-        guard let targetFormat = AVAudioFormat(
+        var monoPCM: [Float] = []
+        monoPCM.reserveCapacity(Int(min(rawLength, 16_000 * 600)))
+
+        while audioFile.framePosition < rawLength {
+            let remaining = rawLength - audioFile.framePosition
+            let framesToRead = AVAudioFrameCount(min(Int64(chunkFrames), remaining))
+            guard framesToRead > 0 else { break }
+
+            chunkBuffer.frameLength = 0
+            do {
+                try audioFile.read(into: chunkBuffer, frameCount: framesToRead)
+            } catch let err as NSError where err.domain == NSOSStatusErrorDomain && err.code == Int(eofErr) {
+                break
+            }
+            let readFrames = Int(chunkBuffer.frameLength)
+            guard readFrames > 0 else { break }
+
+            if let channels = chunkBuffer.floatChannelData {
+                let chCount = Int(processingFormat.channelCount)
+                if chCount == 1 {
+                    monoPCM.append(contentsOf: UnsafeBufferPointer(start: channels[0], count: readFrames))
+                } else {
+                    let scale = 1.0 / Float(chCount)
+                    for i in 0..<readFrames {
+                        var sum: Float = 0
+                        for ch in 0..<chCount { sum += channels[ch][i] }
+                        monoPCM.append(sum * scale)
+                    }
+                }
+            }
+        }
+
+        guard !monoPCM.isEmpty else { return [] }
+        if processingFormat.sampleRate == 16_000 {
+            return monoPCM
+        }
+
+        guard let monoSourceFormat = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: processingFormat.sampleRate,
+            channels: 1,
+            interleaved: false
+        ), let sourceBuffer = AVAudioPCMBuffer(
+            pcmFormat: monoSourceFormat,
+            frameCapacity: AVAudioFrameCount(monoPCM.count)
+        ), let srcPtr = sourceBuffer.floatChannelData?[0],
+           let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: 16_000,
             channels: 1,
             interleaved: false
-        ), let converter = AVAudioConverter(from: processingFormat, to: targetFormat) else {
+        ), let converter = AVAudioConverter(from: monoSourceFormat, to: targetFormat) else {
             throw NSError(
                 domain: "AudioArchiveStore",
                 code: 4,
@@ -136,8 +205,15 @@ final class AudioArchiveStore: @unchecked Sendable {
             )
         }
 
+        sourceBuffer.frameLength = AVAudioFrameCount(monoPCM.count)
+        monoPCM.withUnsafeBufferPointer { buf in
+            if let base = buf.baseAddress {
+                srcPtr.update(from: base, count: monoPCM.count)
+            }
+        }
+
         let ratio = 16_000.0 / processingFormat.sampleRate
-        let outFrames = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * ratio)) + 64
+        let outFrames = AVAudioFrameCount(ceil(Double(monoPCM.count) * ratio)) + 64
         guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outFrames) else {
             return []
         }
@@ -151,7 +227,7 @@ final class AudioArchiveStore: @unchecked Sendable {
             }
             consumed = true
             outStatus.pointee = .haveData
-            return inputBuffer
+            return sourceBuffer
         }
 
         guard status != .error, error == nil, let ptr = outBuffer.floatChannelData?[0] else {
@@ -258,7 +334,10 @@ final class AudioPlaybackController: NSObject, AVAudioPlayerDelegate {
             let audioPlayer = try AVAudioPlayer(contentsOf: url)
             audioPlayer.delegate = self
             audioPlayer.prepareToPlay()
-            audioPlayer.play()
+            guard audioPlayer.play() else {
+                stop()
+                return
+            }
             self.player = audioPlayer
             self.playingRecordID = recordID
         } catch {
@@ -273,7 +352,15 @@ final class AudioPlaybackController: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        let finishedID = ObjectIdentifier(player)
+        clearIfCurrent(player)
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
+        clearIfCurrent(player)
+    }
+
+    private nonisolated func clearIfCurrent(_ target: AVAudioPlayer) {
+        let finishedID = ObjectIdentifier(target)
         Task { @MainActor in
             if let current = self.player, ObjectIdentifier(current) == finishedID {
                 self.player = nil

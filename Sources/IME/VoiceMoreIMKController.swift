@@ -1,3 +1,4 @@
+import Carbon
 import Cocoa
 import InputMethodKit
 import OSLog
@@ -11,6 +12,9 @@ final class IMEBridgeCoordinator {
 
     private weak var activeController: VoiceMoreIMKController?
     private var activeSessionID: String?
+    private var lastKnownRestoreInputSourceID: String?
+    private var watchedHostPID: pid_t = 0
+    private var hostExitSource: DispatchSourceProcess?
     private var currentMarkedText: String = ""
     private var lastAppliedSeq: Int = -1
     private var started = false
@@ -58,6 +62,15 @@ final class IMEBridgeCoordinator {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
+
+        // Watchdog: if the host app crashes or is force-quit while VoiceMoreIME is selected,
+        // automatically restore the user's previous input source so they are never stuck on VoiceMoreIME.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleAppTerminated(_:)),
+            name: NSWorkspace.didTerminateApplicationNotification,
+            object: nil
+        )
         imeLogger.notice("IMEBridgeCoordinator started")
     }
 
@@ -95,7 +108,7 @@ final class IMEBridgeCoordinator {
 
     func commitCurrentMarkedText(for controller: VoiceMoreIMKController) {
         guard !currentMarkedText.isEmpty,
-              let textClient = controller.client() ?? activeController?.client() else {
+              let textClient = controller.client() else {
             return
         }
         let text = currentMarkedText
@@ -112,9 +125,107 @@ final class IMEBridgeCoordinator {
         )
     }
 
+    // MARK: - Host Crash Watchdog
+
+    @objc private func handleAppTerminated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.bundleIdentifier == IMEBridge.hostBundleID else {
+            return
+        }
+        handleHostExited(pid: app.processIdentifier)
+    }
+
+    private func watchHostProcessIfNeeded(_ hostPID: pid_t) {
+        guard hostPID > 0, hostPID != watchedHostPID else { return }
+        hostExitSource?.cancel()
+        hostExitSource = nil
+        watchedHostPID = hostPID
+
+        let source = DispatchSource.makeProcessSource(identifier: hostPID, eventMask: .exit, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.handleHostExited(pid: hostPID)
+            }
+        }
+        hostExitSource = source
+        source.resume()
+    }
+
+    private func handleHostExited(pid exitedPID: pid_t) {
+        if watchedHostPID == exitedPID {
+            hostExitSource?.cancel()
+            hostExitSource = nil
+            watchedHostPID = 0
+        }
+        let otherLiveHost = NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.hostBundleID)
+            .contains { $0.processIdentifier != exitedPID && !$0.isTerminated }
+        guard !otherLiveHost else { return }
+
+        clearCurrentMarkedText()
+
+        guard let cur = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let idPtr = TISGetInputSourceProperty(cur, kTISPropertyInputSourceID) else {
+            return
+        }
+        let curID = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+        guard curID == IMEBridge.imeInputSourceID || curID == IMEBridge.imeBundleID else {
+            return
+        }
+
+        if let restoreID = lastKnownRestoreInputSourceID, selectEnabledInputSource(id: restoreID) {
+            imeLogger.notice("Host pid=\(exitedPID) exited while VoiceMoreIME active; restored \(restoreID, privacy: .public)")
+            return
+        }
+        if let fallbackID = firstNonVoiceMoreInputSourceID(), selectEnabledInputSource(id: fallbackID) {
+            imeLogger.notice("Host pid=\(exitedPID) exited while VoiceMoreIME active; restored fallback \(fallbackID, privacy: .public)")
+        }
+    }
+
+    private func recordRestoreInputSource(from userInfo: [AnyHashable: Any]?) {
+        if let pidNum = userInfo?[IMEBridge.Key.hostPID] as? NSNumber {
+            watchHostProcessIfNeeded(pid_t(pidNum.int32Value))
+        }
+        guard let id = userInfo?[IMEBridge.Key.restoreInputSourceID] as? String,
+              !id.isEmpty,
+              id != IMEBridge.imeInputSourceID,
+              id != IMEBridge.imeBundleID else {
+            return
+        }
+        lastKnownRestoreInputSourceID = id
+    }
+
+    private func selectEnabledInputSource(id: String) -> Bool {
+        let filter = [kTISPropertyInputSourceID: id] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
+              let source = list.first else {
+            return false
+        }
+        return TISSelectInputSource(source) == noErr
+    }
+
+    private func firstNonVoiceMoreInputSourceID() -> String? {
+        let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] else {
+            return nil
+        }
+        for source in list {
+            guard let selPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsSelectCapable),
+                  Unmanaged<CFBoolean>.fromOpaque(selPtr).takeUnretainedValue() == kCFBooleanTrue,
+                  let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+                continue
+            }
+            let id = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+            if id != IMEBridge.imeInputSourceID && id != IMEBridge.imeBundleID {
+                return id
+            }
+        }
+        return nil
+    }
+
     // MARK: - Distributed Notification Handlers
 
     @objc private func handlePing(_ notification: Notification) {
+        recordRestoreInputSource(from: notification.userInfo)
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
         let client = activeController?.client()
         let bundleID = client?.bundleIdentifier() ?? ""
@@ -135,6 +246,7 @@ final class IMEBridgeCoordinator {
               let text = info[IMEBridge.Key.text] as? String else {
             return
         }
+        recordRestoreInputSource(from: info)
         let seq = info[IMEBridge.Key.seq] as? Int ?? 0
         if activeSessionID != sessionID {
             activeSessionID = sessionID
@@ -319,7 +431,7 @@ final class VoiceMoreIMKController: IMKInputController {
     override func commitComposition(_ sender: Any!) {
         nonisolated(unsafe) let controller = self
         MainActor.assumeIsolated {
-            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: controller)
+            IMEBridgeCoordinator.shared.notifyUserInterruptedIfComposing(for: controller)
         }
     }
 

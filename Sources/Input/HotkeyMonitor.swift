@@ -126,6 +126,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
 
     private(set) var phase: Phase = .idle
     private var lastQuickTap: (mode: HotkeyMode, binding: ShortcutBinding, releasedAt: TimeInterval)?
+    private var toggleUpgradeCandidate: (mode: HotkeyMode, binding: ShortcutBinding, startedAt: TimeInterval)?
     private var awaitingModifiersClear = false
 
     init(
@@ -147,6 +148,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
     mutating func reset() {
         phase = .idle
         lastQuickTap = nil
+        toggleUpgradeCandidate = nil
         awaitingModifiersClear = false
     }
 
@@ -154,6 +156,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
     mutating func forceIdle() {
         phase = .idle
         lastQuickTap = nil
+        toggleUpgradeCandidate = nil
         awaitingModifiersClear = false
     }
 
@@ -162,6 +165,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
     mutating func forceLocked(mode: HotkeyMode) {
         phase = .locked(mode: mode)
         lastQuickTap = nil
+        toggleUpgradeCandidate = nil
         awaitingModifiersClear = false
     }
 
@@ -186,8 +190,16 @@ struct MultiModeHotkeyStateMachine: Sendable {
             }
             if activationMode == .singleTapToggle {
                 phase = .locked(mode: mode)
-                awaitingModifiersClear = true
                 lastQuickTap = nil
+                if binding.isSingleModifier {
+                    // Keep upgrade window open while the initial single modifier stays held so
+                    // Fn -> Fn+Left Shift (Translation), Fn+T, and Fn+Delete/Arrow all work in toggle mode.
+                    toggleUpgradeCandidate = (mode, binding, now)
+                    awaitingModifiersClear = false
+                } else {
+                    toggleUpgradeCandidate = nil
+                    awaitingModifiersClear = true
+                }
                 return .startRecording(mode: mode, locked: true)
             }
 
@@ -253,6 +265,23 @@ struct MultiModeHotkeyStateMachine: Sendable {
             }
 
         case .locked(let activeMode):
+            if let candidate = toggleUpgradeCandidate {
+                if candidate.binding.isHeld(in: normalized) {
+                    if (now - candidate.startedAt) <= chordUpgradeWindow,
+                       let (upgradedMode, _) = matchMultiModifierShortcut(keyCode: keyCode, flags: normalized) {
+                        toggleUpgradeCandidate = nil
+                        phase = .locked(mode: upgradedMode)
+                        awaitingModifiersClear = true
+                        return .switchMode(mode: upgradedMode, locked: true)
+                    }
+                    return nil
+                } else {
+                    // Initial single-tap modifier released cleanly; stay locked until next press.
+                    toggleUpgradeCandidate = nil
+                    return nil
+                }
+            }
+
             guard let (matchedMode, _) = matchModifierShortcut(keyCode: keyCode, flags: normalized) else {
                 return nil
             }
@@ -260,6 +289,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
             if matchedMode == .dictation || matchedMode == activeMode {
                 phase = .idle
                 lastQuickTap = nil
+                toggleUpgradeCandidate = nil
                 awaitingModifiersClear = true
                 return .stopAndCommit
             }
@@ -279,6 +309,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
             case .holding, .locked:
                 phase = .idle
                 lastQuickTap = nil
+                toggleUpgradeCandidate = nil
                 awaitingModifiersClear = !normalized.isEmpty
                 return .cancelRecording
             case .idle:
@@ -292,6 +323,7 @@ struct MultiModeHotkeyStateMachine: Sendable {
             case .idle:
                 phase = .locked(mode: matchedMode)
                 lastQuickTap = nil
+                toggleUpgradeCandidate = nil
                 awaitingModifiersClear = !normalized.isEmpty
                 return .startRecording(mode: matchedMode, locked: true)
 
@@ -299,15 +331,26 @@ struct MultiModeHotkeyStateMachine: Sendable {
                 if binding.isSingleModifier && !sawOtherKey && (now - startedAt) <= chordUpgradeWindow {
                     phase = .locked(mode: matchedMode)
                     lastQuickTap = nil
+                    toggleUpgradeCandidate = nil
                     awaitingModifiersClear = !normalized.isEmpty
                     return .switchMode(mode: matchedMode, locked: true)
                 }
                 return nil
 
             case .locked(let activeMode):
+                if let candidate = toggleUpgradeCandidate,
+                   candidate.binding.isHeld(in: normalized),
+                   (now - candidate.startedAt) <= chordUpgradeWindow {
+                    toggleUpgradeCandidate = nil
+                    phase = .locked(mode: matchedMode)
+                    lastQuickTap = nil
+                    awaitingModifiersClear = !normalized.isEmpty
+                    return .switchMode(mode: matchedMode, locked: true)
+                }
                 if matchedMode == .dictation || matchedMode == activeMode {
                     phase = .idle
                     lastQuickTap = nil
+                    toggleUpgradeCandidate = nil
                     awaitingModifiersClear = !normalized.isEmpty
                     return .stopAndCommit
                 }
@@ -318,6 +361,15 @@ struct MultiModeHotkeyStateMachine: Sendable {
         // Unrelated key pressed while holding a modifier (e.g. Fn + Delete / Fn + Arrow) -> combo guard cancels.
         if case .holding(let mode, let binding, let startedAt, let sawOtherKey) = phase, !sawOtherKey {
             phase = .holding(mode: mode, binding: binding, startedAt: startedAt, sawOtherKey: true)
+            return .cancelRecording
+        }
+        if case .locked = phase,
+           let candidate = toggleUpgradeCandidate,
+           candidate.binding.isHeld(in: normalized) {
+            toggleUpgradeCandidate = nil
+            phase = .idle
+            lastQuickTap = nil
+            awaitingModifiersClear = !normalized.isEmpty
             return .cancelRecording
         }
         return nil
@@ -492,6 +544,7 @@ final class HotkeyMonitor: @unchecked Sendable {
     /// Processes an incoming event and returns `true` if the active tap should consume it.
     private func process(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            stateMachine.reset()
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }

@@ -96,14 +96,19 @@ final class IMELiveBridge {
         guard state == .active else { return false }
 
         sequence += 1
+        var payload: [AnyHashable: Any] = [
+            IMEBridge.Key.sessionID: sessionID,
+            IMEBridge.Key.seq: sequence,
+            IMEBridge.Key.text: text,
+            IMEBridge.Key.hostPID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
+        ]
+        if let previousInputSourceID {
+            payload[IMEBridge.Key.restoreInputSourceID] = previousInputSourceID
+        }
         let ok = await sendAndWaitAck(
             name: IMEBridge.NotificationName.updateMarked,
             ackKind: "updateMarked",
-            userInfo: [
-                IMEBridge.Key.sessionID: sessionID,
-                IMEBridge.Key.seq: sequence,
-                IMEBridge.Key.text: text
-            ],
+            userInfo: payload,
             timeoutMs: 140
         )
         if !ok {
@@ -278,9 +283,16 @@ final class IMELiveBridge {
             self.readyFailFast = failFastOnNoClient
             self.readyContinuation = continuation
 
+            var pingInfo: [AnyHashable: Any] = [
+                IMEBridge.Key.sessionID: self.sessionID,
+                IMEBridge.Key.hostPID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
+            ]
+            if let previousInputSourceID = self.previousInputSourceID {
+                pingInfo[IMEBridge.Key.restoreInputSourceID] = previousInputSourceID
+            }
             post(
                 IMEBridge.NotificationName.ping,
-                userInfo: [IMEBridge.Key.sessionID: self.sessionID]
+                userInfo: pingInfo
             )
 
             if timeoutMs > 160 {

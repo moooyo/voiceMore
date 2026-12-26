@@ -1160,9 +1160,29 @@ private struct SettingsTabView: View {
 
     var body: some View {
         Form {
+            if let error = appState.lastError, !error.isEmpty {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            appState.lastError = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+
             Section("General") {
                 Toggle("Launch at Login", isOn: Binding(
-                    get: { appState.launchAtLoginStatus.isEnabled },
+                    get: { appState.launchAtLoginStatus.isRegisteredOrPending },
                     set: { enabled in appState.setLaunchAtLogin(enabled) }
                 ))
 

@@ -95,6 +95,8 @@ final class AppState {
     private var isDashboardVisible: Bool = false
     private var recordingStartedAt: TimeInterval = 0
     private var lastStyleDistillCount: Int = 0
+    private var styleProfileGeneration: UInt64 = 0
+    private var lastRetentionPruneAt: TimeInterval = 0
     private var activeSelectionAudioSamples: [Float] = []
 
     var currentAudioCaptureConfig: AudioCaptureConfig {
@@ -133,6 +135,7 @@ final class AppState {
                 self.lastError = error.localizedDescription
             }
             self.audioArchive = try? AudioArchiveStore()
+            self.lastStyleDistillCount = styleProfile.lastDistilledRecordCount
             applyHistoryRetentionPolicy()
             reloadDatabase()
             refreshAnalytics()
@@ -373,12 +376,16 @@ final class AppState {
         let oldAudioConfig = currentAudioCaptureConfig
         let oldSounds = settings.enableInteractionSounds
         let oldRetention = settings.historyRetention
+        let oldArchiveMaxMB = settings.audioArchiveMaxMB
 
         mutate(&settings)
         settings.save()
 
         if settings.historyRetention != oldRetention {
             applyHistoryRetentionPolicy()
+        }
+        if settings.audioArchiveMaxMB != oldArchiveMaxMB {
+            enforceAudioArchiveBudgetNow()
         }
 
         if settings.hotkeyActivationMode != oldActivationMode
@@ -1381,11 +1388,29 @@ final class AppState {
     ) {
         guard settings.shouldSaveHistory, let database else { return }
 
+        // Periodically enforce history retention for long-running menu-bar sessions (hourly).
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        if settings.historyRetention.cutoffDate() != nil, (nowUptime - lastRetentionPruneAt) >= 3_600 {
+            applyHistoryRetentionPolicy()
+        }
+
         var savedAudioFilename = ""
+        var evictedAudioFilenames: [String] = []
         if !samples.isEmpty, let audioArchive {
             let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
-            savedAudioFilename = (try? audioArchive.save(samples: samples, maxDiskBytes: maxBytes)) ?? ""
+            if let saved = try? audioArchive.saveAndEnforceBudget(samples: samples, maxDiskBytes: maxBytes) {
+                savedAudioFilename = saved.filename
+                evictedAudioFilenames = saved.evictedFilenames
+            }
             refreshAudioArchiveSize()
+        }
+
+        if !evictedAudioFilenames.isEmpty {
+            try? database.clearAudioFileReferences(evictedAudioFilenames)
+            let evictedSet = Set(evictedAudioFilenames)
+            for idx in historyRecords.indices where evictedSet.contains(historyRecords[idx].audioFile) {
+                historyRecords[idx].audioFile = ""
+            }
         }
 
         if let record = try? database.appendHistory(
@@ -1416,11 +1441,15 @@ final class AppState {
                     await self?.distillPersonalStyle()
                 }
             }
+        } else if !savedAudioFilename.isEmpty {
+            audioArchive?.delete(filename: savedAudioFilename)
+            refreshAudioArchiveSize()
         }
     }
 
     func applyHistoryRetentionPolicy() {
         guard let database else { return }
+        lastRetentionPruneAt = ProcessInfo.processInfo.systemUptime
         if let cutoff = settings.historyRetention.cutoffDate() {
             if let removedAudio = try? database.pruneHistory(olderThan: cutoff), !removedAudio.isEmpty {
                 audioArchive?.delete(filenames: removedAudio)
@@ -1428,6 +1457,26 @@ final class AppState {
             historyRecords = (try? database.listHistory()) ?? historyRecords
             refreshAnalytics()
             refreshAudioArchiveSize()
+        }
+    }
+
+    private func enforceAudioArchiveBudgetNow() {
+        guard let audioArchive else { return }
+        let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
+        Task.detached(priority: .utility) {
+            let evicted = audioArchive.enforceDiskBudget(maxBytes: maxBytes)
+            let bytes = audioArchive.totalDiskBytes()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.audioArchiveBytes = bytes
+                if !evicted.isEmpty {
+                    try? self.database?.clearAudioFileReferences(evicted)
+                    let evictedSet = Set(evicted)
+                    for idx in self.historyRecords.indices where evictedSet.contains(self.historyRecords[idx].audioFile) {
+                        self.historyRecords[idx].audioFile = ""
+                    }
+                }
+            }
         }
     }
 
@@ -1606,15 +1655,19 @@ final class AppState {
 
     func distillPersonalStyle() async {
         guard !isDistillingStyle, !phase.isBusy else { return }
+        let totalDictations = historyRecords.filter { $0.mode == .dictation }.count
         let samples = historyRecords
             .filter { $0.mode == .dictation && $0.finalText.count >= 8 }
             .prefix(24)
             .map(\.finalText)
         guard samples.count >= 3 else {
+            lastStyleDistillCount = totalDictations
+            styleProfile.lastDistilledRecordCount = totalDictations
             refreshStyleBaseline()
             return
         }
 
+        let startGen = styleProfileGeneration
         isDistillingStyle = true
         defer { isDistillingStyle = false }
 
@@ -1622,22 +1675,32 @@ final class AppState {
             let prompts = StyleLearner.buildDistillationPrompts(samples: Array(samples))
             let result = try await llmEngine.rewrite(prompts: prompts, modelID: settings.llmModelID)
             llmLoaded = true
+            // Do not overwrite if the user clicked "Reset Profile" or "Clear All" while distillation was in flight.
+            guard styleProfileGeneration == startGen else { return }
+
             let base = StyleLearner.analyzeBaseline(
                 records: historyRecords,
                 existing: styleProfile,
                 overrides: appStyleRules
             )
-            if let distilled = StyleLearner.parseDistilledJSON(result.text, into: base) {
+            if var distilled = StyleLearner.parseDistilledJSON(result.text, into: base) {
+                distilled.lastDistilledRecordCount = totalDictations
                 styleProfile = distilled
                 distilled.save()
-                lastStyleDistillCount = historyRecords.filter { $0.mode == .dictation }.count
+            } else {
+                var updated = base
+                updated.lastDistilledRecordCount = totalDictations
+                styleProfile = updated
+                updated.save()
             }
+            lastStyleDistillCount = totalDictations
         } catch {
             lastError = error.localizedDescription
         }
     }
 
     func resetStyleProfile() {
+        styleProfileGeneration &+= 1
         PersonalStyleProfile.clear()
         styleProfile = PersonalStyleProfile()
         lastStyleDistillCount = 0
@@ -1678,6 +1741,10 @@ final class AppState {
         audioArchiveBytes = 0
         try? database.clearHistory()
         historyRecords.removeAll()
+        styleProfileGeneration &+= 1
+        PersonalStyleProfile.clear()
+        styleProfile = PersonalStyleProfile()
+        lastStyleDistillCount = 0
         refreshAnalytics()
         refreshStyleBaseline()
     }

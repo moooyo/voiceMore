@@ -34,6 +34,12 @@ enum LaunchAtLoginStatus: Equatable, Sendable {
     var isEnabled: Bool {
         self == .enabled
     }
+
+    /// True when registered (either active or awaiting user approval in Login Items) so the
+    /// Settings toggle can also be turned OFF to unregister a pending item.
+    var isRegisteredOrPending: Bool {
+        self == .enabled || self == .requiresApproval
+    }
 }
 
 enum DesktopPreferences {

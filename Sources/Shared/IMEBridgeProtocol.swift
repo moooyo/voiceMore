@@ -3,6 +3,7 @@ import Foundation
 /// Shared IPC contract between Voice More (host app) and VoiceMoreIME (InputMethodKit companion).
 /// Uses DistributedNotificationCenter with immediate delivery for sub-5ms cross-process messaging.
 enum IMEBridge {
+    static let hostBundleID = "com.voicemore.app"
     static let imeBundleID = "com.voicemore.inputmethod.VoiceMore"
     static let imeInputSourceID = "com.voicemore.inputmethod.VoiceMore"
     static let connectionName = "com.voicemore.inputmethod.VoiceMore_Connection"
@@ -35,5 +36,7 @@ enum IMEBridge {
         static let hasClient = "hasClient"
         static let clientBundleID = "clientBundleID"
         static let targetPID = "targetPID"
+        static let hostPID = "hostPID"
+        static let restoreInputSourceID = "restoreInputSourceID"
     }
 }

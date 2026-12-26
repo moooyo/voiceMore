@@ -1265,4 +1265,113 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(chunker.trailingSilenceFrames, 0)
         XCTAssertEqual(chunker.bufferedSpeechFrameCount, 0)
     }
+
+    func testSingleTapToggleSupportsChordUpgradeSharedKeyAndFnDeleteGuard() {
+        let fnT = ShortcutBinding(keyCode: 17, modifierMask: CGEventFlags.maskSecondaryFn.rawValue, isModifierOnly: false)
+        var sm = MultiModeHotkeyStateMachine(
+            activationMode: .singleTapToggle,
+            dictationShortcuts: [.leftFn],
+            translationShortcuts: [.fnLeftShift, fnT]
+        )
+
+        // 1. Single-tap Left Fn then Left Shift 40ms later upgrades seamlessly to Translation
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: [.maskSecondaryFn], at: 1.00),
+            .startRecording(mode: .dictation, locked: true)
+        )
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 56, flags: [.maskSecondaryFn, .maskShift], at: 1.04),
+            .switchMode(mode: .translation, locked: true)
+        )
+        XCTAssertEqual(sm.phase, .locked(mode: .translation))
+        // Release modifiers cleanly while staying locked, then tap Fn to stop & commit
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 56, flags: [.maskSecondaryFn], at: 1.15))
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 1.18))
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: [.maskSecondaryFn], at: 2.00),
+            .stopAndCommit
+        )
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 2.05))
+        XCTAssertEqual(sm.phase, .idle)
+
+        // 2. Single-tap Left Fn + T upgrades to Translation
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: [.maskSecondaryFn], at: 3.00),
+            .startRecording(mode: .dictation, locked: true)
+        )
+        XCTAssertEqual(
+            sm.handleKeyDown(keyCode: 17, flags: [.maskSecondaryFn], at: 3.05),
+            .switchMode(mode: .translation, locked: true)
+        )
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 3.10))
+        XCTAssertEqual(sm.handleKeyDown(keyCode: 53, flags: [], at: 3.50), .cancelRecording)
+
+        // 3. Fn + Delete while Fn is held cancels accidental toggle so OS forward-delete works cleanly
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: [.maskSecondaryFn], at: 4.00),
+            .startRecording(mode: .dictation, locked: true)
+        )
+        XCTAssertEqual(
+            sm.handleKeyDown(keyCode: 51, flags: [.maskSecondaryFn], at: 4.04),
+            .cancelRecording
+        )
+        XCTAssertEqual(sm.phase, .idle)
+    }
+
+    func testAudioArchiveClosedSizeEvictionAndDatabaseAudioRefCleanup() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("VoiceMoreArchiveEvictTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let archive = try AudioArchiveStore(directoryURL: tempDir.appendingPathComponent("recordings", isDirectory: true))
+        let db = try DatabaseStore(path: tempDir.appendingPathComponent("test.sqlite").path)
+
+        let sine: [Float] = (0..<16_000).map { i in sin(Float(i) * 2.0 * .pi * 440.0 / 16_000.0) * 0.25 }
+        let first = try archive.saveAndEnforceBudget(samples: sine, maxDiskBytes: 50_000_000)
+        XCTAssertTrue(first.evictedFilenames.isEmpty)
+        let rec1 = try db.appendHistory(
+            appName: "Notes", bundleID: "com.apple.Notes", mode: .dictation,
+            rawTranscript: "a", finalText: "A", selectedText: "", asrMs: 10, llmMs: 10,
+            audioDurationSeconds: 1.0, audioFile: first.filename
+        )
+
+        // Ensure strict budget evicts the first closed file accurately and clears DB reference
+        Thread.sleep(forTimeInterval: 0.05)
+        let second = try archive.saveAndEnforceBudget(samples: sine, maxDiskBytes: 1)
+        XCTAssertEqual(second.evictedFilenames, [first.filename])
+        XCTAssertNil(archive.fileURL(for: first.filename))
+        XCTAssertNotNil(archive.fileURL(for: second.filename))
+
+        try db.clearAudioFileReferences(second.evictedFilenames)
+        let fetched = try db.listHistory()
+        XCTAssertEqual(fetched.first(where: { $0.id == rec1.id })?.audioFile, "")
+
+        // Round-trip chunked AAC read succeeds without truncation
+        let decoded = try archive.loadSamples16kMono(filename: second.filename)
+        XCTAssertGreaterThan(decoded.count, 14_000)
+    }
+
+    func testStyleLearnerAvoidsSubstringFalseHitsAndPersistsDistillCount() throws {
+        let formalRecords = [
+            DictationRecord(
+                id: 1, createdAt: .now, appName: "Mail", bundleID: "com.apple.mail",
+                mode: .dictation, rawTranscript: "", finalText: "They look at the token execution book before proceeding.",
+                selectedText: "", asrMs: 50, llmMs: 50, audioDurationSeconds: 2.0
+            ),
+            DictationRecord(
+                id: 2, createdAt: .now, appName: "Notes", bundleID: "com.apple.Notes",
+                mode: .dictation, rawTranscript: "", finalText: "请按计划进行执行与银行行业运行检查。",
+                selectedText: "", asrMs: 50, llmMs: 50, audioDurationSeconds: 2.0
+            )
+        ]
+        let profile = StyleLearner.analyzeBaseline(records: formalRecords, existing: PersonalStyleProfile(), overrides: [])
+        // "they"/"look"/"book"/"token"/"进行"/"执行"/"银行"/"行业"/"运行" must NOT trigger casual hits
+        XCTAssertGreaterThan(profile.formalityScore, 0.70)
+
+        var persisted = profile
+        persisted.lastDistilledRecordCount = 25
+        let encoded = try JSONEncoder().encode(persisted)
+        let decoded = try JSONDecoder().decode(PersonalStyleProfile.self, from: encoded)
+        XCTAssertEqual(decoded.lastDistilledRecordCount, 25)
+    }
 }

@@ -17,6 +17,7 @@ enum IMEInstallStatus: Equatable, Sendable {
 
 @MainActor
 enum InputSourceSwitcher {
+    private static let pendingRestoreDefaultsKey = "VoiceMore.PendingRestoreInputSourceID"
     private static var pendingRestoreID: String?
 
     /// Refreshes HIToolbox's on-disk IntlDataCache in a short-lived child process before the
@@ -56,15 +57,18 @@ enum InputSourceSwitcher {
             return
         }
         pendingRestoreID = id
+        UserDefaults.standard.set(id, forKey: pendingRestoreDefaultsKey)
     }
 
     static func clearRestoreTarget() {
         pendingRestoreID = nil
+        UserDefaults.standard.removeObject(forKey: pendingRestoreDefaultsKey)
     }
 
     static func restoreIfNeededSynchronously() {
-        guard let id = pendingRestoreID else { return }
-        pendingRestoreID = nil
+        let id = pendingRestoreID ?? UserDefaults.standard.string(forKey: pendingRestoreDefaultsKey)
+        guard let id else { return }
+        clearRestoreTarget()
         selectInputSourceSynchronously(id: id)
     }
 
@@ -107,6 +111,18 @@ enum InputSourceSwitcher {
             return
         }
         tisLogger.notice("VoiceMoreIME enabled in TIS at startup")
+
+        // Recover gracefully if Voice More previously crashed or was force-quit while VoiceMoreIME was active.
+        if currentInputSourceID() == IMEBridge.imeInputSourceID {
+            let restoreID = UserDefaults.standard.string(forKey: pendingRestoreDefaultsKey)
+                ?? fallbackNonVoiceMoreInputSourceID()
+            clearRestoreTarget()
+            if let restoreID {
+                tisLogger.notice("Recovering stuck VoiceMoreIME at startup -> \(restoreID, privacy: .public)")
+                selectInputSourceSynchronously(id: restoreID)
+            }
+        }
+
         guard NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID).isEmpty else {
             return
         }

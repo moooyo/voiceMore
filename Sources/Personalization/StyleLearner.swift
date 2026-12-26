@@ -2,6 +2,7 @@ import Foundation
 
 struct PersonalStyleProfile: Codable, Equatable, Sendable {
     var analyzedRecordCount: Int = 0
+    var lastDistilledRecordCount: Int = 0
     var lastUpdatedAt: Date? = nil
     /// 0.0 (casual) ... 1.0 (formal)
     var formalityScore: Double = 0.5
@@ -17,6 +18,41 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
     var sceneCounts: [String: Int] = [:]
 
     private static let defaultsKey = "VoiceMore.PersonalStyleProfile.v1"
+
+    init(
+        analyzedRecordCount: Int = 0,
+        lastDistilledRecordCount: Int = 0,
+        lastUpdatedAt: Date? = nil,
+        formalityScore: Double = 0.5,
+        concisenessScore: Double = 0.5,
+        matchProgress: Double = 0.0,
+        styleSummary: String = "",
+        traits: [String] = [],
+        sceneCounts: [String: Int] = [:]
+    ) {
+        self.analyzedRecordCount = analyzedRecordCount
+        self.lastDistilledRecordCount = lastDistilledRecordCount
+        self.lastUpdatedAt = lastUpdatedAt
+        self.formalityScore = formalityScore
+        self.concisenessScore = concisenessScore
+        self.matchProgress = matchProgress
+        self.styleSummary = styleSummary
+        self.traits = traits
+        self.sceneCounts = sceneCounts
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        analyzedRecordCount = try c.decodeIfPresent(Int.self, forKey: .analyzedRecordCount) ?? 0
+        lastDistilledRecordCount = try c.decodeIfPresent(Int.self, forKey: .lastDistilledRecordCount) ?? 0
+        lastUpdatedAt = try c.decodeIfPresent(Date.self, forKey: .lastUpdatedAt)
+        formalityScore = try c.decodeIfPresent(Double.self, forKey: .formalityScore) ?? 0.5
+        concisenessScore = try c.decodeIfPresent(Double.self, forKey: .concisenessScore) ?? 0.5
+        matchProgress = try c.decodeIfPresent(Double.self, forKey: .matchProgress) ?? 0.0
+        styleSummary = try c.decodeIfPresent(String.self, forKey: .styleSummary) ?? ""
+        traits = try c.decodeIfPresent([String].self, forKey: .traits) ?? []
+        sceneCounts = try c.decodeIfPresent([String: Int].self, forKey: .sceneCounts) ?? [:]
+    }
 
     static func load() -> PersonalStyleProfile {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
@@ -69,8 +105,11 @@ enum StyleLearner {
         var casualHits = 0
         var mixedZHENCount = 0
 
-        let politeMarkers = ["请", "谢谢", "感谢", "麻烦", "您好", "please", "thank", "regards", "sincerely", "would you"]
-        let casualMarkers = ["哈哈", "嗯", "好的", "行", "ok", "yeah", "hey", "cool", "thanks!"]
+        let politeCJKMarkers = ["请", "谢谢", "感谢", "麻烦", "您好"]
+        let politeASCIIWords: Set<String> = ["please", "thank", "thanks", "regards", "sincerely"]
+        let politeASCIIPhrases = ["would you"]
+        let casualCJKMarkers = ["哈哈", "嗯", "好的", "行吧", "行啊", "行呀", "没问题"]
+        let casualASCIIWords: Set<String> = ["ok", "okay", "yeah", "hey", "cool", "yep", "nope"]
 
         for rec in dictationRecords {
             let scene = SceneClassifier.classify(
@@ -83,8 +122,19 @@ enum StyleLearner {
             let text = rec.finalText
             totalChars += text.count
             let lower = text.lowercased()
-            if politeMarkers.contains(where: { lower.contains($0) }) { politeHits += 1 }
-            if casualMarkers.contains(where: { lower.contains($0) }) { casualHits += 1 }
+            let asciiWords = extractASCIIWords(from: lower)
+
+            let isPolite = politeCJKMarkers.contains(where: { text.contains($0) })
+                || !asciiWords.isDisjoint(with: politeASCIIWords)
+                || politeASCIIPhrases.contains(where: { lower.contains($0) })
+            if isPolite { politeHits += 1 }
+
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isStandaloneXing = trimmed == "行" || trimmed == "行。" || trimmed == "行！"
+            let isCasual = casualCJKMarkers.contains(where: { text.contains($0) })
+                || isStandaloneXing
+                || !asciiWords.isDisjoint(with: casualASCIIWords)
+            if isCasual { casualHits += 1 }
             if hasCJK(text) && hasASCIIWord(text) { mixedZHENCount += 1 }
         }
 
@@ -212,5 +262,23 @@ enum StyleLearner {
 
     private static func hasASCIIWord(_ text: String) -> Bool {
         text.unicodeScalars.contains { $0.isASCII && CharacterSet.letters.contains($0) }
+    }
+
+    /// Splits ASCII words along non-letter boundaries so `"hey"` never matches `"they"` and `"ok"` never matches `"look"`.
+    private static func extractASCIIWords(from lowercased: String) -> Set<String> {
+        var words: Set<String> = []
+        var current = ""
+        for scalar in lowercased.unicodeScalars {
+            if scalar.isASCII && CharacterSet.letters.contains(scalar) {
+                current.unicodeScalars.append(scalar)
+            } else if !current.isEmpty {
+                words.insert(current)
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+        if !current.isEmpty {
+            words.insert(current)
+        }
+        return words
     }
 }

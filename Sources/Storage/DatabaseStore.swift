@@ -40,6 +40,7 @@ final class DatabaseStore: @unchecked Sendable {
             db = nil
             throw DatabaseError.openFailed(msg)
         }
+        sqlite3_busy_timeout(db, 5_000)
         try migrate()
     }
 
@@ -473,34 +474,94 @@ final class DatabaseStore: @unchecked Sendable {
         }
     }
 
-    /// Deletes records older than `cutoff` and returns their associated `audio_file` names for disk cleanup.
+    /// Clears `audio_file` references in `dictation_history` after rolling disk budget eviction
+    /// so UI rows never show stale Play/Retry controls for evicted `.m4a` files.
+    func clearAudioFileReferences(_ filenames: [String]) throws {
+        guard !filenames.isEmpty else { return }
+        try queue.sync {
+            try beginImmediateLocked()
+            do {
+                let sql = "UPDATE dictation_history SET audio_file = '' WHERE audio_file = ?"
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                    throw DatabaseError.prepareFailed(lastErrorMessage())
+                }
+                defer { sqlite3_finalize(stmt) }
+                for name in filenames {
+                    sqlite3_reset(stmt)
+                    sqlite3_clear_bindings(stmt)
+                    sqlite3_bind_text(stmt, 1, name, -1, sqliteTransient)
+                    guard sqlite3_step(stmt) == SQLITE_DONE else {
+                        throw DatabaseError.executeFailed(lastErrorMessage())
+                    }
+                }
+                try commitLocked()
+            } catch {
+                rollbackLocked()
+                throw error
+            }
+        }
+    }
+
+    /// Deletes records older than `cutoff` inside a transaction and returns their associated `audio_file` names for disk cleanup.
     @discardableResult
     func pruneHistory(olderThan cutoff: Date) throws -> [String] {
         try queue.sync {
-            var audioFiles: [String] = []
-            let selectSQL = "SELECT audio_file FROM dictation_history WHERE created_at < ? AND audio_file != ''"
-            var selectStmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, selectSQL, -1, &selectStmt, nil) == SQLITE_OK {
+            try beginImmediateLocked()
+            do {
+                var audioFiles: [String] = []
+                let selectSQL = "SELECT audio_file FROM dictation_history WHERE created_at < ? AND audio_file != ''"
+                var selectStmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, selectSQL, -1, &selectStmt, nil) == SQLITE_OK else {
+                    throw DatabaseError.prepareFailed(lastErrorMessage())
+                }
                 defer { sqlite3_finalize(selectStmt) }
                 sqlite3_bind_double(selectStmt, 1, cutoff.timeIntervalSince1970)
-                while sqlite3_step(selectStmt) == SQLITE_ROW {
-                    let file = columnText(selectStmt, 0)
-                    if !file.isEmpty { audioFiles.append(file) }
+                while true {
+                    let rc = sqlite3_step(selectStmt)
+                    if rc == SQLITE_ROW {
+                        let file = columnText(selectStmt, 0)
+                        if !file.isEmpty { audioFiles.append(file) }
+                    } else if rc == SQLITE_DONE {
+                        break
+                    } else {
+                        throw DatabaseError.executeFailed(lastErrorMessage())
+                    }
                 }
-            }
 
-            let deleteSQL = "DELETE FROM dictation_history WHERE created_at < ?"
-            var deleteStmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK else {
-                throw DatabaseError.prepareFailed(lastErrorMessage())
+                let deleteSQL = "DELETE FROM dictation_history WHERE created_at < ?"
+                var deleteStmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK else {
+                    throw DatabaseError.prepareFailed(lastErrorMessage())
+                }
+                defer { sqlite3_finalize(deleteStmt) }
+                sqlite3_bind_double(deleteStmt, 1, cutoff.timeIntervalSince1970)
+                guard sqlite3_step(deleteStmt) == SQLITE_DONE else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
+                }
+                try commitLocked()
+                return audioFiles
+            } catch {
+                rollbackLocked()
+                throw error
             }
-            defer { sqlite3_finalize(deleteStmt) }
-            sqlite3_bind_double(deleteStmt, 1, cutoff.timeIntervalSince1970)
-            guard sqlite3_step(deleteStmt) == SQLITE_DONE else {
-                throw DatabaseError.executeFailed(lastErrorMessage())
-            }
-            return audioFiles
         }
+    }
+
+    private func beginImmediateLocked() throws {
+        guard sqlite3_exec(db, "BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK else {
+            throw DatabaseError.executeFailed(lastErrorMessage())
+        }
+    }
+
+    private func commitLocked() throws {
+        guard sqlite3_exec(db, "COMMIT;", nil, nil, nil) == SQLITE_OK else {
+            throw DatabaseError.executeFailed(lastErrorMessage())
+        }
+    }
+
+    private func rollbackLocked() {
+        _ = sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
     }
 
     func clearHistory() throws {
