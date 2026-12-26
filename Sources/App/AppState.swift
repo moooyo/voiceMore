@@ -38,6 +38,7 @@ final class AppState {
     var activeContext: CapturedContext?
     var liveSegmentCount: Int = 0
     var livePreviewText: String = ""
+    var isLiveCursorDraftActive: Bool = false
 
     var dictionaryEntries: [DictionaryEntry] = []
     var appStyleRules: [AppStyleRule] = []
@@ -291,6 +292,7 @@ final class AppState {
             } else {
                 liveDraftSession = nil
             }
+            isLiveCursorDraftActive = (liveDraftSession != nil)
 
             // Start live SileroVAD chunked + interim transcription if models are warm in memory.
             if settings.enableStreamingVAD && asrLoaded && vadLoaded {
@@ -369,6 +371,7 @@ final class AppState {
         activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""
+        isLiveCursorDraftActive = false
         waveformLevels = Array(repeating: 0.08, count: 16)
         phase = .idle
         capsuleController.hide()
@@ -559,6 +562,7 @@ final class AppState {
             activeContext = nil
             liveSegmentCount = 0
             livePreviewText = ""
+            isLiveCursorDraftActive = false
             scheduleCapsuleDismiss(after: 1.0)
         } catch {
             draftSession?.finish()
@@ -572,6 +576,7 @@ final class AppState {
         activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""
+        isLiveCursorDraftActive = false
         scheduleCapsuleDismiss(after: 2.8)
     }
 
@@ -580,6 +585,7 @@ final class AppState {
         activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""
+        isLiveCursorDraftActive = false
         capsuleController.hide()
     }
 

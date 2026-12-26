@@ -118,6 +118,8 @@ private struct FloatingCapsuleView: View {
     }
 
     private var shouldShowLivePreview: Bool {
+        // When typing directly into the active input box, keep the capsule compact without a duplicate preview bubble.
+        guard !appState.isLiveCursorDraftActive else { return false }
         guard !appState.livePreviewText.isEmpty else { return false }
         switch appState.phase {
         case .recording, .transcribing, .rewriting:

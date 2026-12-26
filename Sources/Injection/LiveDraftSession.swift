@@ -127,19 +127,13 @@ final class LiveDraftSession {
             return false
         }
 
-        // Path 1: Try atomic Accessibility replacement (zero flicker, verifies exact preceding text).
-        if await tryAccessibilityReplace(diff: diff) {
-            insertedText = targetText
-            return true
-        }
-
-        guard !isClosed, !hasUserIntervened else { return false }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
+        // Always use modifier-free Backspace + transient Cmd+V on .cgSessionEventTap.
+        // Direct AXSelectedText writes are avoided because cross-platform frameworks such as
+        // Flutter (FlutterTextInputPlugin : NSTextView) mutate an off-screen hidden NSTextView
+        // and report AXValue changed without ever updating the visible input field.
+        guard await keyboardReplace(diff: diff) else {
             return false
         }
-
-        // Path 2: Fallback via clean Backspace deletion + transient Cmd+V on .cgSessionEventTap.
-        await fallbackKeyboardReplace(diff: diff)
         insertedText = targetText
         return true
     }
@@ -175,132 +169,27 @@ final class LiveDraftSession {
         }
     }
 
-    // MARK: - Path 1: Atomic Accessibility API
+    // MARK: - Backspace + Transient Pasteboard Injection
 
-    private func tryAccessibilityReplace(diff: DraftDiff) async -> Bool {
-        guard AXIsProcessTrusted() else { return false }
-        guard let focused = focusedElement(for: targetPID) else { return false }
-
-        guard let beforeValue = copyStringAttribute(focused, kAXValueAttribute),
-              let beforeRange = copyRangeAttribute(focused, kAXSelectedTextRangeAttribute) else {
-            return false
-        }
-
-        // Only replace via AX when cursor has no external selection and text immediately before cursor matches exactly.
-        guard beforeRange.length == 0 else { return false }
-        let utf16View = beforeValue.utf16
-        guard beforeRange.location >= diff.deleteUTF16,
-              beforeRange.location <= utf16View.count else {
-            return false
-        }
-
-        let startOffset = beforeRange.location - diff.deleteUTF16
-        let startIdx = utf16View.index(utf16View.startIndex, offsetBy: startOffset)
-        let endIdx = utf16View.index(utf16View.startIndex, offsetBy: beforeRange.location)
-        guard let slice = String(utf16View[startIdx..<endIdx]),
-              slice == diff.deletedSuffix,
-              let prefix = String(utf16View[..<startIdx]),
-              let suffix = String(utf16View[endIdx...]) else {
-            return false
-        }
-
-        let expectedValue = prefix + diff.insertText + suffix
-
-        if diff.deleteUTF16 > 0 {
-            var replaceRange = CFRange(location: startOffset, length: diff.deleteUTF16)
-            guard let rangeValue = AXValueCreate(.cfRange, &replaceRange),
-                  AXUIElementSetAttributeValue(
-                      focused,
-                      kAXSelectedTextRangeAttribute as CFString,
-                      rangeValue
-                  ) == .success else {
-                return false
-            }
-        }
-
-        guard AXUIElementSetAttributeValue(
-            focused,
-            kAXSelectedTextAttribute as CFString,
-            diff.insertText as CFTypeRef
-        ) == .success else {
-            return false
-        }
-
-        // Verify the target app actually mutated its text buffer (allow one frame for async frameworks).
-        if let afterValue = copyStringAttribute(focused, kAXValueAttribute),
-           afterValue == expectedValue || afterValue != beforeValue {
-            return true
-        }
-        try? await Task.sleep(for: .milliseconds(15))
-        if let afterValue = copyStringAttribute(focused, kAXValueAttribute),
-           afterValue == expectedValue || afterValue != beforeValue {
-            return true
-        }
-
-        // Restore collapsed selection if AX write was silently ignored before falling back.
-        if diff.deleteUTF16 > 0 {
-            var restoreRange = beforeRange
-            if let rangeValue = AXValueCreate(.cfRange, &restoreRange) {
-                _ = AXUIElementSetAttributeValue(
-                    focused,
-                    kAXSelectedTextRangeAttribute as CFString,
-                    rangeValue
-                )
-            }
-        }
-        return false
-    }
-
-    private func focusedElement(for pid: pid_t) -> AXUIElement? {
-        let appElement = AXUIElementCreateApplication(pid)
-        var focusedValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focusedValue) == .success,
-           let focusedValue {
-            return (focusedValue as! AXUIElement)
-        }
-        return nil
-    }
-
-    private func copyStringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return value as? String
-    }
-
-    private func copyRangeAttribute(_ element: AXUIElement, _ attribute: String) -> CFRange? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXValueGetTypeID() else {
-            return nil
-        }
-        var range = CFRange()
-        guard AXValueGetValue(value as! AXValue, .cfRange, &range) else {
-            return nil
-        }
-        return range
-    }
-
-    // MARK: - Path 2: Backspace + Transient Pasteboard Fallback
-
-    private func fallbackKeyboardReplace(diff: DraftDiff) async {
+    private func keyboardReplace(diff: DraftDiff) async -> Bool {
         if diff.deleteGraphemes > 0 {
             // Use modifier-free Backspace (kVK_Delete) so Flutter/Electron/Web apps never drop Shift state.
             for _ in 0..<diff.deleteGraphemes {
-                guard !isClosed, !hasUserIntervened else { return }
+                guard !isClosed, !hasUserIntervened else { return false }
                 postKey(virtualKey: CGKeyCode(kVK_Delete), flags: [])
                 try? await Task.sleep(for: .milliseconds(4))
             }
             try? await Task.sleep(for: .milliseconds(35))
         }
 
-        guard !diff.insertText.isEmpty, !isClosed, !hasUserIntervened else { return }
+        guard !isClosed, !hasUserIntervened else { return false }
+        guard !diff.insertText.isEmpty else { return true }
 
         writeTransientClipboard(diff.insertText)
+        try? await Task.sleep(for: .milliseconds(10))
         postKey(virtualKey: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
-        try? await Task.sleep(for: .milliseconds(80))
+        try? await Task.sleep(for: .milliseconds(90))
+        return true
     }
 
     private func writeTransientClipboard(_ text: String) {
