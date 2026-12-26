@@ -1,0 +1,120 @@
+import AppKit
+import SwiftUI
+
+struct MenuBarView: View {
+    @Environment(\.openWindow) private var openWindow
+    let appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Voice More")
+                        .font(.headline)
+                    Text(statusSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 8, height: 8)
+            }
+
+            Divider()
+
+            HStack {
+                Label("Trigger", systemImage: "keyboard")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(appState.settings.triggerKey.displayName)
+                    .font(.caption.weight(.semibold))
+            }
+
+            Toggle("AI Polish (Local LLM)", isOn: Binding(
+                get: { appState.settings.enableLLMRewrite },
+                set: { newValue in appState.updateSettings { $0.enableLLMRewrite = newValue } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle("Selection Voice Edit", isOn: Binding(
+                get: { appState.settings.enableSelectionEdit },
+                set: { newValue in appState.updateSettings { $0.enableSelectionEdit = newValue } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            if let latest = appState.historyRecords.first {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Last Dictation")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(latest.finalText)
+                        .font(.caption)
+                        .lineLimit(2)
+                    Button("Copy Last Result") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(latest.finalText, forType: .string)
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button(appState.asrLoaded ? "Reload Models" : "Preload Models") {
+                    Task { await appState.preloadModels() }
+                }
+                .disabled(appState.isLoadingModels)
+
+                Spacer()
+
+                Button("Open Dashboard…") {
+                    openDashboard()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+
+            Button("Quit Voice More") {
+                NSApplication.shared.terminate(nil)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .font(.caption)
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+
+    private func openDashboard() {
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "dashboard")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var statusSubtitle: String {
+        if !appState.permissions.allGranted {
+            return "Permissions required"
+        }
+        if appState.isLoadingModels {
+            return appState.modelStatusMessage
+        }
+        if appState.asrLoaded && (!appState.settings.enableLLMRewrite || appState.llmLoaded) {
+            return "Offline & Ready"
+        }
+        return appState.modelStatusMessage
+    }
+
+    private var statusDotColor: Color {
+        if !appState.permissions.allGranted { return .orange }
+        if appState.phase.isBusy { return .red }
+        if appState.asrLoaded { return .green }
+        return .secondary
+    }
+}

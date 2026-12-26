@@ -1,0 +1,99 @@
+name: VoiceMore
+options:
+  bundleIdPrefix: com.voicemore
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: false
+
+packages:
+  mlx-swift:
+    url: https://github.com/ml-explore/mlx-swift.git
+    from: "0.33.1"
+  mlx-audio-swift:
+    url: https://github.com/Blaizzy/mlx-audio-swift.git
+    branch: main
+  mlx-swift-lm:
+    url: https://github.com/ml-explore/mlx-swift-lm.git
+    from: "3.33.0"
+  swift-huggingface:
+    url: https://github.com/huggingface/swift-huggingface.git
+    from: "1.0.1"
+  swift-transformers:
+    url: https://github.com/huggingface/swift-transformers.git
+    from: "1.4.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+
+targets:
+  VoiceMore:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: "Voice More"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        LSUIElement: true
+        NSHighResolutionCapable: true
+        NSMicrophoneUsageDescription: "Voice More records your voice locally on your Mac for offline speech-to-text dictation. Audio never leaves your device."
+        NSAppleEventsUsageDescription: "Voice More reads the active application context to adapt dictation tone and style."
+    entitlements:
+      path: Resources/VoiceMore.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_NAME: "Voice More"
+        PRODUCT_MODULE_NAME: VoiceMore
+        PRODUCT_BUNDLE_IDENTIFIER: com.voicemore.app
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+    dependencies:
+      - package: mlx-swift
+        product: MLX
+      - package: mlx-audio-swift
+        product: MLXAudioSTT
+      - package: mlx-audio-swift
+        product: MLXAudioCore
+      - package: mlx-audio-swift
+        product: MLXAudioVAD
+      - package: mlx-swift-lm
+        product: MLXLLM
+      - package: mlx-swift-lm
+        product: MLXLMCommon
+      - package: swift-huggingface
+        product: HuggingFace
+      - package: swift-transformers
+        product: Tokenizers
+      - sdk: libsqlite3.tbd
+
+  VoiceMoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: VoiceMore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.voicemore.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Voice More.app/Contents/MacOS/Voice More"
+        BUNDLE_LOADER: "$(TEST_HOST)"

@@ -1,0 +1,602 @@
+import AppKit
+import SwiftUI
+
+enum DashboardTab: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case history = "History"
+    case dictionary = "Dictionary"
+    case appStyles = "App Styles"
+    case settings = "Settings"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .overview: "waveform.circle"
+        case .history: "clock.arrow.circlepath"
+        case .dictionary: "character.book.closed"
+        case .appStyles: "app.badge"
+        case .settings: "slider.horizontal.3"
+        }
+    }
+}
+
+struct MainWindowView: View {
+    let appState: AppState
+    @State private var selectedTab: DashboardTab = .overview
+
+    var body: some View {
+        NavigationSplitView {
+            List(DashboardTab.allCases, selection: $selectedTab) { tab in
+                Label(tab.rawValue, systemImage: tab.symbol)
+                    .tag(tab)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+        } detail: {
+            switch selectedTab {
+            case .overview:
+                OverviewTabView(appState: appState)
+            case .history:
+                HistoryTabView(appState: appState)
+            case .dictionary:
+                DictionaryTabView(appState: appState)
+            case .appStyles:
+                AppStylesTabView(appState: appState)
+            case .settings:
+                SettingsTabView(appState: appState)
+            }
+        }
+        .frame(minWidth: 780, minHeight: 540)
+        .onAppear {
+            appState.refreshPermissions()
+        }
+    }
+}
+
+// MARK: - Overview
+
+private struct OverviewTabView: View {
+    let appState: AppState
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                headerCard
+                permissionsCard
+                modelsCard
+                usageGuideCard
+            }
+            .padding(24)
+        }
+        .navigationTitle("Voice More")
+    }
+
+    private var headerCard: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "waveform.badge.mic")
+                .font(.system(size: 34))
+                .foregroundStyle(.blue)
+                .frame(width: 56, height: 56)
+                .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Voice More · 100% Local Offline Dictation")
+                    .font(.title3.weight(.semibold))
+                Text("Hold \(appState.settings.triggerKey.displayName) to speak, release to insert polished text. Double-tap to lock hands-free.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(18)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var permissionsCard: some View {
+        GroupBox("macOS Permissions") {
+            VStack(spacing: 10) {
+                PermissionRow(
+                    title: "Microphone",
+                    subtitle: "Captures local 16 kHz audio during push-to-talk.",
+                    granted: appState.permissions.microphone,
+                    actionTitle: "Request"
+                ) {
+                    Task {
+                        _ = await PermissionManager.requestMicrophone()
+                        appState.refreshPermissions()
+                    }
+                }
+                Divider()
+                PermissionRow(
+                    title: "Accessibility",
+                    subtitle: "Reads selected text & active window title, and inserts text via Cmd+V.",
+                    granted: appState.permissions.accessibility,
+                    actionTitle: "Open Settings"
+                ) {
+                    PermissionManager.requestAccessibility()
+                }
+                Divider()
+                PermissionRow(
+                    title: "Input Monitoring",
+                    subtitle: "Detects global Left Fn (Globe) press/release across all apps.",
+                    granted: appState.permissions.inputMonitoring,
+                    actionTitle: "Open Settings"
+                ) {
+                    PermissionManager.requestInputMonitoring()
+                }
+                Divider()
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tip for Left Fn (Globe) Key")
+                            .font(.subheadline.weight(.medium))
+                        Text("In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Keyboard Settings") {
+                        PermissionManager.openKeyboardGlobeSettings()
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    private var modelsCard: some View {
+        GroupBox("Local MLX Models (Apple Silicon)") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("ASR: \(appState.settings.asrModelID)")
+                            .font(.subheadline.weight(.medium))
+                        Text("LLM: \(appState.settings.llmModelID) \(appState.settings.enableLLMRewrite ? "" : "(Paused)")")
+                            .font(.subheadline.weight(.medium))
+                        Text(appState.modelStatusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    HStack(spacing: 8) {
+                        if appState.asrLoaded || appState.llmLoaded {
+                            Button("Unload") {
+                                Task { await appState.unloadModels() }
+                            }
+                        }
+                        Button(appState.asrLoaded ? "Reload" : "Download & Load") {
+                            Task { await appState.preloadModels() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(appState.isLoadingModels)
+                    }
+                }
+
+                if appState.isLoadingModels {
+                    ProgressView(value: appState.llmDownloadProgress > 0 ? appState.llmDownloadProgress : nil)
+                }
+
+                if let err = appState.lastError {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    private var usageGuideCard: some View {
+        GroupBox("Controls") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("• Hold \(appState.settings.triggerKey.displayName) → Speak → Release to polish & paste at cursor.")
+                Text("• Double-tap \(appState.settings.triggerKey.displayName) → Hands-free continuous recording; tap again to finish.")
+                Text("• Select text first + hold \(appState.settings.triggerKey.displayName) → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\").")
+                Text("• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+        }
+    }
+}
+
+private struct PermissionRow: View {
+    let title: String
+    let subtitle: String
+    let granted: Bool
+    let actionTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(granted ? .green : .orange)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.medium))
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if granted {
+                Text("Granted")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            } else {
+                Button(actionTitle, action: action)
+                    .controlSize(.small)
+            }
+        }
+    }
+}
+
+// MARK: - History
+
+private struct HistoryTabView: View {
+    let appState: AppState
+    @State private var searchText = ""
+
+    private var filtered: [DictationRecord] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return appState.historyRecords }
+        return appState.historyRecords.filter {
+            $0.finalText.lowercased().contains(q)
+            || $0.rawTranscript.lowercased().contains(q)
+            || $0.appName.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                TextField("Search history…", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                if !appState.historyRecords.isEmpty {
+                    Button("Clear All", role: .destructive) {
+                        appState.clearHistory()
+                    }
+                }
+            }
+            .padding()
+
+            if filtered.isEmpty {
+                ContentUnavailableView(
+                    "No Dictations Yet",
+                    systemImage: "waveform",
+                    description: Text("Hold \(appState.settings.triggerKey.displayName) anywhere to start dictating.")
+                )
+            } else {
+                List {
+                    ForEach(filtered) { record in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text(record.appName)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(.blue.opacity(0.12), in: Capsule())
+
+                                if record.mode == .selectionEdit {
+                                    Text("Selection Edit")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(.purple.opacity(0.15), in: Capsule())
+                                }
+
+                                Text("ASR \(record.asrMs)ms · LLM \(record.llmMs)ms · \(String(format: "%.1fs", record.audioDurationSeconds))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+
+                                Spacer()
+
+                                Text(record.createdAt, style: .time)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+
+                                Button {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(record.finalText, forType: .string)
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Copy polished text")
+
+                                Button(role: .destructive) {
+                                    appState.deleteHistory(id: record.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                            }
+
+                            Text(record.finalText)
+                                .font(.body)
+                                .textSelection(.enabled)
+
+                            if record.rawTranscript != record.finalText {
+                                Text("Raw ASR: \(record.rawTranscript)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .navigationTitle("History")
+    }
+}
+
+// MARK: - Dictionary
+
+private struct DictionaryTabView: View {
+    let appState: AppState
+    @State private var spokenForm = ""
+    @State private var writtenForm = ""
+    @State private var notes = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox("Add Term or Correction Rule") {
+                HStack(spacing: 10) {
+                    TextField("Spoken / Misheard (optional)", text: $spokenForm)
+                        .textFieldStyle(.roundedBorder)
+                    Image(systemName: "arrow.right")
+                        .foregroundStyle(.secondary)
+                    TextField("Exact Spelling (required, e.g. VoiceMore)", text: $writtenForm)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Notes (optional)", text: $notes)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Add") {
+                        appState.addDictionaryEntry(
+                            spokenForm: spokenForm,
+                            writtenForm: writtenForm,
+                            notes: notes
+                        )
+                        spokenForm = ""
+                        writtenForm = ""
+                        notes = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(6)
+            }
+            .padding([.horizontal, .top])
+
+            if appState.dictionaryEntries.isEmpty {
+                ContentUnavailableView(
+                    "Personal Dictionary is Empty",
+                    systemImage: "character.book.closed",
+                    description: Text("Add names, project acronyms, or phonetic replacements. Terms are injected into both Qwen3-ASR context and Qwen3-8B rewriting.")
+                )
+            } else {
+                List {
+                    ForEach(appState.dictionaryEntries) { entry in
+                        HStack {
+                            if entry.isReplacementRule {
+                                Text(entry.spokenForm)
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "arrow.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(entry.writtenForm)
+                                .fontWeight(.semibold)
+                            if !entry.notes.isEmpty {
+                                Text("· \(entry.notes)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(role: .destructive) {
+                                appState.deleteDictionaryEntry(id: entry.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Personal Dictionary")
+    }
+}
+
+// MARK: - App Styles
+
+private struct AppStylesTabView: View {
+    let appState: AppState
+    @State private var bundleID = ""
+    @State private var appName = ""
+    @State private var scene: WritingScene = .chat
+    @State private var customInstruction = ""
+
+    private var runningApps: [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                GroupBox("Built-in Writing Scenes") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(WritingScene.allCases) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: item.symbolName)
+                                    .frame(width: 20)
+                                    .foregroundStyle(.blue)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.displayName).font(.subheadline.weight(.semibold))
+                                    Text(item.defaultStyleInstruction).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+                }
+
+                GroupBox("Add / Override Per-App Rule") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Menu("Pick from Running Apps") {
+                            ForEach(runningApps, id: \.processIdentifier) { app in
+                                Button(app.localizedName ?? app.bundleIdentifier ?? "App") {
+                                    bundleID = app.bundleIdentifier ?? ""
+                                    appName = app.localizedName ?? bundleID
+                                }
+                            }
+                        }
+                        HStack {
+                            TextField("Bundle ID (e.g. com.tencent.xinWeChat)", text: $bundleID)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("App Name", text: $appName)
+                                .textFieldStyle(.roundedBorder)
+                            Picker("Scene", selection: $scene) {
+                                ForEach(WritingScene.allCases) { s in
+                                    Text(s.displayName).tag(s)
+                                }
+                            }
+                            .frame(width: 170)
+                        }
+                        HStack {
+                            TextField("Custom style instruction (optional, e.g. Reply in concise English)", text: $customInstruction)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Save Rule") {
+                                let cleanID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let cleanName = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                appState.saveAppStyleRule(AppStyleRule(
+                                    bundleID: cleanID,
+                                    appName: cleanName.isEmpty ? cleanID : cleanName,
+                                    scene: scene,
+                                    customInstruction: customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+                                ))
+                                bundleID = ""
+                                appName = ""
+                                customInstruction = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(6)
+                }
+
+                if !appState.appStyleRules.isEmpty {
+                    GroupBox("Custom App Rules") {
+                        VStack(spacing: 8) {
+                            ForEach(appState.appStyleRules) { rule in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(rule.appName) (\(rule.bundleID))")
+                                            .font(.subheadline.weight(.medium))
+                                        Text("Scene: \(rule.scene.displayName)" + (rule.customInstruction.isEmpty ? "" : " · \(rule.customInstruction)"))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        appState.deleteAppStyleRule(bundleID: rule.bundleID)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                if rule.id != appState.appStyleRules.last?.id {
+                                    Divider()
+                                }
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .navigationTitle("App Styles")
+    }
+}
+
+// MARK: - Settings
+
+private struct SettingsTabView: View {
+    let appState: AppState
+
+    var body: some View {
+        Form {
+            Section("Hotkey") {
+                Picker("Dictation Trigger Key", selection: Binding(
+                    get: { appState.settings.triggerKey },
+                    set: { key in appState.updateSettings { $0.triggerKey = key } }
+                )) {
+                    ForEach(TriggerKey.allCases) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+            }
+
+            Section("Local ASR Model (MLX)") {
+                Picker("Preset", selection: Binding(
+                    get: { appState.settings.asrModelID },
+                    set: { id in appState.updateSettings { $0.asrModelID = id } }
+                )) {
+                    ForEach(ModelCatalog.asrPresets) { preset in
+                        Text("\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                    }
+                }
+                TextField("Hugging Face Model ID", text: Binding(
+                    get: { appState.settings.asrModelID },
+                    set: { id in appState.updateSettings { $0.asrModelID = id } }
+                ))
+                TextField("Force Language (empty = Auto ZH/EN)", text: Binding(
+                    get: { appState.settings.forcedLanguage },
+                    set: { lang in appState.updateSettings { $0.forcedLanguage = lang } }
+                ))
+            }
+
+            Section("Local Polish LLM (MLX)") {
+                Toggle("Enable AI Polish & Rewrite", isOn: Binding(
+                    get: { appState.settings.enableLLMRewrite },
+                    set: { val in appState.updateSettings { $0.enableLLMRewrite = val } }
+                ))
+                Picker("Preset", selection: Binding(
+                    get: { appState.settings.llmModelID },
+                    set: { id in appState.updateSettings { $0.llmModelID = id } }
+                )) {
+                    ForEach(ModelCatalog.llmPresets) { preset in
+                        Text("\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                    }
+                }
+                TextField("Hugging Face Model ID", text: Binding(
+                    get: { appState.settings.llmModelID },
+                    set: { id in appState.updateSettings { $0.llmModelID = id } }
+                ))
+                TextField("Global Style Preference (optional)", text: Binding(
+                    get: { appState.settings.customGlobalInstruction },
+                    set: { txt in appState.updateSettings { $0.customGlobalInstruction = txt } }
+                ))
+            }
+
+            Section("Behavior") {
+                Toggle("Enable Selection Voice Edit", isOn: Binding(
+                    get: { appState.settings.enableSelectionEdit },
+                    set: { val in appState.updateSettings { $0.enableSelectionEdit = val } }
+                ))
+                Toggle("Preload Models on Launch", isOn: Binding(
+                    get: { appState.settings.enableAutoPreload },
+                    set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
+                ))
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Settings")
+    }
+}

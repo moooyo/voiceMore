@@ -1,0 +1,189 @@
+import Foundation
+
+enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
+    case general
+    case chat
+    case email
+    case code
+    case document
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .general: "General"
+        case .chat: "Chat & Messaging"
+        case .email: "Email"
+        case .code: "Code & Technical"
+        case .document: "Docs & Notes"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: "text.bubble"
+        case .chat: "message"
+        case .email: "envelope"
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .document: "doc.text"
+        }
+    }
+
+    var defaultStyleInstruction: String {
+        switch self {
+        case .general:
+            "Natural, clear, and concise written style matching the speaker's original language."
+        case .chat:
+            "Casual, conversational, concise messaging style. Keep it direct; omit trailing period for a single short sentence."
+        case .email:
+            "Polite, structured, professional email prose with clean paragraph breaks and proper punctuation."
+        case .code:
+            "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully."
+        case .document:
+            "Well-structured written prose suitable for notes or documentation. Format spoken enumerations into clean lists when helpful."
+        }
+    }
+}
+
+enum TriggerKey: String, CaseIterable, Codable, Identifiable, Sendable {
+    case leftFn
+    case rightOption
+    case rightCommand
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .leftFn: "Left Fn (Globe)"
+        case .rightOption: "Right Option (⌥)"
+        case .rightCommand: "Right Command (⌘)"
+        }
+    }
+
+    var keyCode: Int64 {
+        switch self {
+        case .leftFn: 63       // kVK_Function
+        case .rightOption: 61  // kVK_RightOption
+        case .rightCommand: 54 // kVK_RightCommand
+        }
+    }
+}
+
+struct ModelPreset: Identifiable, Hashable, Sendable {
+    let id: String
+    let displayName: String
+    let subtitle: String
+}
+
+enum ModelCatalog {
+    static let defaultASRID = "mlx-community/Qwen3-ASR-1.7B-8bit"
+    static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
+
+    static let asrPresets: [ModelPreset] = [
+        ModelPreset(
+            id: "mlx-community/Qwen3-ASR-1.7B-8bit",
+            displayName: "Qwen3-ASR 1.7B (8-bit)",
+            subtitle: "Quality-first · ~2.2 GB · ZH/EN + 22 dialects"
+        ),
+        ModelPreset(
+            id: "mlx-community/Qwen3-ASR-1.7B-4bit",
+            displayName: "Qwen3-ASR 1.7B (4-bit)",
+            subtitle: "Balanced · ~1.2 GB · ZH/EN + 22 dialects"
+        ),
+        ModelPreset(
+            id: "mlx-community/Qwen3-ASR-0.6B-8bit",
+            displayName: "Qwen3-ASR 0.6B (8-bit)",
+            subtitle: "Fastest · ~0.9 GB · ZH/EN + 22 dialects"
+        ),
+        ModelPreset(
+            id: "mlx-community/GLM-ASR-Nano-2512-4bit",
+            displayName: "GLM-ASR Nano 2512 (4-bit)",
+            subtitle: "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese"
+        )
+    ]
+
+    static let llmPresets: [ModelPreset] = [
+        ModelPreset(
+            id: "mlx-community/Qwen3-8B-4bit",
+            displayName: "Qwen3 8B (4-bit)",
+            subtitle: "Quality-first · ~4.8 GB · Fast non-thinking rewrite"
+        ),
+        ModelPreset(
+            id: "mlx-community/Qwen3-8B-6bit",
+            displayName: "Qwen3 8B (6-bit)",
+            subtitle: "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs"
+        ),
+        ModelPreset(
+            id: "mlx-community/Qwen3-4B-4bit",
+            displayName: "Qwen3 4B (4-bit)",
+            subtitle: "Low latency · ~2.5 GB · Ultra-fast rewrite"
+        )
+    ]
+}
+
+enum DictationMode: String, Codable, Sendable {
+    case dictation
+    case selectionEdit
+}
+
+struct DictionaryEntry: Identifiable, Hashable, Codable, Sendable {
+    var id: Int64
+    var spokenForm: String
+    var writtenForm: String
+    var notes: String
+    var createdAt: Date
+
+    var isReplacementRule: Bool {
+        !spokenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct AppStyleRule: Identifiable, Hashable, Codable, Sendable {
+    var bundleID: String
+    var appName: String
+    var scene: WritingScene
+    var customInstruction: String
+
+    var id: String { bundleID }
+}
+
+struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
+    var id: Int64
+    var createdAt: Date
+    var appName: String
+    var bundleID: String
+    var mode: DictationMode
+    var rawTranscript: String
+    var finalText: String
+    var selectedText: String
+    var asrMs: Int
+    var llmMs: Int
+    var audioDurationSeconds: Double
+}
+
+struct AppSettings: Codable, Equatable, Sendable {
+    var triggerKey: TriggerKey = .leftFn
+    var asrModelID: String = ModelCatalog.defaultASRID
+    var llmModelID: String = ModelCatalog.defaultLLMID
+    var enableLLMRewrite: Bool = true
+    var enableSelectionEdit: Bool = true
+    var enableAutoPreload: Bool = true
+    var forcedLanguage: String = "" // Empty means automatic language detection
+    var customGlobalInstruction: String = ""
+
+    private static let defaultsKey = "VoiceMore.AppSettings.v1"
+
+    static func load() -> AppSettings {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) else {
+            return AppSettings()
+        }
+        return decoded
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+    }
+}

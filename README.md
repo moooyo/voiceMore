@@ -1,0 +1,38 @@
+# Voice More
+
+A 100% local, offline macOS AI voice dictation app built with native Swift, SwiftUI, and Apple Silicon MLX.
+
+## Highlights
+
+- **Zero cloud dependency**: Audio capture, speech recognition, and LLM rewriting all run on-device via Apple Silicon MLX.
+- **Left Fn (Globe) push-to-talk**:
+  - Hold **Left Fn** to speak, release to polish and insert at cursor.
+  - Double-tap **Left Fn** to lock hands-free continuous dictation; tap again to commit.
+  - Automatic combo-key guard (`Fn + Delete`, `Fn + Arrows`, `Fn + F1–F12`) and `Esc` to cancel.
+- **Two-stage local MLX pipeline (Quality-first defaults)**:
+  - **ASR**: `mlx-community/Qwen3-ASR-1.7B-8bit` (30 languages + 22 Chinese dialects, auto ZH/EN detection, personal vocabulary context injection).
+  - **Rewrite LLM**: `mlx-community/Qwen3-8B-4bit` (non-thinking mode for low-latency filler removal, self-correction resolution, and formatting).
+- **App-aware tone & inline selection editing**:
+  - Detects the active app (`Chat`, `Email`, `Code`, `Docs`, `General`) with customizable per-app rules.
+  - Select text in any app, hold Left Fn, and speak an editing instruction (e.g. shorten, translate, adjust tone) to replace it inline.
+- **Personal dictionary & local history**: Stored locally in SQLite (`~/Library/Application Support/VoiceMore/voicemore.sqlite`).
+- **Clipboard-friendly insertion**: Uses transient pasteboard markers (`org.nspasteboard.TransientType`) and restores your previous clipboard automatically.
+
+## Build & Run
+
+Requires Apple Silicon Mac, macOS 15+, Xcode, and `xcodegen`.
+
+```bash
+./scripts/build.sh Debug
+open "build/Voice More.app"
+```
+
+## Permissions Setup
+
+Grant three permissions in System Settings → Privacy & Security:
+
+1. **Microphone**
+2. **Accessibility**
+3. **Input Monitoring**
+
+For the best **Left Fn (Globe)** experience, set **System Settings → Keyboard → Press 🌐 key to → Do Nothing**.
