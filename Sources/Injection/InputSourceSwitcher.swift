@@ -72,12 +72,51 @@ enum InputSourceSwitcher {
         if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
             return .enabled
         }
-        // Re-register with TIS in this process in case VoiceMoreIME was installed during the current login session.
         _ = TISRegisterInputSource(IMEBridge.installedIMEURL as CFURL)
         if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
             return .enabled
         }
         return .installedDisabled
+    }
+
+    /// Re-registers and re-enables VoiceMoreIME.app in TIS if macOS cleared its ephemeral
+    /// in-session enabled state (for example after rebuilding or replacing the bundle on disk).
+    @discardableResult
+    static func ensureRegisteredAndEnabled() -> IMEInstallStatus {
+        let url = IMEBridge.installedIMEURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return .notInstalled
+        }
+        if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
+            return .enabled
+        }
+
+        let regStatus = TISRegisterInputSource(url as CFURL)
+        if regStatus != noErr {
+            tisLogger.notice("TISRegisterInputSource returned \(regStatus)")
+        }
+
+        var enabledNow = isInputSourceEnabled(id: IMEBridge.imeInputSourceID)
+        if !enabledNow, let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true) {
+            let enableStatus = TISEnableInputSource(source)
+            tisLogger.notice("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
+            enabledNow = isInputSourceEnabled(id: IMEBridge.imeInputSourceID)
+                || (enableStatus == noErr && boolProperty(source, kTISPropertyInputSourceIsSelectCapable))
+        }
+        return enabledNow ? .enabled : .installedDisabled
+    }
+
+    /// Ensures VoiceMoreIME is registered, enabled, and running in the background so the first dictation has zero cold-start delay.
+    static func warmUpIMEIfInstalled() {
+        guard ensureRegisteredAndEnabled().isReady else { return }
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID).isEmpty else {
+            return
+        }
+        let imeURL = IMEBridge.installedIMEURL
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = true
+        NSWorkspace.shared.openApplication(at: imeURL, configuration: config) { _, _ in }
     }
 
     static func isInputSourceEnabled(id: String) -> Bool {
@@ -135,15 +174,23 @@ enum InputSourceSwitcher {
         if currentInputSourceID() == id {
             return true
         }
-        guard let source = findInputSource(id: id, includeAllInstalled: false) else {
-            tisLogger.warning("Input source not found or not enabled: \(id, privacy: .public)")
+
+        var source = findInputSource(id: id, includeAllInstalled: false)
+        if source == nil && id == IMEBridge.imeInputSourceID {
+            if ensureRegisteredAndEnabled().isReady {
+                source = findInputSource(id: id, includeAllInstalled: false)
+                    ?? findInputSource(id: id, includeAllInstalled: true)
+            }
+        }
+        guard let source else {
+            tisLogger.notice("Input source not found or not enabled: \(id, privacy: .public)")
             return false
         }
 
         for attempt in 0..<3 {
             let err = TISSelectInputSource(source)
             if err != noErr {
-                tisLogger.warning("TISSelectInputSource(\(id, privacy: .public)) attempt \(attempt) returned \(err)")
+                tisLogger.notice("TISSelectInputSource(\(id, privacy: .public)) attempt \(attempt) returned \(err)")
             }
             if currentInputSourceID() == id {
                 return true
@@ -155,7 +202,7 @@ enum InputSourceSwitcher {
             }
         }
         let finalID = currentInputSourceID() ?? "<nil>"
-        tisLogger.warning("Input source switch check mismatch: wanted=\(id, privacy: .public) got=\(finalID, privacy: .public)")
+        tisLogger.notice("Input source switch check mismatch: wanted=\(id, privacy: .public) got=\(finalID, privacy: .public)")
         return finalID == id
     }
 

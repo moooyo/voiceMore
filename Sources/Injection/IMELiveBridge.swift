@@ -20,6 +20,7 @@ final class IMELiveBridge {
     private(set) var state: State = .idle
     private var previousInputSourceID: String?
     private var didSwitchInputSource = false
+    private var sawClientReady = false
     private var sequence: Int = 0
     private var activationTask: Task<Bool, Never>?
     private var readyContinuation: CheckedContinuation<Bool, Never>?
@@ -43,13 +44,15 @@ final class IMELiveBridge {
     /// never flash the system input source.
     func beginActivation(delayMs: Int = 220) {
         guard state == .idle else { return }
-        guard InputSourceSwitcher.status().isReady,
+        guard InputSourceSwitcher.ensureRegisteredAndEnabled().isReady,
               !InputSourceSwitcher.isSecureInputActive() else {
+            imeBridgeLogger.notice("IME unavailable or secure input active; using keyboard fallback")
             state = .fallback
             return
         }
 
         state = .activating
+        sawClientReady = false
         installObservers()
 
         activationTask = Task { [weak self] in
@@ -151,9 +154,10 @@ final class IMELiveBridge {
         // Ensure VoiceMoreIME.app is running even when installed mid-session (before next macOS login).
         await ensureIMEProcessRunning()
 
+        sawClientReady = false
         let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
         guard switched, !Task.isCancelled, state == .activating else {
-            imeBridgeLogger.warning("Failed to select VoiceMoreIME; falling back to keyboard injection")
+            imeBridgeLogger.notice("Failed to select VoiceMoreIME; falling back to keyboard injection")
             await teardownAndRestore(clearMarked: false, nextState: .fallback)
             return false
         }
@@ -161,13 +165,13 @@ final class IMELiveBridge {
 
         let hasClient = await waitForIMEClientReady(timeoutMs: 450)
         guard hasClient, !Task.isCancelled, state == .activating else {
-            imeBridgeLogger.warning("VoiceMoreIME client did not become ready within timeout; falling back")
+            imeBridgeLogger.notice("VoiceMoreIME client did not become ready within timeout; falling back")
             await teardownAndRestore(clearMarked: false, nextState: .fallback)
             return false
         }
 
         state = .active
-        imeBridgeLogger.info("VoiceMoreIME active and attached to IMK client")
+        imeBridgeLogger.notice("VoiceMoreIME active and attached to IMK client")
         return true
     }
 
@@ -186,7 +190,14 @@ final class IMELiveBridge {
     }
 
     private func waitForIMEClientReady(timeoutMs: Int) async -> Bool {
-        await withCheckedContinuation { continuation in
+        if sawClientReady {
+            return true
+        }
+        return await withCheckedContinuation { continuation in
+            if sawClientReady {
+                continuation.resume(returning: true)
+                return
+            }
             self.readyContinuation = continuation
 
             post(
@@ -275,11 +286,14 @@ final class IMELiveBridge {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            let hasClient = note.userInfo?[IMEBridge.Key.hasClient] as? Bool ?? false
+            let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
             Task { @MainActor [weak self] in
-                guard let self, hasClient, let pending = self.readyContinuation else { return }
-                self.readyContinuation = nil
-                pending.resume(returning: true)
+                guard let self, hasClient else { return }
+                self.sawClientReady = true
+                if let pending = self.readyContinuation {
+                    self.readyContinuation = nil
+                    pending.resume(returning: true)
+                }
             }
         }
 
@@ -289,11 +303,14 @@ final class IMELiveBridge {
             queue: .main
         ) { [weak self] note in
             let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
-            let hasClient = note.userInfo?[IMEBridge.Key.hasClient] as? Bool ?? false
+            let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
             Task { @MainActor [weak self] in
-                guard let self, sid == self.sessionID, hasClient, let pending = self.readyContinuation else { return }
-                self.readyContinuation = nil
-                pending.resume(returning: true)
+                guard let self, sid == self.sessionID, hasClient else { return }
+                self.sawClientReady = true
+                if let pending = self.readyContinuation {
+                    self.readyContinuation = nil
+                    pending.resume(returning: true)
+                }
             }
         }
 
