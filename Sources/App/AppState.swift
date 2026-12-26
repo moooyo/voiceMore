@@ -8,6 +8,7 @@ enum PipelinePhase: Equatable, Sendable {
     case recording(locked: Bool)
     case transcribing
     case rewriting
+    case selectionPreview
     case completed(String)
     case error(String)
 
@@ -37,9 +38,18 @@ final class AppState {
 
     var waveformLevels: [Float] = Array(repeating: 0.08, count: 16)
     var activeContext: CapturedContext?
+    var selectionEditSession: SelectionEditSession?
     var liveSegmentCount: Int = 0
     var livePreviewText: String = ""
     var isLiveCursorDraftActive: Bool = false
+
+    var configuredTranslationLanguages: [TranslationLanguage] {
+        TranslationCatalog.languages(forCodes: settings.translationTargetLanguages)
+    }
+
+    var activeTranslationLanguage: TranslationLanguage {
+        settings.activeTranslationLanguage
+    }
 
     var availableMicrophones: [AudioInputDevice] = []
     var isTestingMicrophone: Bool = false
@@ -216,10 +226,12 @@ final class AppState {
 
     private func setupHotkeyMonitor() {
         let monitor = HotkeyMonitor(
-            triggerKey: settings.triggerKey,
-            onAction: { [weak self] action in
+            activationMode: settings.hotkeyActivationMode,
+            dictationShortcuts: settings.dictationShortcuts,
+            translationShortcuts: settings.translationShortcuts,
+            onEvent: { [weak self] event in
                 Task { @MainActor in
-                    self?.handleHotkeyAction(action)
+                    self?.handleHotkeyEvent(event)
                 }
             },
             onUserKeyDown: { [weak self] in
@@ -237,8 +249,88 @@ final class AppState {
         isHotkeyActive = hotkeyMonitor.start()
     }
 
+    func setHotkeysSuspended(_ suspended: Bool) {
+        hotkeyMonitor?.setSuspended(suspended)
+    }
+
+    func addShortcut(_ binding: ShortcutBinding, for mode: HotkeyMode) {
+        updateSettings { s in
+            switch mode {
+            case .dictation:
+                guard !s.dictationShortcuts.contains(where: { $0.isEquivalent(to: binding) }) else { return }
+                s.dictationShortcuts.append(binding)
+            case .translation:
+                guard !s.translationShortcuts.contains(where: { $0.isEquivalent(to: binding) }) else { return }
+                s.translationShortcuts.append(binding)
+            }
+        }
+    }
+
+    func removeShortcut(id: UUID, for mode: HotkeyMode) {
+        updateSettings { s in
+            switch mode {
+            case .dictation:
+                guard s.dictationShortcuts.count > 1 else { return }
+                s.dictationShortcuts.removeAll { $0.id == id }
+            case .translation:
+                s.translationShortcuts.removeAll { $0.id == id }
+            }
+        }
+    }
+
+    func resetShortcutsToDefaults() {
+        updateSettings { s in
+            s.hotkeyActivationMode = .holdAndDoubleTapLock
+            s.dictationShortcuts = [.leftFn]
+            s.translationShortcuts = [.fnLeftShift]
+        }
+    }
+
+    func selectTranslationLanguage(_ code: String) {
+        let lang = TranslationCatalog.language(forCode: code)
+        updateSettings { s in
+            s.activeTranslationLanguageCode = lang.code
+            if !s.translationTargetLanguages.contains(lang.code) {
+                s.translationTargetLanguages.append(lang.code)
+            }
+        }
+        if var ctx = activeContext, ctx.effectiveMode == .translation {
+            ctx.translationTargetLanguage = lang
+            activeContext = ctx
+        }
+    }
+
+    func addTranslationTargetLanguage(_ code: String) {
+        updateSettings { s in
+            guard !s.translationTargetLanguages.contains(code) else { return }
+            s.translationTargetLanguages.append(code)
+        }
+    }
+
+    func removeTranslationTargetLanguage(_ code: String) {
+        updateSettings { s in
+            guard s.translationTargetLanguages.count > 1 else { return }
+            s.translationTargetLanguages.removeAll { $0 == code }
+            if !s.translationTargetLanguages.contains(s.activeTranslationLanguageCode),
+               let first = s.translationTargetLanguages.first {
+                s.activeTranslationLanguageCode = first
+            }
+        }
+    }
+
+    func moveTranslationTargetLanguage(code: String, delta: Int) {
+        updateSettings { s in
+            guard let idx = s.translationTargetLanguages.firstIndex(of: code) else { return }
+            let target = idx + delta
+            guard target >= 0, target < s.translationTargetLanguages.count else { return }
+            s.translationTargetLanguages.swapAt(idx, target)
+        }
+    }
+
     func updateSettings(_ mutate: (inout AppSettings) -> Void) {
-        let oldKey = settings.triggerKey
+        let oldActivationMode = settings.hotkeyActivationMode
+        let oldDictationShortcuts = settings.dictationShortcuts
+        let oldTranslationShortcuts = settings.translationShortcuts
         let oldASR = settings.asrModelID
         let oldLLM = settings.llmModelID
         let oldAppearance = settings.appearance
@@ -249,8 +341,14 @@ final class AppState {
         mutate(&settings)
         settings.save()
 
-        if settings.triggerKey != oldKey {
-            hotkeyMonitor?.updateTriggerKey(settings.triggerKey)
+        if settings.hotkeyActivationMode != oldActivationMode
+            || settings.dictationShortcuts != oldDictationShortcuts
+            || settings.translationShortcuts != oldTranslationShortcuts {
+            hotkeyMonitor?.updateConfiguration(
+                activationMode: settings.hotkeyActivationMode,
+                dictationShortcuts: settings.dictationShortcuts,
+                translationShortcuts: settings.translationShortcuts
+            )
         }
         if settings.asrModelID != oldASR {
             asrLoaded = false
@@ -426,27 +524,155 @@ final class AppState {
         refreshModelCache()
     }
 
-    // MARK: - Dictation Flow
+    // MARK: - Dictation, Translation & Multi-Turn Selection Edit Flow
 
-    private func handleHotkeyAction(_ action: HotkeyAction) {
-        switch action {
-        case .startRecording:
-            beginRecording(locked: false)
-        case .lockRecording:
+    private func handleHotkeyEvent(_ event: HotkeyEvent) {
+        switch event {
+        case .startRecording(let mode, let locked):
+            beginRecording(mode: mode, locked: locked)
+        case .switchMode(let mode, let locked):
+            upgradeActiveRecording(to: mode, locked: locked)
+        case .lockRecording(let mode):
             if case .recording = phase {
                 phase = .recording(locked: true)
                 SoundFeedback.play(.recordingLocked, enabled: settings.enableInteractionSounds)
             } else {
-                beginRecording(locked: true)
+                beginRecording(mode: mode, locked: true)
             }
         case .stopAndCommit:
             commitRecording()
         case .cancelRecording:
             cancelRecording()
+        case .escapePressed:
+            if case .selectionPreview = phase {
+                cancelSelectionEditSession()
+            }
         }
     }
 
-    func beginRecording(locked: Bool) {
+    func commitRecordingFromUI() {
+        hotkeyMonitor?.notifyRecordingEndedExternally()
+        commitRecording()
+    }
+
+    func cancelRecordingFromUI() {
+        hotkeyMonitor?.notifyRecordingEndedExternally()
+        cancelRecording()
+    }
+
+    func startSelectionFollowUpRecording() {
+        guard case .selectionPreview = phase, selectionEditSession != nil else { return }
+        hotkeyMonitor?.notifyRecordingEndedExternally()
+        beginRecording(mode: .dictation, locked: true)
+    }
+
+    func undoSelectionEditRound() {
+        guard var session = selectionEditSession, session.canUndo else { return }
+        session.turns.removeLast()
+        selectionEditSession = session
+    }
+
+    func applySelectionEditDraft() {
+        guard let session = selectionEditSession else { return }
+        let finalText = session.currentDraft
+        selectionEditSession = nil
+
+        if session.targetPID > 0,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier != session.targetPID {
+            NSRunningApplication(processIdentifier: session.targetPID)?.activate()
+        }
+
+        TextInjector.inject(finalText)
+        SoundFeedback.play(.recordingCommit, enabled: settings.enableInteractionSounds)
+
+        if let record = try? database?.appendHistory(
+            appName: session.context.appName,
+            bundleID: session.context.bundleID,
+            mode: .selectionEdit,
+            rawTranscript: session.combinedInstructions,
+            finalText: finalText,
+            selectedText: session.originalSelection,
+            asrMs: session.totalAsrMs,
+            llmMs: session.totalLlmMs,
+            audioDurationSeconds: session.totalAudioDuration
+        ) {
+            historyRecords.insert(record, at: 0)
+        }
+
+        activeContext = nil
+        liveSegmentCount = 0
+        livePreviewText = ""
+        isLiveCursorDraftActive = false
+        phase = .completed("\(session.totalLlmMs) ms")
+        capsuleController.show()
+        scheduleCapsuleDismiss(after: 1.0)
+    }
+
+    func copySelectionEditDraft() {
+        guard let session = selectionEditSession else { return }
+        let finalText = session.currentDraft
+        selectionEditSession = nil
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(finalText, forType: .string)
+        SoundFeedback.play(.recordingCommit, enabled: settings.enableInteractionSounds)
+
+        if let record = try? database?.appendHistory(
+            appName: session.context.appName,
+            bundleID: session.context.bundleID,
+            mode: .selectionEdit,
+            rawTranscript: session.combinedInstructions,
+            finalText: finalText,
+            selectedText: session.originalSelection,
+            asrMs: session.totalAsrMs,
+            llmMs: session.totalLlmMs,
+            audioDurationSeconds: session.totalAudioDuration
+        ) {
+            historyRecords.insert(record, at: 0)
+        }
+
+        activeContext = nil
+        phase = .completed(String(localized: "Copied"))
+        capsuleController.show()
+        scheduleCapsuleDismiss(after: 1.0)
+    }
+
+    func cancelSelectionEditSession() {
+        selectionEditSession = nil
+        SoundFeedback.play(.recordingCancel, enabled: settings.enableInteractionSounds)
+        resetIdleUI()
+    }
+
+    private func upgradeActiveRecording(to mode: HotkeyMode, locked: Bool) {
+        guard case .recording = phase, var ctx = activeContext else { return }
+        if mode == .translation {
+            ctx = CapturedContext(
+                bundleID: ctx.bundleID,
+                appName: ctx.appName,
+                windowTitle: ctx.windowTitle,
+                scene: ctx.scene,
+                customInstruction: ctx.customInstruction,
+                selectedText: "",
+                targetPID: ctx.targetPID,
+                requestedMode: .translation,
+                translationTargetLanguage: settings.activeTranslationLanguage
+            )
+            activeContext = ctx
+            selectionEditSession = nil
+            if let draft = liveDraftSession {
+                liveDraftSession = nil
+                isLiveCursorDraftActive = false
+                Task { await draft.cancel() }
+            }
+        }
+        if locked {
+            phase = .recording(locked: true)
+            SoundFeedback.play(.recordingLocked, enabled: settings.enableInteractionSounds)
+        }
+        capsuleController.show()
+    }
+
+    func beginRecording(mode: HotkeyMode = .dictation, locked: Bool) {
         switch phase {
         case .transcribing, .rewriting:
             return
@@ -472,10 +698,23 @@ final class AppState {
             return
         }
 
-        let captured = ContextCapture.capture(
-            overrides: appStyleRules,
-            readSelection: settings.enableSelectionEdit
-        )
+        let captured: CapturedContext
+        if case .selectionPreview = phase,
+           mode == .dictation,
+           let existing = selectionEditSession {
+            // Follow-up voice instruction round on the active Selection Edit draft.
+            captured = existing.context
+        } else {
+            selectionEditSession = nil
+            let requested: DictationMode? = (mode == .translation) ? .translation : nil
+            let targetLang: TranslationLanguage? = (mode == .translation) ? settings.activeTranslationLanguage : nil
+            captured = ContextCapture.capture(
+                overrides: appStyleRules,
+                readSelection: settings.enableSelectionEdit,
+                requestedMode: requested,
+                translationTargetLanguage: targetLang
+            )
+        }
         activeContext = captured
         waveformLevels = Array(repeating: 0.08, count: 16)
         liveSegmentCount = 0
@@ -587,13 +826,20 @@ final class AppState {
         liveDraftSession = nil
 
         audioRecorder.stopAndDiscard()
-        activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""
         isLiveCursorDraftActive = false
         waveformLevels = Array(repeating: 0.08, count: 16)
-        phase = .idle
-        capsuleController.hide()
+
+        if selectionEditSession != nil {
+            // Cancelling a follow-up round returns cleanly to the existing selection draft card.
+            phase = .selectionPreview
+            capsuleController.show()
+        } else {
+            activeContext = nil
+            phase = .idle
+            capsuleController.hide()
+        }
 
         if wasDeliberateCancel {
             SoundFeedback.play(.recordingCancel, enabled: settings.enableInteractionSounds)
@@ -731,11 +977,22 @@ final class AppState {
 
         guard !asr.text.isEmpty else {
             await draftSession?.cancel()
-            resetIdleUI()
+            if selectionEditSession != nil {
+                phase = .selectionPreview
+                capsuleController.show()
+            } else {
+                resetIdleUI()
+            }
             return
         }
 
         do {
+            // Re-sync the latest selected translation target language in case the user switched it on the Voice Bar mid-speech.
+            var effectiveContext = captured
+            if effectiveContext.effectiveMode == .translation {
+                effectiveContext.translationTargetLanguage = activeContext?.translationTargetLanguage ?? settings.activeTranslationLanguage
+            }
+
             // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
             livePreviewText = asr.text
             if let draftSession {
@@ -745,13 +1002,21 @@ final class AppState {
             var finalText = asr.text
             var llmMs = 0
 
-            if settingsSnapshot.enableLLMRewrite {
+            let shouldRunLLM = settingsSnapshot.enableLLMRewrite
+                || effectiveContext.effectiveMode == .translation
+                || effectiveContext.effectiveMode == .selectionEdit
+
+            if shouldRunLLM {
                 phase = .rewriting
+                let priorTurns = (effectiveContext.effectiveMode == .selectionEdit)
+                    ? (selectionEditSession?.turns ?? [])
+                    : []
                 let prompts = PromptBuilder.buildRewritePrompts(
                     rawTranscript: asr.text,
-                    context: captured,
+                    context: effectiveContext,
                     dictionary: dictionarySnapshot,
-                    globalInstruction: settingsSnapshot.customGlobalInstruction
+                    globalInstruction: settingsSnapshot.customGlobalInstruction,
+                    selectionPriorTurns: priorTurns
                 )
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
@@ -768,6 +1033,34 @@ final class AppState {
                 }
             }
 
+            // Multi-turn Selection Voice Edit: present interactive preview card so the user can iterate or confirm replace.
+            if effectiveContext.effectiveMode == .selectionEdit {
+                let turn = SelectionEditTurn(
+                    instruction: asr.text,
+                    result: finalText,
+                    asrMs: asr.tailElapsedMs,
+                    llmMs: llmMs,
+                    audioDurationSeconds: audioDuration
+                )
+                if var existing = selectionEditSession {
+                    existing.turns.append(turn)
+                    selectionEditSession = existing
+                } else {
+                    selectionEditSession = SelectionEditSession(
+                        targetPID: effectiveContext.targetPID,
+                        context: effectiveContext,
+                        originalSelection: effectiveContext.selectedText,
+                        turns: [turn]
+                    )
+                }
+                liveSegmentCount = 0
+                livePreviewText = ""
+                isLiveCursorDraftActive = false
+                phase = .selectionPreview
+                capsuleController.show()
+                return
+            }
+
             var rewriteSkippedByUser = false
             if let draftSession {
                 let committedInPlace = await draftSession.commit(finalText: finalText)
@@ -780,12 +1073,12 @@ final class AppState {
             }
 
             if let record = try? database?.appendHistory(
-                appName: captured.appName,
-                bundleID: captured.bundleID,
-                mode: captured.effectiveMode,
+                appName: effectiveContext.appName,
+                bundleID: effectiveContext.bundleID,
+                mode: effectiveContext.effectiveMode,
                 rawTranscript: asr.text,
                 finalText: finalText,
-                selectedText: captured.selectedText,
+                selectedText: effectiveContext.selectedText,
                 asrMs: asr.tailElapsedMs,
                 llmMs: llmMs,
                 audioDurationSeconds: audioDuration

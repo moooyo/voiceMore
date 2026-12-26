@@ -92,7 +92,7 @@ private struct OverviewTabView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Voice More · 100% Local Offline Dictation")
                     .font(.title3.weight(.semibold))
-                Text("Hold \(appState.settings.triggerKey.displayName) to speak, release to insert polished text. Double-tap to lock hands-free.")
+                Text("Hold \(appState.settings.primaryDictationShortcutDisplay) to speak, release to insert polished text. Double-tap to lock hands-free.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -229,10 +229,11 @@ private struct OverviewTabView: View {
     private var usageGuideCard: some View {
         GroupBox("Controls") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("• Hold \(appState.settings.triggerKey.displayName) → Speak → Release to polish & paste at cursor.")
-                Text("• Double-tap \(appState.settings.triggerKey.displayName) → Hands-free continuous recording; tap again to finish.")
-                Text("• Select text first + hold \(appState.settings.triggerKey.displayName) → Speak an edit instruction (e.g. \"改简短一点\" / \"翻译成英文\").")
-                Text("• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically.")
+                Text("• Hold \(appState.settings.primaryDictationShortcutDisplay) → Speak → Release to polish & paste at cursor.")
+                Text("• Double-tap \(appState.settings.primaryDictationShortcutDisplay) → Hands-free continuous recording; tap again to finish.")
+                Text("• Press \(appState.settings.primaryTranslationShortcutDisplay) → Live Translation mode (switch target language right on the Voice Bar).")
+                Text("• Select text first + \(appState.settings.primaryDictationShortcutDisplay) → Speak an edit instruction, iterate in the preview card, then Replace.")
+                Text("• Press Esc while recording or previewing to cancel. Combo keys like Fn + Delete cancel automatically.")
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -304,7 +305,7 @@ private struct HistoryTabView: View {
                 ContentUnavailableView(
                     "No Dictations Yet",
                     systemImage: "waveform",
-                    description: Text("Hold \(appState.settings.triggerKey.displayName) anywhere to start dictating.")
+                    description: Text("Hold \(appState.settings.primaryDictationShortcutDisplay) anywhere to start dictating.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -324,6 +325,12 @@ private struct HistoryTabView: View {
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(.purple.opacity(0.15), in: Capsule())
+                                } else if record.mode == .translation {
+                                    Text("Translate")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(.cyan.opacity(0.18), in: Capsule())
                                 }
 
                                 let duration = String(format: "%.1f", record.audioDurationSeconds)
@@ -691,13 +698,131 @@ private struct SettingsTabView: View {
                 ))
             }
 
-            Section("Hotkey") {
-                Picker("Dictation Trigger Key", selection: Binding(
-                    get: { appState.settings.triggerKey },
-                    set: { key in appState.updateSettings { $0.triggerKey = key } }
+            Section("Hotkeys") {
+                Picker("Activation Mode", selection: Binding(
+                    get: { appState.settings.hotkeyActivationMode },
+                    set: { mode in appState.updateSettings { $0.hotkeyActivationMode = mode } }
                 )) {
-                    ForEach(TriggerKey.allCases) { key in
-                        Text(key.displayName).tag(key)
+                    ForEach(HotkeyActivationMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                Text(appState.settings.hotkeyActivationMode.shortDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Dictation Shortcuts (Supports External Keyboards)")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        ShortcutRecorderButton(
+                            title: "Add Shortcut",
+                            onBeginRecording: { appState.setHotkeysSuspended(true) },
+                            onEndRecording: { appState.setHotkeysSuspended(false) },
+                            onCaptured: { binding in appState.addShortcut(binding, for: .dictation) }
+                        )
+                    }
+                    FlowShortcutChips(
+                        bindings: appState.settings.dictationShortcuts,
+                        canDeleteLast: false
+                    ) { id in
+                        appState.removeShortcut(id: id, for: .dictation)
+                    }
+                }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Translation Mode Shortcuts")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        ShortcutRecorderButton(
+                            title: "Add Shortcut",
+                            onBeginRecording: { appState.setHotkeysSuspended(true) },
+                            onEndRecording: { appState.setHotkeysSuspended(false) },
+                            onCaptured: { binding in appState.addShortcut(binding, for: .translation) }
+                        )
+                    }
+                    FlowShortcutChips(
+                        bindings: appState.settings.translationShortcuts,
+                        canDeleteLast: true
+                    ) { id in
+                        appState.removeShortcut(id: id, for: .translation)
+                    }
+                }
+                .padding(.vertical, 4)
+
+                HStack {
+                    Spacer()
+                    Button("Reset Shortcuts to Defaults") {
+                        appState.resetShortcutsToDefaults()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Section("Live Translation Targets") {
+                Picker("Active Target Language", selection: Binding(
+                    get: { appState.activeTranslationLanguage.code },
+                    set: { code in appState.selectTranslationLanguage(code) }
+                )) {
+                    ForEach(appState.configuredTranslationLanguages) { lang in
+                        Text(lang.displayName).tag(lang.code)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    let configured = appState.configuredTranslationLanguages
+                    ForEach(Array(configured.enumerated()), id: \.element.id) { idx, lang in
+                        HStack(spacing: 8) {
+                            Text(lang.shortBadge)
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.cyan.opacity(0.18), in: Capsule())
+                            Text(lang.displayName)
+                                .font(.subheadline)
+                            Spacer()
+                            Button {
+                                appState.moveTranslationTargetLanguage(code: lang.code, delta: -1)
+                            } label: {
+                                Image(systemName: "arrow.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(idx == 0)
+
+                            Button {
+                                appState.moveTranslationTargetLanguage(code: lang.code, delta: 1)
+                            } label: {
+                                Image(systemName: "arrow.down")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(idx == configured.count - 1)
+
+                            Button(role: .destructive) {
+                                appState.removeTranslationTargetLanguage(lang.code)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(configured.count <= 1)
+                        }
+                    }
+
+                    let availableToAdd = TranslationCatalog.allLanguages.filter {
+                        !appState.settings.translationTargetLanguages.contains($0.code)
+                    }
+                    if !availableToAdd.isEmpty {
+                        Menu("Add Target Language…") {
+                            ForEach(availableToAdd) { lang in
+                                Button(lang.displayName) {
+                                    appState.addTranslationTargetLanguage(lang.code)
+                                }
+                            }
+                        }
+                        .controlSize(.small)
+                        .padding(.top, 4)
                     }
                 }
             }
@@ -902,5 +1027,41 @@ private struct MicLevelMeterBar: View {
         if level > 0.85 { return .orange }
         if level > 0.05 { return .blue }
         return .secondary
+    }
+}
+
+private struct FlowShortcutChips: View {
+    let bindings: [ShortcutBinding]
+    let canDeleteLast: Bool
+    let onDelete: (UUID) -> Void
+
+    var body: some View {
+        if bindings.isEmpty {
+            Text("No shortcuts configured")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 8) {
+                ForEach(bindings) { binding in
+                    HStack(spacing: 5) {
+                        Text(binding.displayName)
+                            .font(.caption.weight(.semibold))
+                        if canDeleteLast || bindings.count > 1 {
+                            Button {
+                                onDelete(binding.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(.quaternary.opacity(0.6), in: Capsule())
+                }
+            }
+        }
     }
 }

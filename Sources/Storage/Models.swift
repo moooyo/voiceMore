@@ -168,6 +168,7 @@ enum ModelCatalog {
 enum DictationMode: String, Codable, Sendable {
     case dictation
     case selectionEdit
+    case translation
 }
 
 struct DictionaryEntry: Identifiable, Hashable, Codable, Sendable {
@@ -232,6 +233,11 @@ enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable,
 
 struct AppSettings: Codable, Equatable, Sendable {
     var triggerKey: TriggerKey = .leftFn
+    var hotkeyActivationMode: HotkeyActivationMode = .holdAndDoubleTapLock
+    var dictationShortcuts: [ShortcutBinding] = [.leftFn]
+    var translationShortcuts: [ShortcutBinding] = [.fnLeftShift]
+    var translationTargetLanguages: [String] = TranslationCatalog.defaultTargetCodes
+    var activeTranslationLanguageCode: String = TranslationCatalog.defaultActiveCode
     var asrModelID: String = ModelCatalog.defaultASRID
     var llmModelID: String = ModelCatalog.defaultLLMID
     var vadModelID: String = ModelCatalog.defaultVADID
@@ -252,6 +258,19 @@ struct AppSettings: Codable, Equatable, Sendable {
     var showInDock: Bool = false
     var appearance: AppAppearance = .system
 
+    var primaryDictationShortcutDisplay: String {
+        dictationShortcuts.first?.displayName ?? triggerKey.displayName
+    }
+
+    var primaryTranslationShortcutDisplay: String {
+        translationShortcuts.first?.displayName ?? ShortcutBinding.fnLeftShift.displayName
+    }
+
+    var activeTranslationLanguage: TranslationLanguage {
+        let configured = TranslationCatalog.languages(forCodes: translationTargetLanguages)
+        return configured.first(where: { $0.code == activeTranslationLanguageCode }) ?? configured[0]
+    }
+
     private static let defaultsKey = "VoiceMore.AppSettings.v1"
 
     init() {}
@@ -259,6 +278,23 @@ struct AppSettings: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         triggerKey = try c.decodeIfPresent(TriggerKey.self, forKey: .triggerKey) ?? .leftFn
+        hotkeyActivationMode = try c.decodeIfPresent(HotkeyActivationMode.self, forKey: .hotkeyActivationMode) ?? .holdAndDoubleTapLock
+        if let decodedDictation = try c.decodeIfPresent([ShortcutBinding].self, forKey: .dictationShortcuts),
+           !decodedDictation.isEmpty {
+            dictationShortcuts = decodedDictation
+        } else {
+            dictationShortcuts = [ShortcutBinding.fromLegacyTriggerKey(triggerKey)]
+        }
+        if let decodedTranslation = try c.decodeIfPresent([ShortcutBinding].self, forKey: .translationShortcuts) {
+            translationShortcuts = decodedTranslation
+        } else {
+            translationShortcuts = [.fnLeftShift]
+        }
+        let decodedTargets = try c.decodeIfPresent([String].self, forKey: .translationTargetLanguages) ?? TranslationCatalog.defaultTargetCodes
+        translationTargetLanguages = decodedTargets.isEmpty ? TranslationCatalog.defaultTargetCodes : decodedTargets
+        activeTranslationLanguageCode = try c.decodeIfPresent(String.self, forKey: .activeTranslationLanguageCode)
+            ?? translationTargetLanguages.first
+            ?? TranslationCatalog.defaultActiveCode
         asrModelID = try c.decodeIfPresent(String.self, forKey: .asrModelID) ?? ModelCatalog.defaultASRID
         llmModelID = try c.decodeIfPresent(String.self, forKey: .llmModelID) ?? ModelCatalog.defaultLLMID
         vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID

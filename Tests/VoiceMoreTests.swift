@@ -610,4 +610,125 @@ final class VoiceMoreTests: XCTestCase {
             "模型缓存与存储"
         )
     }
+
+    // MARK: - Wave 2: Multi-Mode Hotkeys, Translation Mode & Multi-Turn Selection Edit
+
+    func testMultiModeHotkeySeamlessFnToFnLeftShiftTranslationUpgrade() {
+        var sm = MultiModeHotkeyStateMachine(
+            activationMode: .holdAndDoubleTapLock,
+            dictationShortcuts: [.leftFn, .rightOption],
+            translationShortcuts: [.fnLeftShift]
+        )
+
+        // User aims for Fn + Left Shift; Fn arrives 40 ms before Left Shift.
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: .maskSecondaryFn, at: 10.0),
+            .startRecording(mode: .dictation, locked: false)
+        )
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 56, flags: [.maskSecondaryFn, .maskShift], at: 10.04),
+            .switchMode(mode: .translation, locked: false)
+        )
+
+        // Quick tap release of Shift then Fn locks Translation hands-free without stopping immediately!
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 56, flags: .maskSecondaryFn, at: 10.14),
+            .lockRecording(mode: .translation)
+        )
+        // Trailing Fn release must be ignored cleanly while modifiers clear.
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 10.17))
+
+        // Tapping primary dictation shortcut (or external keyboard Right Option) commits!
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 61, flags: .maskAlternate, at: 14.0),
+            .stopAndCommit
+        )
+        XCTAssertEqual(sm.phase, .idle)
+    }
+
+    func testMultiModeHotkeySingleTapToggleAndNonModifierCombo() {
+        let optT = ShortcutBinding(keyCode: 17, modifierMask: CGEventFlags.maskAlternate.rawValue, isModifierOnly: false)
+        var sm = MultiModeHotkeyStateMachine(
+            activationMode: .singleTapToggle,
+            dictationShortcuts: [.leftFn],
+            translationShortcuts: [optT]
+        )
+
+        // Single tap Left Fn starts locked dictation
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: .maskSecondaryFn, at: 1.0),
+            .startRecording(mode: .dictation, locked: true)
+        )
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 1.1))
+        // Second tap commits
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: 63, flags: .maskSecondaryFn, at: 3.0),
+            .stopAndCommit
+        )
+        XCTAssertNil(sm.handleFlagsChanged(keyCode: 63, flags: [], at: 3.1))
+
+        // Non-modifier combo ⌥ + T starts translation and Esc cancels
+        XCTAssertEqual(
+            sm.handleKeyDown(keyCode: 17, flags: .maskAlternate, at: 5.0),
+            .startRecording(mode: .translation, locked: true)
+        )
+        XCTAssertEqual(sm.handleKeyDown(keyCode: 53, flags: [], at: 6.0), .cancelRecording)
+        XCTAssertEqual(sm.phase, .idle)
+        // Esc while idle emits escapePressed for dismissing selection preview cards
+        XCTAssertEqual(sm.handleKeyDown(keyCode: 53, flags: [], at: 7.0), .escapePressed)
+    }
+
+    @MainActor
+    func testTranslationPromptAndMultiTurnSelectionEditPrompt() {
+        let dict = [
+            DictionaryEntry(id: 1, spokenForm: "", writtenForm: "VoiceMore", notes: "", createdAt: .now)
+        ]
+        let ja = TranslationCatalog.language(forCode: "ja")
+        let transCtx = CapturedContext(
+            bundleID: "com.tinyspeck.slackmacgap",
+            appName: "Slack",
+            windowTitle: "#general",
+            scene: .chat,
+            customInstruction: "",
+            selectedText: "",
+            requestedMode: .translation,
+            translationTargetLanguage: ja
+        )
+        XCTAssertEqual(transCtx.effectiveMode, .translation)
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: transCtx))
+
+        let transPrompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "嗯 明天下午三点开会",
+            context: transCtx,
+            dictionary: dict
+        )
+        XCTAssertTrue(transPrompts.system.contains("Target language: Japanese"))
+        XCTAssertTrue(transPrompts.user.contains("<raw_transcript>"))
+
+        // Multi-turn selection edit includes original text, prior instructions, and current draft
+        let editCtx = CapturedContext(
+            bundleID: "com.apple.mail",
+            appName: "Mail",
+            windowTitle: "Draft",
+            scene: .email,
+            customInstruction: "",
+            selectedText: "Can we move tomorrow's meeting?"
+        )
+        let turn1 = SelectionEditTurn(
+            instruction: "改正式一点",
+            result: "Would it be possible to reschedule tomorrow's meeting?",
+            asrMs: 120,
+            llmMs: 210,
+            audioDurationSeconds: 1.4
+        )
+        let followUpPrompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "再简短一点并翻译成中文",
+            context: editCtx,
+            dictionary: dict,
+            selectionPriorTurns: [turn1]
+        )
+        XCTAssertTrue(followUpPrompts.user.contains("<original_selected_text>"))
+        XCTAssertTrue(followUpPrompts.user.contains("<current_draft>"))
+        XCTAssertTrue(followUpPrompts.user.contains("Round 1 instruction: 改正式一点"))
+    }
 }

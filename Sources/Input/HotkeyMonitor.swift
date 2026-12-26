@@ -8,7 +8,16 @@ enum HotkeyAction: Equatable, Sendable {
     case cancelRecording
 }
 
-/// Pure state machine for Push-to-Talk + Double-Tap Lock + Combo-Key Guard (e.g. Fn+Delete/Arrows).
+enum HotkeyEvent: Equatable, Sendable {
+    case startRecording(mode: HotkeyMode, locked: Bool)
+    case switchMode(mode: HotkeyMode, locked: Bool)
+    case lockRecording(mode: HotkeyMode)
+    case stopAndCommit
+    case cancelRecording
+    case escapePressed
+}
+
+/// Legacy single-key state machine kept for unit-tested push-to-talk invariants.
 struct HotkeyStateMachine: Sendable {
     enum Phase: Equatable, Sendable {
         case idle
@@ -62,7 +71,6 @@ struct HotkeyStateMachine: Sendable {
 
         let duration = now - startedAt
         if duration < quickTapMaxDuration {
-            // Brief tap: cancel accidental single tap, remember timestamp for double-tap lock.
             lastQuickTapReleaseAt = now
             return .cancelRecording
         }
@@ -72,7 +80,6 @@ struct HotkeyStateMachine: Sendable {
     }
 
     mutating func handleOtherKeyDown(keyCode: Int64) -> HotkeyAction? {
-        // Escape (keyCode 53) cancels recording in both hold and locked modes.
         if keyCode == 53 {
             switch phase {
             case .holding, .locked:
@@ -84,8 +91,6 @@ struct HotkeyStateMachine: Sendable {
             }
         }
 
-        // Another key pressed while holding trigger (e.g. Fn + Delete / Fn + F-key):
-        // mark combo so the user's keyboard shortcut works normally and dictation aborts.
         if case .holding(let startedAt, let sawOtherKey) = phase, !sawOtherKey {
             phase = .holding(startedAt: startedAt, sawOtherKey: true)
             return .cancelRecording
@@ -99,22 +104,275 @@ struct HotkeyStateMachine: Sendable {
     }
 }
 
+/// Multi-mode global shortcut state machine supporting:
+/// - Arbitrary shortcut bindings for Dictation and Translation (multiple per mode for external keyboards)
+/// - Hold-to-Talk + Double-Tap Lock OR Single-Tap Toggle activation modes
+/// - Seamless mid-hold chord upgrade (e.g. pressing Left Fn then Left Shift 40ms later upgrades to Translation)
+/// - Trailing modifier-release suppression on multi-modifier chords
+struct MultiModeHotkeyStateMachine: Sendable {
+    enum Phase: Equatable, Sendable {
+        case idle
+        case holding(mode: HotkeyMode, binding: ShortcutBinding, startedAt: TimeInterval, sawOtherKey: Bool)
+        case locked(mode: HotkeyMode)
+    }
+
+    var activationMode: HotkeyActivationMode
+    var dictationShortcuts: [ShortcutBinding]
+    var translationShortcuts: [ShortcutBinding]
+
+    let doubleTapWindow: TimeInterval
+    let quickTapMaxDuration: TimeInterval
+    let chordUpgradeWindow: TimeInterval
+
+    private(set) var phase: Phase = .idle
+    private var lastQuickTap: (mode: HotkeyMode, binding: ShortcutBinding, releasedAt: TimeInterval)?
+    private var awaitingModifiersClear = false
+
+    init(
+        activationMode: HotkeyActivationMode = .holdAndDoubleTapLock,
+        dictationShortcuts: [ShortcutBinding] = [.leftFn],
+        translationShortcuts: [ShortcutBinding] = [.fnLeftShift],
+        doubleTapWindow: TimeInterval = 0.35,
+        quickTapMaxDuration: TimeInterval = 0.28,
+        chordUpgradeWindow: TimeInterval = 0.45
+    ) {
+        self.activationMode = activationMode
+        self.dictationShortcuts = dictationShortcuts
+        self.translationShortcuts = translationShortcuts
+        self.doubleTapWindow = doubleTapWindow
+        self.quickTapMaxDuration = quickTapMaxDuration
+        self.chordUpgradeWindow = chordUpgradeWindow
+    }
+
+    mutating func reset() {
+        phase = .idle
+        lastQuickTap = nil
+        awaitingModifiersClear = false
+    }
+
+    /// Synchronizes state machine back to idle when recording ends externally (e.g. clicking Stop on Voice Bar).
+    mutating func forceIdle() {
+        phase = .idle
+        lastQuickTap = nil
+        awaitingModifiersClear = false
+    }
+
+    mutating func handleFlagsChanged(
+        keyCode: Int64,
+        flags: CGEventFlags,
+        at now: TimeInterval
+    ) -> HotkeyEvent? {
+        let normalized = flags.intersection(ShortcutBinding.relevantModifierMask)
+
+        if awaitingModifiersClear {
+            if normalized.isEmpty {
+                awaitingModifiersClear = false
+            }
+            return nil
+        }
+
+        switch phase {
+        case .idle:
+            guard let (mode, binding) = matchModifierShortcut(keyCode: keyCode, flags: normalized) else {
+                return nil
+            }
+            if activationMode == .singleTapToggle {
+                phase = .locked(mode: mode)
+                awaitingModifiersClear = true
+                lastQuickTap = nil
+                return .startRecording(mode: mode, locked: true)
+            }
+
+            if binding.isSingleModifier,
+               let prev = lastQuickTap,
+               prev.mode == mode,
+               prev.binding.isEquivalent(to: binding),
+               (now - prev.releasedAt) <= doubleTapWindow {
+                lastQuickTap = nil
+                phase = .locked(mode: mode)
+                awaitingModifiersClear = true
+                return .lockRecording(mode: mode)
+            }
+
+            phase = .holding(mode: mode, binding: binding, startedAt: now, sawOtherKey: false)
+            return .startRecording(mode: mode, locked: false)
+
+        case .holding(let mode, let binding, let startedAt, let sawOtherKey):
+            // Allow seamless chord upgrade (e.g. Fn pressed first, Left Shift pressed 40ms later -> Translation).
+            if binding.isSingleModifier,
+               !sawOtherKey,
+               (now - startedAt) <= chordUpgradeWindow,
+               let (upgradedMode, upgradedBinding) = matchMultiModifierShortcut(keyCode: keyCode, flags: normalized) {
+                phase = .holding(mode: upgradedMode, binding: upgradedBinding, startedAt: startedAt, sawOtherKey: false)
+                return .switchMode(mode: upgradedMode, locked: false)
+            }
+
+            // Still holding all required modifiers of the active binding.
+            if binding.isHeld(in: normalized) {
+                return nil
+            }
+
+            // Active binding released.
+            if sawOtherKey {
+                phase = .idle
+                lastQuickTap = nil
+                awaitingModifiersClear = !normalized.isEmpty
+                return .cancelRecording
+            }
+
+            let duration = now - startedAt
+            if binding.isSingleModifier {
+                phase = .idle
+                if duration < quickTapMaxDuration {
+                    lastQuickTap = (mode, binding, now)
+                    return .cancelRecording
+                }
+                lastQuickTap = nil
+                return .stopAndCommit
+            } else {
+                // Multi-modifier chord (e.g. Fn + Left Shift):
+                // Quick tap locks hands-free so user doesn't need to hold two keys; long hold releases to commit.
+                if duration < quickTapMaxDuration {
+                    phase = .locked(mode: mode)
+                    lastQuickTap = nil
+                    awaitingModifiersClear = !normalized.isEmpty
+                    return .lockRecording(mode: mode)
+                }
+                phase = .idle
+                lastQuickTap = nil
+                awaitingModifiersClear = !normalized.isEmpty
+                return .stopAndCommit
+            }
+
+        case .locked(let activeMode):
+            guard let (matchedMode, _) = matchModifierShortcut(keyCode: keyCode, flags: normalized) else {
+                return nil
+            }
+            // Any dictation shortcut or the active mode's shortcut commits the locked session.
+            if matchedMode == .dictation || matchedMode == activeMode {
+                phase = .idle
+                lastQuickTap = nil
+                awaitingModifiersClear = true
+                return .stopAndCommit
+            }
+            return nil
+        }
+    }
+
+    mutating func handleKeyDown(
+        keyCode: Int64,
+        flags: CGEventFlags,
+        at now: TimeInterval
+    ) -> HotkeyEvent? {
+        let normalized = flags.intersection(ShortcutBinding.relevantModifierMask)
+
+        if keyCode == 53 {
+            switch phase {
+            case .holding, .locked:
+                phase = .idle
+                lastQuickTap = nil
+                awaitingModifiersClear = !normalized.isEmpty
+                return .cancelRecording
+            case .idle:
+                return .escapePressed
+            }
+        }
+
+        // Check non-modifier shortcuts (e.g. ⌥ + T, Fn + Space)
+        if let (matchedMode, _) = matchKeyDownShortcut(keyCode: keyCode, flags: normalized) {
+            switch phase {
+            case .idle:
+                phase = .locked(mode: matchedMode)
+                lastQuickTap = nil
+                awaitingModifiersClear = !normalized.isEmpty
+                return .startRecording(mode: matchedMode, locked: true)
+
+            case .holding(_, let binding, let startedAt, let sawOtherKey):
+                if binding.isSingleModifier && !sawOtherKey && (now - startedAt) <= chordUpgradeWindow {
+                    phase = .locked(mode: matchedMode)
+                    lastQuickTap = nil
+                    awaitingModifiersClear = !normalized.isEmpty
+                    return .switchMode(mode: matchedMode, locked: true)
+                }
+                return nil
+
+            case .locked(let activeMode):
+                if matchedMode == .dictation || matchedMode == activeMode {
+                    phase = .idle
+                    lastQuickTap = nil
+                    awaitingModifiersClear = !normalized.isEmpty
+                    return .stopAndCommit
+                }
+                return nil
+            }
+        }
+
+        // Unrelated key pressed while holding a modifier (e.g. Fn + Delete / Fn + Arrow) -> combo guard cancels.
+        if case .holding(let mode, let binding, let startedAt, let sawOtherKey) = phase, !sawOtherKey {
+            phase = .holding(mode: mode, binding: binding, startedAt: startedAt, sawOtherKey: true)
+            return .cancelRecording
+        }
+        return nil
+    }
+
+    // MARK: - Binding Matching
+
+    private func matchModifierShortcut(keyCode: Int64, flags: CGEventFlags) -> (HotkeyMode, ShortcutBinding)? {
+        // Match multi-modifier chords first (more specific than single modifiers like Left Fn).
+        if let multi = matchMultiModifierShortcut(keyCode: keyCode, flags: flags) {
+            return multi
+        }
+        for binding in translationShortcuts where binding.isSingleModifier && binding.matchesFlagsChanged(keyCode: keyCode, flags: flags) {
+            return (.translation, binding)
+        }
+        for binding in dictationShortcuts where binding.isSingleModifier && binding.matchesFlagsChanged(keyCode: keyCode, flags: flags) {
+            return (.dictation, binding)
+        }
+        return nil
+    }
+
+    private func matchMultiModifierShortcut(keyCode: Int64, flags: CGEventFlags) -> (HotkeyMode, ShortcutBinding)? {
+        for binding in translationShortcuts where binding.isModifierOnly && !binding.isSingleModifier && binding.matchesFlagsChanged(keyCode: keyCode, flags: flags) {
+            return (.translation, binding)
+        }
+        for binding in dictationShortcuts where binding.isModifierOnly && !binding.isSingleModifier && binding.matchesFlagsChanged(keyCode: keyCode, flags: flags) {
+            return (.dictation, binding)
+        }
+        return nil
+    }
+
+    private func matchKeyDownShortcut(keyCode: Int64, flags: CGEventFlags) -> (HotkeyMode, ShortcutBinding)? {
+        for binding in translationShortcuts where binding.matchesKeyDown(keyCode: keyCode, flags: flags) {
+            return (.translation, binding)
+        }
+        for binding in dictationShortcuts where binding.matchesKeyDown(keyCode: keyCode, flags: flags) {
+            return (.dictation, binding)
+        }
+        return nil
+    }
+}
+
 final class HotkeyMonitor: @unchecked Sendable {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var triggerKey: TriggerKey
-    private var stateMachine = HotkeyStateMachine()
-    private let onAction: @Sendable (HotkeyAction) -> Void
+    private var stateMachine: MultiModeHotkeyStateMachine
+    private let onEvent: @Sendable (HotkeyEvent) -> Void
     private let onUserKeyDown: (@Sendable () -> Void)?
-    private var isTriggerCurrentlyDown = false
+    private var isSuspended: Bool = false
 
     init(
-        triggerKey: TriggerKey,
-        onAction: @escaping @Sendable (HotkeyAction) -> Void,
+        activationMode: HotkeyActivationMode,
+        dictationShortcuts: [ShortcutBinding],
+        translationShortcuts: [ShortcutBinding],
+        onEvent: @escaping @Sendable (HotkeyEvent) -> Void,
         onUserKeyDown: (@Sendable () -> Void)? = nil
     ) {
-        self.triggerKey = triggerKey
-        self.onAction = onAction
+        self.stateMachine = MultiModeHotkeyStateMachine(
+            activationMode: activationMode,
+            dictationShortcuts: dictationShortcuts,
+            translationShortcuts: translationShortcuts
+        )
+        self.onEvent = onEvent
         self.onUserKeyDown = onUserKeyDown
     }
 
@@ -122,10 +380,26 @@ final class HotkeyMonitor: @unchecked Sendable {
         stop()
     }
 
-    func updateTriggerKey(_ newKey: TriggerKey) {
-        triggerKey = newKey
-        isTriggerCurrentlyDown = false
+    func updateConfiguration(
+        activationMode: HotkeyActivationMode,
+        dictationShortcuts: [ShortcutBinding],
+        translationShortcuts: [ShortcutBinding]
+    ) {
+        stateMachine.activationMode = activationMode
+        stateMachine.dictationShortcuts = dictationShortcuts
+        stateMachine.translationShortcuts = translationShortcuts
         stateMachine.reset()
+    }
+
+    func setSuspended(_ suspended: Bool) {
+        isSuspended = suspended
+        if suspended {
+            stateMachine.reset()
+        }
+    }
+
+    func notifyRecordingEndedExternally() {
+        stateMachine.forceIdle()
     }
 
     @discardableResult
@@ -171,7 +445,6 @@ final class HotkeyMonitor: @unchecked Sendable {
         }
         eventTap = nil
         runLoopSource = nil
-        isTriggerCurrentlyDown = false
         stateMachine.reset()
     }
 
@@ -187,7 +460,9 @@ final class HotkeyMonitor: @unchecked Sendable {
             return
         }
 
-        // Ignore synthetic keystrokes injected by Voice More itself while the user holds Left Fn.
+        guard !isSuspended else { return }
+
+        // Ignore synthetic keystrokes injected by Voice More itself while typing or pasting.
         if event.getIntegerValueField(.eventSourceUserData) == LiveDraftSession.syntheticEventMarker {
             return
         }
@@ -196,34 +471,19 @@ final class HotkeyMonitor: @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
 
         if type == .flagsChanged {
-            guard keyCode == triggerKey.keyCode else { return }
-            let pressed = isTriggerFlagActive(flags: event.flags)
-            guard pressed != isTriggerCurrentlyDown else { return }
-            isTriggerCurrentlyDown = pressed
-
-            let action = pressed
-                ? stateMachine.handleTriggerDown(at: now)
-                : stateMachine.handleTriggerUp(at: now)
-            if let action {
-                onAction(action)
+            if let ev = stateMachine.handleFlagsChanged(keyCode: keyCode, flags: event.flags, at: now) {
+                onEvent(ev)
             }
         } else if type == .keyDown {
-            if let action = stateMachine.handleOtherKeyDown(keyCode: keyCode) {
-                onAction(action)
+            // Ignore OS auto-repeat keyDown events on held non-modifier keys.
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+                return
+            }
+            if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
+                onEvent(ev)
             } else if stateMachine.phase == .idle {
                 onUserKeyDown?()
             }
-        }
-    }
-
-    private func isTriggerFlagActive(flags: CGEventFlags) -> Bool {
-        switch triggerKey {
-        case .leftFn:
-            return flags.contains(.maskSecondaryFn)
-        case .rightOption:
-            return flags.contains(.maskAlternate)
-        case .rightCommand:
-            return flags.contains(.maskCommand)
         }
     }
 }

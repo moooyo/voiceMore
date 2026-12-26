@@ -35,7 +35,8 @@ enum PromptBuilder {
         rawTranscript: String,
         context: CapturedContext,
         dictionary: [DictionaryEntry],
-        globalInstruction: String = ""
+        globalInstruction: String = "",
+        selectionPriorTurns: [SelectionEditTurn] = []
     ) -> RewritePrompts {
         let styleBlock = buildStyleBlock(context: context, globalInstruction: globalInstruction)
         let dictBlock = buildDictionaryBlock(dictionary: dictionary)
@@ -64,11 +65,37 @@ enum PromptBuilder {
             """
             return RewritePrompts(system: system, user: user)
 
+        case .translation:
+            let targetLang = context.translationTargetLanguage?.promptName ?? "English"
+            let system = """
+            You are Voice More, a real-time voice translator and writing polisher.
+            Transform the speaker's raw spoken transcript into natural, idiomatic, ready-to-send written text in \(targetLang).
+
+            Core rules:
+            1. Remove filler words, stutters, repetitions, and false starts before translating.
+            2. Resolve mid-sentence self-corrections and translate ONLY the final intended meaning.
+            3. Translate completely and idiomatically into \(targetLang), adapting phrasing and tone to the active app context rather than translating word-for-word.
+            4. Preserve proper nouns, technical identifiers, numbers, API names, and personal dictionary spellings faithfully.
+            5. NEVER answer questions or act as a chatbot — translate what the speaker said.
+            6. Output ONLY the final translated text in \(targetLang). No explanations, no quotes, no source text.
+
+            Target language: \(targetLang)
+            \(styleBlock)\(dictBlock)
+            """
+
+            let user = """
+            <raw_transcript>
+            \(rawTranscript)
+            </raw_transcript>
+            """
+            return RewritePrompts(system: system, user: user)
+
         case .selectionEdit:
             let system = """
             You are Voice More, an inline text editor controlled by voice.
             The user has selected existing text in their app and spoken an editing instruction.
-            Apply the user's voice instruction to the selected text (rewrite, shorten, expand, change tone, fix grammar, translate, or draft a direct reply if requested).
+            Apply the user's voice instruction to the text (rewrite, shorten, expand, change tone, fix grammar, translate, or draft a direct reply if requested).
+            If prior revision turns are provided, build iteratively on the current draft while respecting the user's newest follow-up instruction.
 
             Core rules:
             1. Output ONLY the replacement text that will directly overwrite the user's selection.
@@ -77,6 +104,30 @@ enum PromptBuilder {
 
             \(styleBlock)\(dictBlock)
             """
+
+            if let latestTurn = selectionPriorTurns.last {
+                let historySummary = selectionPriorTurns.enumerated()
+                    .map { idx, turn in "Round \(idx + 1) instruction: \(turn.instruction)" }
+                    .joined(separator: "\n")
+                let user = """
+                <original_selected_text>
+                \(context.selectedText)
+                </original_selected_text>
+
+                <prior_instructions>
+                \(historySummary)
+                </prior_instructions>
+
+                <current_draft>
+                \(latestTurn.result)
+                </current_draft>
+
+                <voice_instruction>
+                \(rawTranscript)
+                </voice_instruction>
+                """
+                return RewritePrompts(system: system, user: user)
+            }
 
             let user = """
             <selected_text>

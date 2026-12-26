@@ -2,16 +2,22 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-struct CapturedContext: Sendable {
+struct CapturedContext: Equatable, Sendable {
     let bundleID: String
     let appName: String
     let windowTitle: String
     let scene: WritingScene
     let customInstruction: String
     let selectedText: String
+    var targetPID: pid_t = 0
+    var requestedMode: DictationMode? = nil
+    var translationTargetLanguage: TranslationLanguage? = nil
 
     var effectiveMode: DictationMode {
-        selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if requestedMode == .translation {
+            return .translation
+        }
+        return selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? .dictation
             : .selectionEdit
     }
@@ -125,7 +131,9 @@ enum ContextCapture {
 
     static func capture(
         overrides: [AppStyleRule],
-        readSelection: Bool
+        readSelection: Bool,
+        requestedMode: DictationMode? = nil,
+        translationTargetLanguage: TranslationLanguage? = nil
     ) -> CapturedContext {
         guard let app = NSWorkspace.shared.frontmostApplication else {
             return CapturedContext(
@@ -134,7 +142,10 @@ enum ContextCapture {
                 windowTitle: "",
                 scene: .general,
                 customInstruction: "",
-                selectedText: ""
+                selectedText: "",
+                targetPID: 0,
+                requestedMode: requestedMode,
+                translationTargetLanguage: translationTargetLanguage
             )
         }
 
@@ -158,7 +169,7 @@ enum ContextCapture {
             }
 
             windowTitle = readFocusedWindowTitle(appElement: appElement) ?? ""
-            if readSelection {
+            if readSelection && requestedMode != .translation {
                 selectedText = readSelectedText(appElement: appElement) ?? ""
             }
         }
@@ -175,7 +186,10 @@ enum ContextCapture {
             windowTitle: windowTitle,
             scene: classified.scene,
             customInstruction: classified.customInstruction,
-            selectedText: selectedText
+            selectedText: selectedText,
+            targetPID: pid,
+            requestedMode: requestedMode,
+            translationTargetLanguage: translationTargetLanguage
         )
     }
 

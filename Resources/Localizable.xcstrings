@@ -97,6 +97,38 @@
         }
       }
     },
+    "Activation Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activation Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触发方式"
+          }
+        }
+      }
+    },
+    "Active Target Language": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Target Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目标语言"
+          }
+        }
+      }
+    },
     "Add": {
       "localizations": {
         "en": {
@@ -125,6 +157,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加 / 覆盖单应用规则"
+          }
+        }
+      }
+    },
+    "Add Shortcut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加快捷键"
+          }
+        }
+      }
+    },
+    "Add Target Language…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Target Language…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加目标语言…"
           }
         }
       }
@@ -237,6 +301,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "需要在“系统设置 → 登录项”中允许。"
+          }
+        }
+      }
+    },
+    "Arabic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arabic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阿拉伯语"
           }
         }
       }
@@ -433,6 +513,38 @@
         }
       }
     },
+    "Cancel recording (Esc)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel recording (Esc)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消录音（Esc）"
+          }
+        }
+      }
+    },
+    "Caps Lock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caps Lock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大写锁定"
+          }
+        }
+      }
+    },
     "Captures local 16 kHz audio during push-to-talk.": {
       "localizations": {
         "en": {
@@ -509,6 +621,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "聊天与消息"
+          }
+        }
+      }
+    },
+    "Chinese (Simplified)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese (Simplified)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        }
+      }
+    },
+    "Chinese (Traditional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese (Traditional)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁体中文"
           }
         }
       }
@@ -605,6 +749,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作说明"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
           }
         }
       }
@@ -753,6 +929,38 @@
         }
       }
     },
+    "Dictate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写"
+          }
+        }
+      }
+    },
+    "Dictation Shortcuts (Supports External Keyboards)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation Shortcuts (Supports External Keyboards)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写快捷键（支持外接键盘多组绑定）"
+          }
+        }
+      }
+    },
     "Dictation Trigger Key": {
       "localizations": {
         "en": {
@@ -781,6 +989,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "个人词典"
+          }
+        }
+      }
+    },
+    "Discard edit (Esc)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard edit (Esc)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃改写（Esc）"
           }
         }
       }
@@ -881,6 +1105,22 @@
         }
       }
     },
+    "Edit #%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit #%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改写 #%lld"
+          }
+        }
+      }
+    },
     "Email": {
       "localizations": {
         "en": {
@@ -957,6 +1197,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已启用"
+          }
+        }
+      }
+    },
+    "English": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语"
           }
         }
       }
@@ -1041,6 +1297,22 @@
         }
       }
     },
+    "Finish and insert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish and insert"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成并插入"
+          }
+        }
+      }
+    },
     "Force Language (empty = Auto ZH/EN)": {
       "localizations": {
         "en": {
@@ -1057,6 +1329,22 @@
         }
       }
     },
+    "French": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "French"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "法语"
+          }
+        }
+      }
+    },
     "General": {
       "localizations": {
         "en": {
@@ -1069,6 +1357,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通用"
+          }
+        }
+      }
+    },
+    "German": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "German"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "德语"
           }
         }
       }
@@ -1153,12 +1457,60 @@
         }
       }
     },
+    "Hold shortcut while speaking and release to insert. Double-tap to lock hands-free.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold shortcut while speaking and release to insert. Double-tap to lock hands-free."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住快捷键说话，松开插入；双击可锁定连续录音。"
+          }
+        }
+      }
+    },
+    "Hold to Talk (Double-Tap to Lock)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to Talk (Double-Tap to Lock)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住说话（双击锁定免持）"
+          }
+        }
+      }
+    },
     "Hotkey": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Hotkey"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键"
+          }
+        }
+      }
+    },
+    "Hotkeys": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hotkeys"
           }
         },
         "zh-Hans": {
@@ -1265,6 +1617,22 @@
         }
       }
     },
+    "Instruction: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instruction: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令：%@"
+          }
+        }
+      }
+    },
     "Interaction Sounds": {
       "localizations": {
         "en": {
@@ -1297,6 +1665,38 @@
         }
       }
     },
+    "Italian": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Italian"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "意大利语"
+          }
+        }
+      }
+    },
+    "Japanese": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Japanese"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日语"
+          }
+        }
+      }
+    },
     "Keyboard Settings": {
       "localizations": {
         "en": {
@@ -1309,6 +1709,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "键盘设置"
+          }
+        }
+      }
+    },
+    "Korean": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korean"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "韩语"
           }
         }
       }
@@ -1393,6 +1809,38 @@
         }
       }
     },
+    "Left Command (⌘)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Command (⌘)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Command (⌘)"
+          }
+        }
+      }
+    },
+    "Left Control (⌃)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Control (⌃)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Control (⌃)"
+          }
+        }
+      }
+    },
     "Left Fn (Globe)": {
       "localizations": {
         "en": {
@@ -1405,6 +1853,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "左 Fn（地球仪）"
+          }
+        }
+      }
+    },
+    "Left Option (⌥)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Option (⌥)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Option (⌥)"
+          }
+        }
+      }
+    },
+    "Left Shift (⇧)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left Shift (⇧)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左 Shift (⇧)"
           }
         }
       }
@@ -1437,6 +1917,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过 SileroVAD 实时流式分段（长语音）"
+          }
+        }
+      }
+    },
+    "Live Translation Targets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Translation Targets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时翻译目标语言"
           }
         }
       }
@@ -1761,6 +2257,22 @@
         }
       }
     },
+    "No shortcuts configured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No shortcuts configured"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未设置快捷键"
+          }
+        }
+      }
+    },
     "No valid audio input format available.": {
       "localizations": {
         "en": {
@@ -2017,6 +2529,22 @@
         }
       }
     },
+    "Portuguese": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portuguese"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "葡萄牙语"
+          }
+        }
+      }
+    },
     "Precise technical style. Preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully.": {
       "localizations": {
         "en": {
@@ -2077,6 +2605,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "预设模型"
+          }
+        }
+      }
+    },
+    "Press once to start recording and press again to finish. Press Esc to cancel.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press once to start recording and press again to finish. Press Esc to cancel."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按一次开始录音，再按一次结束并输出；按 Esc 取消。"
+          }
+        }
+      }
+    },
+    "Press shortcut… (Esc to cancel)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press shortcut… (Esc to cancel)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按下快捷键…（Esc 取消）"
           }
         }
       }
@@ -2257,6 +2817,22 @@
         }
       }
     },
+    "Replace": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换选区"
+          }
+        }
+      }
+    },
     "Request": {
       "localizations": {
         "en": {
@@ -2269,6 +2845,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请求权限"
+          }
+        }
+      }
+    },
+    "Reset Shortcuts to Defaults": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Shortcuts to Defaults"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认快捷键"
           }
         }
       }
@@ -2289,6 +2881,22 @@
         }
       }
     },
+    "Right Control (⌃)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right Control (⌃)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右 Control (⌃)"
+          }
+        }
+      }
+    },
     "Right Option (⌥)": {
       "localizations": {
         "en": {
@@ -2301,6 +2909,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "右 Option（⌥）"
+          }
+        }
+      }
+    },
+    "Right Shift (⇧)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right Shift (⇧)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右 Shift (⇧)"
+          }
+        }
+      }
+    },
+    "Russian": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Russian"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "俄语"
           }
         }
       }
@@ -2417,6 +3057,22 @@
         }
       }
     },
+    "Selection Edit · Round %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection Edit · Round %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选区改写 · 第 %lld 轮"
+          }
+        }
+      }
+    },
     "Selection Voice Edit": {
       "localizations": {
         "en": {
@@ -2461,6 +3117,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "在程序坞中显示"
+          }
+        }
+      }
+    },
+    "Single Tap to Start / Stop (Toggle)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single Tap to Start / Stop (Toggle)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单击开始 / 再次单击结束（切换）"
+          }
+        }
+      }
+    },
+    "Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        }
+      }
+    },
+    "Spanish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spanish"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "西班牙语"
+          }
+        }
+      }
+    },
+    "Speak Follow-up": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speak Follow-up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续语音追改"
           }
         }
       }
@@ -2545,6 +3265,22 @@
         }
       }
     },
+    "Thai": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thai"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "泰语"
+          }
+        }
+      }
+    },
     "Tip for Left Fn (Globe) Key": {
       "localizations": {
         "en": {
@@ -2593,6 +3329,54 @@
         }
       }
     },
+    "Translate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译"
+          }
+        }
+      }
+    },
+    "Translating…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translating…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在翻译…"
+          }
+        }
+      }
+    },
+    "Translation Mode Shortcuts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Mode Shortcuts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时翻译模式快捷键"
+          }
+        }
+      }
+    },
     "Trigger": {
       "localizations": {
         "en": {
@@ -2621,6 +3405,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "极高质量 · 约 6.8 GB · 适合 48 GB 以上内存 Mac"
+          }
+        }
+      }
+    },
+    "Undo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤回上一轮"
           }
         }
       }
@@ -2753,6 +3553,22 @@
         }
       }
     },
+    "Vietnamese": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vietnamese"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "越南语"
+          }
+        }
+      }
+    },
     "Voice More · 100% Local Offline Dictation": {
       "localizations": {
         "en": {
@@ -2849,6 +3665,38 @@
         }
       }
     },
+    "• Press %@ → Live Translation mode (switch target language right on the Voice Bar).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Press %@ → Live Translation mode (switch target language right on the Voice Bar)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 按 %@ → 独立实时翻译模式（说话时可在浮窗直接切换目标语言）。"
+          }
+        }
+      }
+    },
+    "• Press Esc while recording or previewing to cancel. Combo keys like Fn + Delete cancel automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Press Esc while recording or previewing to cancel. Combo keys like Fn + Delete cancel automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 录音或预览时按 Esc 可取消。按下 Fn + Delete 等组合键会自动取消。"
+          }
+        }
+      }
+    },
     "• Press Esc while recording to cancel. Combo keys like Fn + Delete cancel automatically.": {
       "localizations": {
         "en": {
@@ -2861,6 +3709,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "• 录音时按 Esc 可取消。按下 Fn + Delete 等组合键会自动取消。"
+          }
+        }
+      }
+    },
+    "• Select text first + %@ → Speak an edit instruction, iterate in the preview card, then Replace.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Select text first + %@ → Speak an edit instruction, iterate in the preview card, then Replace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• 先选中文本 + %@ → 口述修改要求，可在浮窗卡片继续多轮追改，满意后点击替换。"
           }
         }
       }

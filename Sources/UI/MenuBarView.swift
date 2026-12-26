@@ -25,11 +25,20 @@ struct MenuBarView: View {
             Divider()
 
             HStack {
-                Label("Trigger", systemImage: "keyboard")
+                Label("Dictate", systemImage: "keyboard")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(appState.settings.triggerKey.displayName)
+                Text(appState.settings.primaryDictationShortcutDisplay)
+                    .font(.caption.weight(.semibold))
+            }
+
+            HStack {
+                Label("Translate", systemImage: "translate")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(appState.settings.primaryTranslationShortcutDisplay) → \(appState.activeTranslationLanguage.shortBadge)")
                     .font(.caption.weight(.semibold))
             }
 
