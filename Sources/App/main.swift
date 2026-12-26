@@ -1,4 +1,13 @@
+import Carbon
 import Foundation
+
+if CommandLine.arguments.contains("--register-ime") {
+    let url = IMEBridge.installedIMEURL
+    if FileManager.default.fileExists(atPath: url.path) {
+        _ = TISRegisterInputSource(url as CFURL)
+    }
+    exit(0)
+}
 
 if CommandLine.arguments.contains("--benchmark") {
     // Unbuffer stdout so CLI progress prints immediately when redirected.
@@ -17,5 +26,8 @@ if CommandLine.arguments.contains("--benchmark") {
     // Keep the main queue / MainActor alive for async callbacks (e.g. Hub download progress).
     dispatchMain()
 } else {
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        InputSourceSwitcher.prewarmRegistrationOutOfProcessIfInstalled()
+    }
     VoiceMoreApp.main()
 }

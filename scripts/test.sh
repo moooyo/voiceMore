@@ -8,7 +8,10 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 cleanup_duplicate_apps() {
-  for dup in "$ROOT_DIR"/DerivedData/Build/Products/*/Voice\ More.app "$ROOT_DIR"/DerivedData/Build/Products/*/VoiceMoreIME.app; do
+  for dup in \
+    "$ROOT_DIR"/DerivedData/Build/Products/*/Voice\ More.app/Contents/Resources/VoiceMoreIME.app \
+    "$ROOT_DIR"/DerivedData/Build/Products/*/Voice\ More.app \
+    "$ROOT_DIR"/DerivedData/Build/Products/*/VoiceMoreIME.app; do
     if [ -d "$dup" ]; then
       "$LSREGISTER" -u "$dup" >/dev/null 2>&1 || true
       rm -rf "$dup"

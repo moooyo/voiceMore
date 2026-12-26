@@ -19,6 +19,31 @@ enum IMEInstallStatus: Equatable, Sendable {
 enum InputSourceSwitcher {
     private static var pendingRestoreID: String?
 
+    /// Refreshes HIToolbox's on-disk IntlDataCache in a short-lived child process before the
+    /// host app makes its first TIS call. Calling TISRegisterInputSource in-process against a
+    /// stale/invalidated IntlDataCache triggers InitTSMFirstEventTime() first, freezing this
+    /// process's enabled input source list without VoiceMoreIME even after the disk cache is
+    /// rebuilt.
+    static func prewarmRegistrationOutOfProcessIfInstalled() {
+        let imeURL = IMEBridge.installedIMEURL
+        guard FileManager.default.fileExists(atPath: imeURL.path),
+              let executableURL = Bundle.main.executableURL else {
+            return
+        }
+        let process = Process()
+        process.executableURL = executableURL
+        process.arguments = ["--register-ime"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            tisLogger.notice("Out-of-process IME registration failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     static func currentInputSourceID() -> String? {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else {
             return nil
@@ -69,14 +94,7 @@ enum InputSourceSwitcher {
         guard FileManager.default.fileExists(atPath: IMEBridge.installedIMEURL.path) else {
             return .notInstalled
         }
-        if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
-            return .enabled
-        }
-        _ = TISRegisterInputSource(IMEBridge.installedIMEURL as CFURL)
-        if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
-            return .enabled
-        }
-        return .installedDisabled
+        return isInputSourceEnabled(id: IMEBridge.imeInputSourceID) ? .enabled : .installedDisabled
     }
 
     /// Ensures VoiceMoreIME is registered (without calling TISEnableInputSource, which on macOS 27+
@@ -107,6 +125,37 @@ enum InputSourceSwitcher {
             && boolProperty(source, kTISPropertyInputSourceIsSelectCapable)
     }
 
+    /// Stages a bundle outside the destination folder (on the same volume) and swaps it into
+    /// place atomically so imklaunchagent's FSEvents watcher never observes a missing or
+    /// half-copied bundle inside ~/Library/Input Methods/.
+    static func installBundleAtomically(
+        from sourceURL: URL,
+        to destURL: URL,
+        stagingParent: URL? = nil,
+        fileManager fm: FileManager = .default
+    ) throws {
+        let parentDir = destURL.deletingLastPathComponent()
+        try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
+
+        let baseStagingParent = stagingParent
+            ?? fm.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fm.temporaryDirectory
+        try fm.createDirectory(at: baseStagingParent, withIntermediateDirectories: true)
+
+        let stageDir = baseStagingParent.appendingPathComponent("com.voicemore.ime-stage-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stageDir) }
+
+        let stagedURL = stageDir.appendingPathComponent(destURL.lastPathComponent, isDirectory: true)
+        try fm.copyItem(at: sourceURL, to: stagedURL)
+
+        if fm.fileExists(atPath: destURL.path) {
+            _ = try fm.replaceItemAt(destURL, withItemAt: stagedURL)
+        } else {
+            try fm.moveItem(at: stagedURL, to: destURL)
+        }
+    }
+
     /// Copies the bundled VoiceMoreIME.app into ~/Library/Input Methods/, registers it with TIS,
     /// and attempts to enable it immediately.
     @discardableResult
@@ -117,12 +166,7 @@ enum InputSourceSwitcher {
         if let bundledURL = Bundle.main.resourceURL?.appendingPathComponent(IMEBridge.imeAppName),
            fm.fileExists(atPath: bundledURL.path) {
             do {
-                let parentDir = destURL.deletingLastPathComponent()
-                try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
-                if fm.fileExists(atPath: destURL.path) {
-                    try fm.removeItem(at: destURL)
-                }
-                try fm.copyItem(at: bundledURL, to: destURL)
+                try installBundleAtomically(from: bundledURL, to: destURL, fileManager: fm)
             } catch {
                 tisLogger.error("Failed to copy bundled IME: \(error.localizedDescription, privacy: .public)")
             }
@@ -132,15 +176,21 @@ enum InputSourceSwitcher {
             return .notInstalled
         }
 
-        let regStatus = TISRegisterInputSource(destURL as CFURL)
-        if regStatus != noErr {
-            tisLogger.warning("TISRegisterInputSource returned \(regStatus)")
-        }
+        prewarmRegistrationOutOfProcessIfInstalled()
 
-        if !isInputSourceEnabled(id: IMEBridge.imeInputSourceID),
-           let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true) {
-            let enableStatus = TISEnableInputSource(source)
-            tisLogger.info("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
+        if !isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
+            var source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true)
+            if source == nil {
+                let regStatus = TISRegisterInputSource(destURL as CFURL)
+                if regStatus != noErr {
+                    tisLogger.warning("TISRegisterInputSource returned \(regStatus)")
+                }
+                source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true)
+            }
+            if let source {
+                let enableStatus = TISEnableInputSource(source)
+                tisLogger.info("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
+            }
         }
 
         return status()

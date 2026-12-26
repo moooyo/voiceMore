@@ -986,4 +986,37 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(stats.topApps.first?.appName, "Slack")
         XCTAssertEqual(stats.topApps.first?.count, 2)
     }
+
+    @MainActor
+    func testInstallBundleAtomicallyHandlesFreshInstallAndReplacement() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("VoiceMoreAtomicInstallTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let srcV1 = root.appendingPathComponent("src-v1/VoiceMoreIME.app", isDirectory: true)
+        let srcV2 = root.appendingPathComponent("src-v2/VoiceMoreIME.app", isDirectory: true)
+        let destDir = root.appendingPathComponent("Input Methods", isDirectory: true)
+        let dest = destDir.appendingPathComponent("VoiceMoreIME.app", isDirectory: true)
+        let stagingParent = root.appendingPathComponent("Caches", isDirectory: true)
+
+        try fm.createDirectory(at: srcV1.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
+        try Data("v1".utf8).write(to: srcV1.appendingPathComponent("Contents/Info.plist"))
+        try Data("old-only".utf8).write(to: srcV1.appendingPathComponent("Contents/OldFile"))
+
+        try fm.createDirectory(at: srcV2.appendingPathComponent("Contents", isDirectory: true), withIntermediateDirectories: true)
+        try Data("v2".utf8).write(to: srcV2.appendingPathComponent("Contents/Info.plist"))
+
+        // Fresh install
+        try InputSourceSwitcher.installBundleAtomically(from: srcV1, to: dest, stagingParent: stagingParent, fileManager: fm)
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("Contents/Info.plist"), encoding: .utf8), "v1")
+        XCTAssertTrue(fm.fileExists(atPath: dest.appendingPathComponent("Contents/OldFile").path))
+        XCTAssertTrue((try fm.contentsOfDirectory(atPath: stagingParent.path)).isEmpty)
+
+        // Atomic replacement over existing bundle removes obsolete files and leaves no staging residue
+        try InputSourceSwitcher.installBundleAtomically(from: srcV2, to: dest, stagingParent: stagingParent, fileManager: fm)
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("Contents/Info.plist"), encoding: .utf8), "v2")
+        XCTAssertFalse(fm.fileExists(atPath: dest.appendingPathComponent("Contents/OldFile").path))
+        XCTAssertTrue((try fm.contentsOfDirectory(atPath: stagingParent.path)).isEmpty)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: destDir.path), ["VoiceMoreIME.app"])
+    }
 }
