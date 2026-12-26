@@ -189,9 +189,11 @@ struct OnboardingWizardView: View {
                     .foregroundStyle(.green)
                     .frame(minWidth: 104, alignment: .trailing)
             } else {
-                Button(actionTitle, action: action)
-                    .controlSize(.small)
-                    .frame(minWidth: 104)
+                Button(action: action) {
+                    Text(actionTitle)
+                        .frame(minWidth: 92)
+                }
+                .controlSize(.small)
             }
         }
     }
@@ -383,7 +385,7 @@ struct OnboardingWizardView: View {
                         .strokeBorder(.quaternary, lineWidth: 1)
                 )
 
-            Text("Try saying: \"嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。\"")
+            Text("Try saying: \"Um, let's move Wednesday's—actually Thursday's—sync to 3 PM.\"")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

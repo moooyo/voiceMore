@@ -244,13 +244,21 @@ private struct OverviewTabView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Tip for Left Fn (Globe) Key")
                             .font(.subheadline.weight(.medium))
-                        Text("In System Settings → Keyboard, set \"Press 🌐 key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
-                    Button("Keyboard Settings") {
+                    Button {
                         PermissionManager.openKeyboardGlobeSettings()
+                    } label: {
+                        Text("Keyboard Settings")
+                            .frame(minWidth: 92)
                     }
                     .controlSize(.small)
                 }
@@ -371,9 +379,11 @@ private struct PermissionRow: View {
                     .foregroundStyle(.green)
                     .frame(minWidth: 104, alignment: .trailing)
             } else {
-                Button(actionTitle, action: action)
-                    .controlSize(.small)
-                    .frame(minWidth: 104)
+                Button(action: action) {
+                    Text(actionTitle)
+                        .frame(minWidth: 92)
+                }
+                .controlSize(.small)
             }
         }
     }
@@ -1388,10 +1398,10 @@ private struct SettingsTabView: View {
                     get: { appState.settings.asrModelID },
                     set: { id in appState.updateSettings { $0.asrModelID = id } }
                 ))
-                TextField("Force Language (empty = Auto ZH/EN)", text: Binding(
+                TextField("Force Language", text: Binding(
                     get: { appState.settings.forcedLanguage },
                     set: { lang in appState.updateSettings { $0.forcedLanguage = lang } }
-                ))
+                ), prompt: Text("Auto ZH/EN"))
             }
 
             Section("Local Polish LLM (MLX)") {
@@ -1411,10 +1421,10 @@ private struct SettingsTabView: View {
                     get: { appState.settings.llmModelID },
                     set: { id in appState.updateSettings { $0.llmModelID = id } }
                 ))
-                TextField("Global Style Preference (optional)", text: Binding(
+                TextField("Global Style Preference", text: Binding(
                     get: { appState.settings.customGlobalInstruction },
                     set: { txt in appState.updateSettings { $0.customGlobalInstruction = txt } }
-                ))
+                ), prompt: Text("Optional (e.g. Concise & direct)"))
             }
 
             Section("Behavior") {

@@ -641,6 +641,22 @@
         }
       }
     },
+    "Auto ZH/EN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto ZH/EN"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空则自动识别中英"
+          }
+        }
+      }
+    },
     "Auto-Learn Dictionary from Post-Dictation Edits": {
       "localizations": {
         "en": {
@@ -2097,6 +2113,22 @@
         }
       }
     },
+    "Force Language": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强制识别语言"
+          }
+        }
+      }
+    },
     "Force Language (empty = Auto ZH/EN)": {
       "localizations": {
         "en": {
@@ -2205,6 +2237,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "德语"
+          }
+        }
+      }
+    },
+    "Global Style Preference": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Style Preference"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局风格偏好"
           }
         }
       }
@@ -2445,6 +2493,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已导入 %lld 条新词典词条。"
+          }
+        }
+      }
+    },
+    "In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\" so macOS Emoji picker won't interrupt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“系统设置 → 键盘”中将“按下地球仪键时”设为“不执行任何操作”，避免触发系统表情选择器。"
           }
         }
       }
@@ -3533,6 +3597,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开设置"
+          }
+        }
+      }
+    },
+    "Optional (e.g. Concise & direct)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional (e.g. Concise & direct)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选（如：简洁直接）"
           }
         }
       }
@@ -5021,6 +5101,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在就试说一句"
+          }
+        }
+      }
+    },
+    "Try saying: \"Um, let's move Wednesday's—actually Thursday's—sync to 3 PM.\"": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try saying: \"Um, let's move Wednesday's—actually Thursday's—sync to 3 PM.\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试试这样说：“嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。”"
           }
         }
       }
