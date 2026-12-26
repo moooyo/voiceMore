@@ -75,14 +75,10 @@ import Foundation
 let url = URL(fileURLWithPath: CommandLine.arguments[1])
 let reg = TISRegisterInputSource(url as CFURL)
 print("    TISRegisterInputSource: \(reg)")
-for id in ["com.voicemore.inputmethod.VoiceMore"] {
-    let filter = [kTISPropertyInputSourceID: id] as CFDictionary
-    if let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-       let src = list.first {
-        let en = TISEnableInputSource(src)
-        print("    TISEnableInputSource(\(id)): \(en)")
-    }
-}
+let id = "com.voicemore.inputmethod.VoiceMore"
+let filter = [kTISPropertyInputSourceID: id] as CFDictionary
+let enabledList = (TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource]) ?? []
+print("    VoiceMoreIME enabled in TIS: \(!enabledList.isEmpty)")
 SWIFT
 
 echo "==> Launching VoiceMoreIME in background..."

@@ -44,7 +44,7 @@ final class IMELiveBridge {
     /// never flash the system input source.
     func beginActivation(delayMs: Int = 220) {
         guard state == .idle else { return }
-        guard InputSourceSwitcher.ensureRegisteredAndEnabled().isReady,
+        guard InputSourceSwitcher.status().isReady,
               !InputSourceSwitcher.isSecureInputActive() else {
             imeBridgeLogger.notice("IME unavailable or secure input active; using keyboard fallback")
             state = .fallback

@@ -79,36 +79,16 @@ enum InputSourceSwitcher {
         return .installedDisabled
     }
 
-    /// Re-registers and re-enables VoiceMoreIME.app in TIS if macOS cleared its ephemeral
-    /// in-session enabled state (for example after rebuilding or replacing the bundle on disk).
-    @discardableResult
-    static func ensureRegisteredAndEnabled() -> IMEInstallStatus {
-        let url = IMEBridge.installedIMEURL
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .notInstalled
-        }
-        if isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
-            return .enabled
-        }
-
-        let regStatus = TISRegisterInputSource(url as CFURL)
-        if regStatus != noErr {
-            tisLogger.notice("TISRegisterInputSource returned \(regStatus)")
-        }
-
-        var enabledNow = isInputSourceEnabled(id: IMEBridge.imeInputSourceID)
-        if !enabledNow, let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true) {
-            let enableStatus = TISEnableInputSource(source)
-            tisLogger.notice("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
-            enabledNow = isInputSourceEnabled(id: IMEBridge.imeInputSourceID)
-                || (enableStatus == noErr && boolProperty(source, kTISPropertyInputSourceIsSelectCapable))
-        }
-        return enabledNow ? .enabled : .installedDisabled
-    }
-
-    /// Ensures VoiceMoreIME is registered, enabled, and running in the background so the first dictation has zero cold-start delay.
+    /// Ensures VoiceMoreIME is registered (without calling TISEnableInputSource, which on macOS 27+
+    /// launches System Settings -> Keyboard for third-party input methods) and running in the background.
     static func warmUpIMEIfInstalled() {
-        guard ensureRegisteredAndEnabled().isReady else { return }
+        let currentStatus = status()
+        if !currentStatus.isReady {
+            let enabledIDs = allEnabledInputSourceIDs().joined(separator: ", ")
+            tisLogger.notice("VoiceMoreIME status at startup: \(String(describing: currentStatus), privacy: .public); enabled=[\(enabledIDs, privacy: .public)]")
+            return
+        }
+        tisLogger.notice("VoiceMoreIME enabled in TIS at startup")
         guard NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID).isEmpty else {
             return
         }
@@ -157,12 +137,10 @@ enum InputSourceSwitcher {
             tisLogger.warning("TISRegisterInputSource returned \(regStatus)")
         }
 
-        // Enable both parent bundle input source (if present) and the dictation mode.
-        for candidateID in [IMEBridge.imeBundleID, IMEBridge.imeInputSourceID] {
-            if let source = findInputSource(id: candidateID, includeAllInstalled: true) {
-                let enableStatus = TISEnableInputSource(source)
-                tisLogger.info("TISEnableInputSource(\(candidateID, privacy: .public)) -> \(enableStatus)")
-            }
+        if !isInputSourceEnabled(id: IMEBridge.imeInputSourceID),
+           let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true) {
+            let enableStatus = TISEnableInputSource(source)
+            tisLogger.info("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
         }
 
         return status()
@@ -177,10 +155,8 @@ enum InputSourceSwitcher {
 
         var source = findInputSource(id: id, includeAllInstalled: false)
         if source == nil && id == IMEBridge.imeInputSourceID {
-            if ensureRegisteredAndEnabled().isReady {
-                source = findInputSource(id: id, includeAllInstalled: false)
-                    ?? findInputSource(id: id, includeAllInstalled: true)
-            }
+            _ = TISRegisterInputSource(IMEBridge.installedIMEURL as CFURL)
+            source = findInputSource(id: id, includeAllInstalled: false)
         }
         guard let source else {
             tisLogger.notice("Input source not found or not enabled: \(id, privacy: .public)")
@@ -222,6 +198,13 @@ enum InputSourceSwitcher {
     }
 
     // MARK: - Helpers
+
+    private static func allEnabledInputSourceIDs() -> [String] {
+        guard let list = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] else {
+            return []
+        }
+        return list.compactMap { stringProperty($0, kTISPropertyInputSourceID) }
+    }
 
     private static func findInputSource(id: String, includeAllInstalled: Bool) -> TISInputSource? {
         let filter = [kTISPropertyInputSourceID: id] as CFDictionary

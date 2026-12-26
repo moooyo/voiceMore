@@ -142,7 +142,7 @@ final class AppState {
             refreshModelCache()
             capsuleController.bind(appState: self)
             if settings.enableIMEMarkedDraft {
-                imeStatus = InputSourceSwitcher.ensureRegisteredAndEnabled()
+                imeStatus = InputSourceSwitcher.status()
                 InputSourceSwitcher.warmUpIMEIfInstalled()
             }
             setupHotkeyMonitor()
