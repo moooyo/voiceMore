@@ -5,7 +5,7 @@ import Foundation
 
 struct AudioCaptureConfig: Equatable, Sendable {
     var deviceUID: String = ""
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .voiceProcessing
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
     var whisperMode: Bool = false
 }
 
@@ -126,6 +126,8 @@ final class AudioRecorder: @unchecked Sendable {
         if config.backgroundAudioMode == .voiceProcessing {
             do {
                 try inputNode.setVoiceProcessingEnabled(true)
+                // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
+                inputNode.isVoiceProcessingAGCEnabled = false
                 inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
                     enableAdvancedDucking: false,
                     duckingLevel: .min

@@ -520,14 +520,14 @@ final class VoiceMoreTests: XCTestCase {
     func testAppSettingsWave1DefaultsAndRoundTrip() throws {
         var settings = AppSettings()
         XCTAssertEqual(settings.selectedMicrophoneUID, "")
-        XCTAssertEqual(settings.backgroundAudioMode, .voiceProcessing)
+        XCTAssertEqual(settings.backgroundAudioMode, .raw)
         XCTAssertFalse(settings.enableWhisperMode)
         XCTAssertTrue(settings.enableInteractionSounds)
         XCTAssertFalse(settings.showInDock)
         XCTAssertEqual(settings.appearance, .system)
 
         settings.selectedMicrophoneUID = "BuiltInMicrophoneDevice"
-        settings.backgroundAudioMode = .raw
+        settings.backgroundAudioMode = .voiceProcessing
         settings.enableWhisperMode = true
         settings.enableInteractionSounds = false
         settings.showInDock = true
@@ -536,6 +536,24 @@ final class VoiceMoreTests: XCTestCase {
         let encoded = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         XCTAssertEqual(decoded, settings)
+    }
+
+    func testPromptBuilderIncludesHomophoneRepairAndWindowTitleContext() {
+        let ctx = CapturedContext(
+            bundleID: "dev.baocode.desktop",
+            appName: "BaoCode",
+            windowTitle: "voiceMore — Main",
+            scene: .code,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let prompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "他这个有走书法吗",
+            context: ctx,
+            dictionary: []
+        )
+        XCTAssertTrue(prompts.system.contains("homophone misrecognitions"))
+        XCTAssertTrue(prompts.system.contains("Window title: voiceMore — Main"))
     }
 
     func testModelCacheManagerScansMergesWithoutDoubleCountingSymlinksAndDeletesUnused() throws {

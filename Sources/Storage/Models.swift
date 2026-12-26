@@ -251,7 +251,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var customGlobalInstruction: String = ""
     // Audio & feedback
     var selectedMicrophoneUID: String = "" // Empty means macOS system default input
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .voiceProcessing
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
     var enableWhisperMode: Bool = false
     var enableInteractionSounds: Bool = true
     // Desktop preferences
@@ -307,7 +307,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         forcedLanguage = try c.decodeIfPresent(String.self, forKey: .forcedLanguage) ?? ""
         customGlobalInstruction = try c.decodeIfPresent(String.self, forKey: .customGlobalInstruction) ?? ""
         selectedMicrophoneUID = try c.decodeIfPresent(String.self, forKey: .selectedMicrophoneUID) ?? ""
-        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .voiceProcessing
+        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .raw
         enableWhisperMode = try c.decodeIfPresent(Bool.self, forKey: .enableWhisperMode) ?? false
         enableInteractionSounds = try c.decodeIfPresent(Bool.self, forKey: .enableInteractionSounds) ?? true
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false

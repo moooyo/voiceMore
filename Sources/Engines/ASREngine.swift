@@ -65,7 +65,7 @@ actor LocalASREngine {
 
     private static let interimFirstPassSamples = 6_400     // ~0.40 s of speech before first live draft output
     private static let interimMinNewSamples = 6_400        // ~0.40 s of new audio before next interim refresh
-    private static let interimReuseToleranceSamples = 2_400 // ~0.15 s tolerance to reuse latest interim on release
+    private static let finalTailSilencePadSamples = 2_400  // ~0.15 s trailing silence cushion for clean fast-speech endings
 
     private var loadedID: String?
     private var model: LoadedModel?
@@ -280,7 +280,7 @@ actor LocalASREngine {
         session = nil
 
         let frameSize = active.chunker.config.frameSize
-        if active.pendingSamples.count >= frameSize / 2, let vadModel {
+        if !active.pendingSamples.isEmpty, let vadModel {
             var padded = active.pendingSamples
             padded.append(contentsOf: repeatElement(Float(0), count: frameSize - padded.count))
             let (probArray, nextState) = try vadModel.feed(
@@ -305,27 +305,25 @@ actor LocalASREngine {
 
         var tailMs = 0
         if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
-            // If an interim pass already transcribed essentially this exact tail, reuse its full punctuated text with 0 ms tail wait.
-            let sampleDelta = abs(tailSegment.count - active.lastInterimSampleCount)
-            if !active.rawInterimText.isEmpty && sampleDelta <= Self.interimReuseToleranceSamples {
-                active.completedTexts.append(active.rawInterimText)
-                active.totalSpeechSamples += tailSegment.count
-            } else {
-                let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-                let res = runModel(
-                    samples: tailSegment,
-                    context: ctx,
-                    forcedLanguage: active.forcedLanguage
-                )
-                tailMs = res.elapsedMs
-                active.totalAsrMs += res.elapsedMs
-                active.totalSpeechSamples += tailSegment.count
-                if !res.text.isEmpty {
-                    active.completedTexts.append(res.text)
-                }
-                if active.detectedLanguage == nil {
-                    active.detectedLanguage = res.language
-                }
+            // Always run a full final ASR pass on release (never reuse a cut-off interim pass)
+            // and append a brief trailing silence cushion so fast final syllables decode cleanly.
+            var paddedTail = tailSegment
+            paddedTail.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+
+            let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+            let res = runModel(
+                samples: paddedTail,
+                context: ctx,
+                forcedLanguage: active.forcedLanguage
+            )
+            tailMs = res.elapsedMs
+            active.totalAsrMs += res.elapsedMs
+            active.totalSpeechSamples += tailSegment.count
+            if !res.text.isEmpty {
+                active.completedTexts.append(res.text)
+            }
+            if active.detectedLanguage == nil {
+                active.detectedLanguage = res.language
             }
         }
 
