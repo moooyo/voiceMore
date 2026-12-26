@@ -64,9 +64,6 @@ final class FloatingCapsuleController {
         if case .selectionPreview = appState.phase, appState.selectionEditSession != nil {
             return CGSize(width: 480, height: 248)
         }
-        if case .typingNudge = appState.phase {
-            return CGSize(width: 460, height: 64)
-        }
         let isTranslation = appState.activeContext?.effectiveMode == .translation
         let hasPreview = !appState.isLiveCursorDraftActive && !appState.livePreviewText.isEmpty
         if isTranslation && hasPreview {
@@ -100,9 +97,6 @@ private struct FloatingCapsuleView: View {
         if case .selectionPreview = appState.phase, appState.selectionEditSession != nil {
             return CGSize(width: 480, height: 248)
         }
-        if case .typingNudge = appState.phase {
-            return CGSize(width: 460, height: 64)
-        }
         let isTranslation = shouldShowTranslationBar
         let hasPreview = shouldShowLivePreview
         if isTranslation && hasPreview {
@@ -120,9 +114,6 @@ private struct FloatingCapsuleView: View {
 
             if case .selectionPreview = appState.phase, let session = appState.selectionEditSession {
                 selectionPreviewCard(session: session)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else if case .typingNudge = appState.phase {
-                typingNudgePill
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
                 if shouldShowLivePreview {
@@ -207,46 +198,6 @@ private struct FloatingCapsuleView: View {
                 .overlay(
                     Capsule()
                         .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
-    }
-
-    private var typingNudgePill: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "waveform.badge.mic")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.cyan)
-            Text("Typing a lot? Try \(appState.settings.primaryDictationShortcutDisplay) to dictate faster")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.95))
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button("Don't show") {
-                appState.disableContextualNudge()
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(0.62))
-
-            Button {
-                appState.dismissTypingNudge()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 446, minHeight: 44)
-        .background(
-            Capsule()
-                .fill(.black.opacity(0.86))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(.cyan.opacity(0.32), lineWidth: 1)
                 )
         )
         .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
@@ -451,7 +402,7 @@ private struct FloatingCapsuleView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.yellow)
                 .font(.system(size: 15))
-        case .idle, .selectionPreview, .typingNudge:
+        case .idle, .selectionPreview:
             EmptyView()
         }
     }
@@ -500,7 +451,7 @@ private struct FloatingCapsuleView: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-        case .idle, .selectionPreview, .typingNudge:
+        case .idle, .selectionPreview:
             EmptyView()
         }
     }

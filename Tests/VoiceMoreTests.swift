@@ -978,43 +978,4 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(stats.topApps.first?.appName, "Slack")
         XCTAssertEqual(stats.topApps.first?.count, 2)
     }
-
-    func testTypingNudgeTrackerRespectsThresholdPauseCooldownAndTerminalExclusions() {
-        var tracker = TypingNudgeTracker(
-            burstKeystrokeThreshold: 10,
-            burstWindowSeconds: 10.0,
-            maxPauseSeconds: 2.0,
-            cooldownSeconds: 600.0,
-            maxNudgesPerDay: 2
-        )
-
-        // Terminal apps never trigger nudges
-        for i in 0..<15 {
-            XCTAssertFalse(tracker.recordTypingKeystroke(at: Double(i) * 0.2, bundleID: "com.apple.Terminal"))
-        }
-
-        // Sustained typing in Mail triggers on 10th keystroke
-        var triggered = false
-        for i in 0..<10 {
-            triggered = tracker.recordTypingKeystroke(at: 100.0 + Double(i) * 0.2, bundleID: "com.apple.mail")
-        }
-        XCTAssertTrue(triggered)
-
-        // Within cooldown (600s), another burst does not trigger
-        for i in 0..<12 {
-            XCTAssertFalse(tracker.recordTypingKeystroke(at: 200.0 + Double(i) * 0.2, bundleID: "com.apple.mail"))
-        }
-
-        // After cooldown expires, second nudge triggers
-        var secondTrigger = false
-        for i in 0..<10 {
-            secondTrigger = tracker.recordTypingKeystroke(at: 800.0 + Double(i) * 0.2, bundleID: "com.apple.mail")
-        }
-        XCTAssertTrue(secondTrigger)
-
-        // Daily cap (max 2/day) blocks a third nudge on the same day even after cooldown
-        for i in 0..<12 {
-            XCTAssertFalse(tracker.recordTypingKeystroke(at: 2000.0 + Double(i) * 0.2, bundleID: "com.apple.mail"))
-        }
-    }
 }

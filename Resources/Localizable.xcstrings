@@ -1217,22 +1217,6 @@
         }
       }
     },
-    "Contextual Voice Nudge (Suggest Dictation When Typing Long Text)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contextual Voice Nudge (Suggest Dictation When Typing Long Text)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "连续打字情境轻提示（长时间打字时提示改用语音）"
-          }
-        }
-      }
-    },
     "Continue": {
       "localizations": {
         "en": {
@@ -1597,22 +1581,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "文档与笔记"
-          }
-        }
-      }
-    },
-    "Don't show": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Don't show"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不再提示"
           }
         }
       }
@@ -4877,22 +4845,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "试试这样说：“嗯，明天周三，哦不对，周四下午三点我们同步一下新功能。”"
-          }
-        }
-      }
-    },
-    "Typing a lot? Try %@ to dictate faster": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Typing a lot? Try %@ to dictate faster"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "连续打字中？试试按 %@ 语音输入更快"
           }
         }
       }

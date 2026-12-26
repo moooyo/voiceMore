@@ -1430,10 +1430,6 @@ private struct SettingsTabView: View {
                     get: { appState.settings.enableAutoPreload },
                     set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
                 ))
-                Toggle("Contextual Voice Nudge (Suggest Dictation When Typing Long Text)", isOn: Binding(
-                    get: { appState.settings.enableContextualNudge },
-                    set: { val in appState.updateSettings { $0.enableContextualNudge = val } }
-                ))
             }
 
             Section("History, Privacy & Personalization") {

@@ -9,7 +9,6 @@ enum PipelinePhase: Equatable, Sendable {
     case transcribing
     case rewriting
     case selectionPreview
-    case typingNudge
     case completed(String)
     case error(String)
 
@@ -77,7 +76,6 @@ final class AppState {
     private let database: DatabaseStore?
     private let audioArchive: AudioArchiveStore?
     private let editObserver = PostDictationEditObserver()
-    private var typingNudgeTracker = TypingNudgeTracker()
     private let audioRecorder = AudioRecorder()
     private let micTestRecorder = AudioRecorder()
     private let asrEngine = LocalASREngine()
@@ -258,41 +256,14 @@ final class AppState {
                     self?.handleHotkeyEvent(event)
                 }
             },
-            onUserKeyDown: { [weak self] isPlainTyping in
+            onUserKeyDown: { [weak self] in
                 Task { @MainActor in
-                    self?.handleUserKeyDown(isPlainTyping: isPlainTyping)
+                    self?.pendingRewriteDraftSession?.markUserIntervened()
                 }
             }
         )
         self.hotkeyMonitor = monitor
         startHotkeyMonitor()
-    }
-
-    private func handleUserKeyDown(isPlainTyping: Bool) {
-        pendingRewriteDraftSession?.markUserIntervened()
-        guard isPlainTyping, settings.enableContextualNudge, phase == .idle else { return }
-        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        guard bundleID != Bundle.main.bundleIdentifier else { return }
-        let shouldNudge = typingNudgeTracker.recordTypingKeystroke(
-            at: ProcessInfo.processInfo.systemUptime,
-            bundleID: bundleID
-        )
-        if shouldNudge {
-            phase = .typingNudge
-            capsuleController.show()
-            scheduleCapsuleDismiss(after: 6.0)
-        }
-    }
-
-    func dismissTypingNudge() {
-        if case .typingNudge = phase {
-            resetIdleUI()
-        }
-    }
-
-    func disableContextualNudge() {
-        updateSettings { $0.enableContextualNudge = false }
-        dismissTypingNudge()
     }
 
     func refreshAnalytics() {
@@ -606,8 +577,6 @@ final class AppState {
         case .escapePressed:
             if case .selectionPreview = phase {
                 cancelSelectionEditSession()
-            } else if case .typingNudge = phase {
-                dismissTypingNudge()
             }
         }
     }
@@ -747,7 +716,6 @@ final class AppState {
 
         stopMicrophoneTest()
         editObserver.cancel()
-        typingNudgeTracker.resetBurst()
         audioPlayback.stop()
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()

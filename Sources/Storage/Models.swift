@@ -315,9 +315,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var audioArchiveMaxMB: Int = 500
     var enableAutoDictionaryLearning: Bool = true
     var enablePersonalStyleLearning: Bool = true
-    // Onboarding & contextual nudges
+    // Onboarding
     var hasCompletedOnboarding: Bool = false
-    var enableContextualNudge: Bool = true
 
     var shouldSaveHistory: Bool {
         !incognitoMode && historyRetention != .never
@@ -383,7 +382,6 @@ struct AppSettings: Codable, Equatable, Sendable {
         enableAutoDictionaryLearning = try c.decodeIfPresent(Bool.self, forKey: .enableAutoDictionaryLearning) ?? true
         enablePersonalStyleLearning = try c.decodeIfPresent(Bool.self, forKey: .enablePersonalStyleLearning) ?? true
         hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
-        enableContextualNudge = try c.decodeIfPresent(Bool.self, forKey: .enableContextualNudge) ?? true
     }
 
     static func load() -> AppSettings {
