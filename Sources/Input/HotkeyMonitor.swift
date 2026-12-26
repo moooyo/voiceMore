@@ -105,11 +105,17 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var triggerKey: TriggerKey
     private var stateMachine = HotkeyStateMachine()
     private let onAction: @Sendable (HotkeyAction) -> Void
+    private let onUserKeyDown: (@Sendable () -> Void)?
     private var isTriggerCurrentlyDown = false
 
-    init(triggerKey: TriggerKey, onAction: @escaping @Sendable (HotkeyAction) -> Void) {
+    init(
+        triggerKey: TriggerKey,
+        onAction: @escaping @Sendable (HotkeyAction) -> Void,
+        onUserKeyDown: (@Sendable () -> Void)? = nil
+    ) {
         self.triggerKey = triggerKey
         self.onAction = onAction
+        self.onUserKeyDown = onUserKeyDown
     }
 
     deinit {
@@ -204,6 +210,8 @@ final class HotkeyMonitor: @unchecked Sendable {
         } else if type == .keyDown {
             if let action = stateMachine.handleOtherKeyDown(keyCode: keyCode) {
                 onAction(action)
+            } else if stateMachine.phase == .idle {
+                onUserKeyDown?()
             }
         }
     }

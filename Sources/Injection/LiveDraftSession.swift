@@ -64,10 +64,12 @@ final class LiveDraftSession {
     let targetPID: pid_t
     let targetBundleID: String
     private(set) var insertedText: String = ""
+    private(set) var hasUserIntervened: Bool = false
     private var savedClipboard: PasteboardSnapshot?
     private var lastInjectedChangeCount: Int?
     private var hasMutatedClipboard = false
     private var isClosed = false
+    nonisolated(unsafe) private var mouseMonitor: Any?
 
     static func supportsLiveCursorDraft(for context: CapturedContext) -> Bool {
         guard context.effectiveMode == .dictation else { return false }
@@ -82,13 +84,36 @@ final class LiveDraftSession {
         }
         self.targetPID = app.processIdentifier
         self.targetBundleID = context.bundleID
+        self.mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.markUserIntervened()
+            }
+        }
+    }
+
+    deinit {
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+        }
+    }
+
+    /// Marks that the user manually typed or clicked so in-place deletion/rewrite aborts safely.
+    func markUserIntervened() {
+        guard !isClosed else { return }
+        hasUserIntervened = true
     }
 
     /// Incrementally updates the text already inserted at the cursor to match `targetText`.
-    /// Returns `true` if applied in place, or `false` if the user switched away from the target app.
+    /// When `allowLargeRewrite` is `false` (during mid-speech interim updates), large backward
+    /// deletions are deferred until release so typing stays calm and flicker-free.
+    /// Returns `true` if applied in place, or `false` if skipped/aborted for safety.
     @discardableResult
-    func apply(targetText: String) async -> Bool {
-        guard !isClosed else { return false }
+    func apply(targetText: String, allowLargeRewrite: Bool = true) async -> Bool {
+        guard !isClosed, !hasUserIntervened else { return false }
+        guard AXIsProcessTrusted() else { return false }
+
         let diff = DraftDiff.compute(from: insertedText, to: targetText)
         guard !diff.isEmpty else { return true }
 
@@ -97,13 +122,23 @@ final class LiveDraftSession {
             return false
         }
 
+        // During live mid-speech interim passes, avoid jarring large deletions of an unstable clause.
+        if !allowLargeRewrite && diff.deleteGraphemes > 12 {
+            return false
+        }
+
         // Path 1: Try atomic Accessibility replacement (zero flicker, verifies exact preceding text).
-        if tryAccessibilityReplace(diff: diff) {
+        if await tryAccessibilityReplace(diff: diff) {
             insertedText = targetText
             return true
         }
 
-        // Path 2: Fallback via Shift+Left selection + transient Cmd+V (works in Chrome/Electron/WeChat).
+        guard !isClosed, !hasUserIntervened else { return false }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
+            return false
+        }
+
+        // Path 2: Fallback via clean Backspace deletion + transient Cmd+V on .cgSessionEventTap.
         await fallbackKeyboardReplace(diff: diff)
         insertedText = targetText
         return true
@@ -111,23 +146,28 @@ final class LiveDraftSession {
 
     /// Cancels an active live draft, removing any interim text that was already inserted.
     func cancel() async {
-        if !insertedText.isEmpty {
-            _ = await apply(targetText: "")
+        if !insertedText.isEmpty && !hasUserIntervened {
+            _ = await apply(targetText: "", allowLargeRewrite: true)
         }
         finish()
     }
 
-    /// Closes the session and restores the user's original clipboard after the last paste settles.
+    /// Closes the session, removes monitors, and restores the user's original clipboard after the last paste settles.
     func finish() {
         guard !isClosed else { return }
         isClosed = true
+
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
 
         guard hasMutatedClipboard, let snapshot = savedClipboard else { return }
         let expectedChangeCount = lastInjectedChangeCount
         let pasteboard = NSPasteboard.general
 
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(220))
+            try? await Task.sleep(for: .milliseconds(300))
             if let expectedChangeCount, pasteboard.changeCount != expectedChangeCount {
                 return
             }
@@ -137,7 +177,7 @@ final class LiveDraftSession {
 
     // MARK: - Path 1: Atomic Accessibility API
 
-    private func tryAccessibilityReplace(diff: DraftDiff) -> Bool {
+    private func tryAccessibilityReplace(diff: DraftDiff) async -> Bool {
         guard AXIsProcessTrusted() else { return false }
         guard let focused = focusedElement(for: targetPID) else { return false }
 
@@ -157,9 +197,14 @@ final class LiveDraftSession {
         let startOffset = beforeRange.location - diff.deleteUTF16
         let startIdx = utf16View.index(utf16View.startIndex, offsetBy: startOffset)
         let endIdx = utf16View.index(utf16View.startIndex, offsetBy: beforeRange.location)
-        guard let slice = String(utf16View[startIdx..<endIdx]), slice == diff.deletedSuffix else {
+        guard let slice = String(utf16View[startIdx..<endIdx]),
+              slice == diff.deletedSuffix,
+              let prefix = String(utf16View[..<startIdx]),
+              let suffix = String(utf16View[endIdx...]) else {
             return false
         }
+
+        let expectedValue = prefix + diff.insertText + suffix
 
         if diff.deleteUTF16 > 0 {
             var replaceRange = CFRange(location: startOffset, length: diff.deleteUTF16)
@@ -181,8 +226,14 @@ final class LiveDraftSession {
             return false
         }
 
-        // Verify the target app actually mutated its text buffer (some apps silently ignore AXSelectedText writes).
-        if let afterValue = copyStringAttribute(focused, kAXValueAttribute), afterValue != beforeValue {
+        // Verify the target app actually mutated its text buffer (allow one frame for async frameworks).
+        if let afterValue = copyStringAttribute(focused, kAXValueAttribute),
+           afterValue == expectedValue || afterValue != beforeValue {
+            return true
+        }
+        try? await Task.sleep(for: .milliseconds(15))
+        if let afterValue = copyStringAttribute(focused, kAXValueAttribute),
+           afterValue == expectedValue || afterValue != beforeValue {
             return true
         }
 
@@ -232,29 +283,24 @@ final class LiveDraftSession {
         return range
     }
 
-    // MARK: - Path 2: Shift+Left + Transient Pasteboard Fallback
+    // MARK: - Path 2: Backspace + Transient Pasteboard Fallback
 
     private func fallbackKeyboardReplace(diff: DraftDiff) async {
         if diff.deleteGraphemes > 0 {
-            // Select the exact trailing characters we previously inserted using Shift+Left.
+            // Use modifier-free Backspace (kVK_Delete) so Flutter/Electron/Web apps never drop Shift state.
             for _ in 0..<diff.deleteGraphemes {
-                postKey(virtualKey: CGKeyCode(kVK_LeftArrow), flags: .maskShift)
-                try? await Task.sleep(for: .milliseconds(1))
+                guard !isClosed, !hasUserIntervened else { return }
+                postKey(virtualKey: CGKeyCode(kVK_Delete), flags: [])
+                try? await Task.sleep(for: .milliseconds(4))
             }
-            try? await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: .milliseconds(35))
         }
 
-        if diff.insertText.isEmpty {
-            if diff.deleteGraphemes > 0 {
-                postKey(virtualKey: CGKeyCode(kVK_Delete), flags: [])
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            return
-        }
+        guard !diff.insertText.isEmpty, !isClosed, !hasUserIntervened else { return }
 
         writeTransientClipboard(diff.insertText)
         postKey(virtualKey: CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
-        try? await Task.sleep(for: .milliseconds(45))
+        try? await Task.sleep(for: .milliseconds(80))
     }
 
     private func writeTransientClipboard(_ text: String) {
@@ -275,7 +321,8 @@ final class LiveDraftSession {
     }
 
     private func postKey(virtualKey: CGKeyCode, flags: CGEventFlags) {
-        // Use .privateState so physically held Left Fn never leaks maskSecondaryFn into synthetic Left/Delete/V events.
+        // Use .privateState posted to .cgSessionEventTap so physically held Left Fn never leaks
+        // maskSecondaryFn (preventing Fn+Delete -> Forward Delete) while events reach the active app reliably.
         guard let source = CGEventSource(stateID: .privateState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: false) else {
@@ -285,8 +332,8 @@ final class LiveDraftSession {
         keyUp.flags = flags
         keyDown.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
         keyUp.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        keyDown.post(tap: .cgSessionEventTap)
+        keyUp.post(tap: .cgSessionEventTap)
     }
 
     private static func captureSnapshot(from pasteboard: NSPasteboard) -> PasteboardSnapshot {

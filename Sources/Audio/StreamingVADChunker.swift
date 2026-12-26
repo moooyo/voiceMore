@@ -156,6 +156,20 @@ struct StreamingVADChunker: Sendable {
         return result
     }
 
+    /// Removes tentative sentence-final punctuation from uncommitted live interim ASR text
+    /// so subsequent incremental updates remain clean appends rather than delete-and-retype churn.
+    static func stripUnstableInterimTrailingPunctuation(_ text: String) -> String {
+        let unstableTrailing: Set<Character> = [
+            "。", "，", "、", "；", "？", "！",
+            ".", ",", ";", "?", "!"
+        ]
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = result.last, unstableTrailing.contains(last) {
+            result.removeLast()
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func needsSpaceBetween(_ left: String, _ right: String) -> Bool {
         guard let lastScalar = left.unicodeScalars.last,
               let firstScalar = right.unicodeScalars.first else {

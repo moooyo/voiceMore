@@ -315,6 +315,46 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(noop.isEmpty)
     }
 
+    func testStripUnstableInterimTrailingPunctuation() {
+        XCTAssertEqual(
+            StreamingVADChunker.stripUnstableInterimTrailingPunctuation("哦，我需要。"),
+            "哦，我需要"
+        )
+        XCTAssertEqual(
+            StreamingVADChunker.stripUnstableInterimTrailingPunctuation("Hello world, "),
+            "Hello world"
+        )
+        XCTAssertEqual(
+            StreamingVADChunker.stripUnstableInterimTrailingPunctuation("第一句，第二句！？"),
+            "第一句，第二句"
+        )
+    }
+
+    @MainActor
+    func testLiveDraftSessionAbortsAfterUserIntervention() async {
+        let ctx = CapturedContext(
+            bundleID: "dev.baocode.desktop",
+            appName: "BaoCode",
+            windowTitle: "",
+            scene: .code,
+            customInstruction: "",
+            selectedText: ""
+        )
+        guard let session = LiveDraftSession(context: ctx) else {
+            XCTFail("Expected LiveDraftSession for non-terminal dictation context")
+            return
+        }
+        defer { session.finish() }
+
+        XCTAssertFalse(session.hasUserIntervened)
+        session.markUserIntervened()
+        XCTAssertTrue(session.hasUserIntervened)
+
+        let applied = await session.apply(targetText: "should not inject")
+        XCTAssertFalse(applied)
+        XCTAssertEqual(session.insertedText, "")
+    }
+
     // MARK: - Localization
 
     func testChineseAndEnglishLocalizationsAreBundled() {
@@ -349,6 +389,10 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "LOCKED", value: nil, table: "Localizable"),
             "已锁定"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Accessibility permission required", value: nil, table: "Localizable"),
+            "需要辅助功能权限"
         )
 
         // Verify single- and multi-placeholder format strings match runtime lookup keys

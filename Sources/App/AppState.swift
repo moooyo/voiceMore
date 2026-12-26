@@ -57,6 +57,7 @@ final class AppState {
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
     private var liveDraftSession: LiveDraftSession?
+    private var pendingRewriteDraftSession: LiveDraftSession?
 
     init() {
         self.settings = AppSettings.load()
@@ -107,11 +108,19 @@ final class AppState {
     }
 
     private func setupHotkeyMonitor() {
-        let monitor = HotkeyMonitor(triggerKey: settings.triggerKey) { [weak self] action in
-            Task { @MainActor in
-                self?.handleHotkeyAction(action)
+        let monitor = HotkeyMonitor(
+            triggerKey: settings.triggerKey,
+            onAction: { [weak self] action in
+                Task { @MainActor in
+                    self?.handleHotkeyAction(action)
+                }
+            },
+            onUserKeyDown: { [weak self] in
+                Task { @MainActor in
+                    self?.pendingRewriteDraftSession?.markUserIntervened()
+                }
             }
-        }
+        )
         self.hotkeyMonitor = monitor
         startHotkeyMonitor()
     }
@@ -252,6 +261,12 @@ final class AppState {
             scheduleCapsuleDismiss(after: 2.4)
             return
         }
+        guard permissions.accessibility else {
+            phase = .error(String(localized: "Accessibility permission required"))
+            capsuleController.show()
+            scheduleCapsuleDismiss(after: 2.6)
+            return
+        }
 
         let captured = ContextCapture.capture(
             overrides: appStyleRules,
@@ -316,7 +331,7 @@ final class AppState {
                 )
 
                 while !Task.isCancelled && self.streamingLoopRunning {
-                    try? await Task.sleep(for: .milliseconds(120))
+                    try? await Task.sleep(for: .milliseconds(80))
                     guard !Task.isCancelled && self.streamingLoopRunning else { break }
 
                     let chunk = self.audioRecorder.drainNewSamples()
@@ -326,7 +341,10 @@ final class AppState {
                             if update.transcriptChanged && !update.fullLiveTranscript.isEmpty {
                                 self.livePreviewText = update.fullLiveTranscript
                                 if let draft = self.liveDraftSession, self.streamingLoopRunning {
-                                    await draft.apply(targetText: update.fullLiveTranscript)
+                                    await draft.apply(
+                                        targetText: update.fullLiveTranscript,
+                                        allowLargeRewrite: false
+                                    )
                                 }
                             }
                         }
@@ -466,6 +484,13 @@ final class AppState {
         settingsSnapshot: AppSettings,
         draftSession: LiveDraftSession?
     ) async {
+        pendingRewriteDraftSession = draftSession
+        defer {
+            if pendingRewriteDraftSession === draftSession {
+                pendingRewriteDraftSession = nil
+            }
+        }
+
         guard !asr.text.isEmpty else {
             await draftSession?.cancel()
             resetIdleUI()
@@ -476,7 +501,7 @@ final class AppState {
             // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
             livePreviewText = asr.text
             if let draftSession {
-                await draftSession.apply(targetText: asr.text)
+                await draftSession.apply(targetText: asr.text, allowLargeRewrite: true)
             }
 
             var finalText = asr.text
@@ -506,9 +531,9 @@ final class AppState {
             }
 
             if let draftSession {
-                let replacedInPlace = await draftSession.apply(targetText: finalText)
+                let replacedInPlace = await draftSession.apply(targetText: finalText, allowLargeRewrite: true)
                 draftSession.finish()
-                if !replacedInPlace && draftSession.insertedText.isEmpty {
+                if !replacedInPlace && draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
                     TextInjector.inject(finalText)
                 }
             } else {

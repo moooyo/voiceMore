@@ -53,7 +53,8 @@ actor LocalASREngine {
         var chunker: StreamingVADChunker
         var pendingSamples: [Float] = []
         var completedTexts: [String] = []
-        var interimText: String = ""
+        var rawInterimText: String = ""
+        var displayInterimText: String = ""
         var lastInterimSampleCount: Int = 0
         var lastEmittedFullTranscript: String = ""
         var detectedLanguage: String?
@@ -61,8 +62,8 @@ actor LocalASREngine {
         var totalSpeechSamples: Int = 0
     }
 
-    private static let interimMinNewSamples = 14_400     // ~0.90 s of new audio before next interim pass
-    private static let interimMinTotalSamples = 9_600    // ~0.60 s minimum speech before first interim pass
+    private static let interimFirstPassSamples = 6_400     // ~0.40 s of speech before first live draft output
+    private static let interimMinNewSamples = 6_400        // ~0.40 s of new audio before next interim refresh
     private static let interimReuseToleranceSamples = 2_400 // ~0.15 s tolerance to reuse latest interim on release
 
     private var loadedID: String?
@@ -170,7 +171,7 @@ actor LocalASREngine {
             return StreamingProgressUpdate(
                 completedSegmentCount: active.completedTexts.count,
                 fullLiveTranscript: active.lastEmittedFullTranscript,
-                latestTranscript: active.interimText.isEmpty ? (active.completedTexts.last ?? "") : active.interimText,
+                latestTranscript: active.displayInterimText.isEmpty ? (active.completedTexts.last ?? "") : active.displayInterimText,
                 isSpeechActive: active.chunker.isCurrentlySpeaking,
                 transcriptChanged: false
             )
@@ -209,7 +210,8 @@ actor LocalASREngine {
                 if active.detectedLanguage == nil {
                     active.detectedLanguage = res.language
                 }
-                active.interimText = ""
+                active.rawInterimText = ""
+                active.displayInterimText = ""
                 active.lastInterimSampleCount = 0
                 committedInThisCall = true
             }
@@ -223,7 +225,10 @@ actor LocalASREngine {
         if active.enableInterimASR && !committedInThisCall {
             let liveSamples = active.chunker.currentSpeechSamples()
             let delta = liveSamples.count - active.lastInterimSampleCount
-            if liveSamples.count >= Self.interimMinTotalSamples && delta >= Self.interimMinNewSamples {
+            let threshold = active.lastInterimSampleCount == 0
+                ? Self.interimFirstPassSamples
+                : Self.interimMinNewSamples
+            if liveSamples.count >= Self.interimFirstPassSamples && delta >= threshold {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
                 let res = runModel(
                     samples: liveSamples,
@@ -232,7 +237,9 @@ actor LocalASREngine {
                 )
                 active.lastInterimSampleCount = liveSamples.count
                 if !res.text.isEmpty {
-                    active.interimText = res.text
+                    active.rawInterimText = res.text
+                    let stabilized = StreamingVADChunker.stripUnstableInterimTrailingPunctuation(res.text)
+                    active.displayInterimText = stabilized.isEmpty ? res.text : stabilized
                 }
                 if active.detectedLanguage == nil {
                     active.detectedLanguage = res.language
@@ -241,8 +248,8 @@ actor LocalASREngine {
         }
 
         var combinedParts = active.completedTexts
-        if !active.interimText.isEmpty {
-            combinedParts.append(active.interimText)
+        if !active.displayInterimText.isEmpty {
+            combinedParts.append(active.displayInterimText)
         }
         let fullTranscript = StreamingVADChunker.joinTranscripts(combinedParts)
         let changed = fullTranscript != active.lastEmittedFullTranscript
@@ -252,7 +259,7 @@ actor LocalASREngine {
         return StreamingProgressUpdate(
             completedSegmentCount: active.completedTexts.count,
             fullLiveTranscript: fullTranscript,
-            latestTranscript: active.interimText.isEmpty ? (active.completedTexts.last ?? "") : active.interimText,
+            latestTranscript: active.displayInterimText.isEmpty ? (active.completedTexts.last ?? "") : active.displayInterimText,
             isSpeechActive: active.chunker.isCurrentlySpeaking,
             transcriptChanged: changed
         )
@@ -286,17 +293,18 @@ actor LocalASREngine {
                 active.totalSpeechSamples += readySegment.count
                 if !res.text.isEmpty { active.completedTexts.append(res.text) }
                 if active.detectedLanguage == nil { active.detectedLanguage = res.language }
-                active.interimText = ""
+                active.rawInterimText = ""
+                active.displayInterimText = ""
                 active.lastInterimSampleCount = 0
             }
         }
 
         var tailMs = 0
         if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
-            // If an interim pass already transcribed essentially this exact tail, reuse it with 0 ms tail wait.
+            // If an interim pass already transcribed essentially this exact tail, reuse its full punctuated text with 0 ms tail wait.
             let sampleDelta = abs(tailSegment.count - active.lastInterimSampleCount)
-            if !active.interimText.isEmpty && sampleDelta <= Self.interimReuseToleranceSamples {
-                active.completedTexts.append(active.interimText)
+            if !active.rawInterimText.isEmpty && sampleDelta <= Self.interimReuseToleranceSamples {
+                active.completedTexts.append(active.rawInterimText)
                 active.totalSpeechSamples += tailSegment.count
             } else {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)

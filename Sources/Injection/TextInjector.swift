@@ -31,7 +31,7 @@ enum TextInjector {
 
         // Restore the user's previous clipboard after the target app finishes handling Cmd+V.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(260))
             guard pasteboard.changeCount == injectedChangeCount else { return }
             restoreSnapshot(snapshot, to: pasteboard)
         }
@@ -50,8 +50,9 @@ enum TextInjector {
         keyUp.flags = .maskCommand
         keyDown.setIntegerValueField(.eventSourceUserData, value: LiveDraftSession.syntheticEventMarker)
         keyUp.setIntegerValueField(.eventSourceUserData, value: LiveDraftSession.syntheticEventMarker)
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        // Post to .cgSessionEventTap: .privateState events are dropped by .cghidEventTap on modern macOS.
+        keyDown.post(tap: .cgSessionEventTap)
+        keyUp.post(tap: .cgSessionEventTap)
     }
 
     private static func captureSnapshot(from pasteboard: NSPasteboard) -> PasteboardSnapshot {
