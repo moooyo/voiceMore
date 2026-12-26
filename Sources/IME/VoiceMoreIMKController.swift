@@ -14,6 +14,7 @@ final class IMEBridgeCoordinator {
     private var currentMarkedText: String = ""
     private var lastAppliedSeq: Int = -1
     private var started = false
+    private var pendingNudgeRestore: DispatchWorkItem?
 
     private init() {}
 
@@ -50,6 +51,13 @@ final class IMEBridgeCoordinator {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
+        center.addObserver(
+            self,
+            selector: #selector(handleNudge(_:)),
+            name: IMEBridge.NotificationName.nudge,
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
         imeLogger.notice("IMEBridgeCoordinator started")
     }
 
@@ -76,6 +84,13 @@ final class IMEBridgeCoordinator {
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
+        post(
+            IMEBridge.NotificationName.ready,
+            userInfo: [
+                IMEBridge.Key.hasClient: false,
+                IMEBridge.Key.clientBundleID: ""
+            ]
+        )
     }
 
     func commitCurrentMarkedText(for controller: VoiceMoreIMKController) {
@@ -189,6 +204,36 @@ final class IMEBridgeCoordinator {
         activeSessionID = nil
         lastAppliedSeq = -1
         postAck(sessionID: sessionID, kind: "cancel", ok: true)
+    }
+
+    @objc private func handleNudge(_ notification: Notification) {
+        guard let pidNum = notification.userInfo?[IMEBridge.Key.targetPID] as? NSNumber else {
+            return
+        }
+        let targetPID = pid_t(pidNum.int32Value)
+        guard targetPID > 0,
+              targetPID != ProcessInfo.processInfo.processIdentifier,
+              let target = NSRunningApplication(processIdentifier: targetPID),
+              !target.isTerminated else {
+            return
+        }
+
+        // Work around macOS 14-27 HIToolbox CJK-to-CJK TISSelectInputSource bug (FB13405764):
+        // briefly activating this zero-window LSUIElement helper (~15ms) and cooperatively yielding
+        // activation back to the target app forces TSM/IMK to commit the newly selected input method
+        // without ever flashing Voice More's dashboard window.
+        pendingNudgeRestore?.cancel()
+        NSApp.activate(ignoringOtherApps: true)
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingNudgeRestore = nil
+            if let liveTarget = NSRunningApplication(processIdentifier: targetPID),
+               !liveTarget.isTerminated {
+                NSApp.yieldActivation(to: liveTarget)
+                liveTarget.activate()
+            }
+        }
+        pendingNudgeRestore = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(15), execute: work)
     }
 
     private func postAck(sessionID: String, kind: String, ok: Bool) {

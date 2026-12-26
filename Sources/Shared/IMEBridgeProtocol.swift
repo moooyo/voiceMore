@@ -23,6 +23,7 @@ enum IMEBridge {
         static let cancel = Notification.Name("com.voicemore.ime.cancel")
         static let ack = Notification.Name("com.voicemore.ime.ack")
         static let userInterrupted = Notification.Name("com.voicemore.ime.userInterrupted")
+        static let nudge = Notification.Name("com.voicemore.ime.nudge")
     }
 
     enum Key {
@@ -33,5 +34,6 @@ enum IMEBridge {
         static let ok = "ok"
         static let hasClient = "hasClient"
         static let clientBundleID = "clientBundleID"
+        static let targetPID = "targetPID"
     }
 }

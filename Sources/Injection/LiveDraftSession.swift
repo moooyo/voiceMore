@@ -91,7 +91,7 @@ final class LiveDraftSession {
         self.targetBundleID = context.bundleID
 
         if preferIME {
-            let bridge = IMELiveBridge { [weak self] in
+            let bridge = IMELiveBridge(targetPID: app.processIdentifier) { [weak self] in
                 self?.markUserIntervened()
             }
             self.imeBridge = bridge
@@ -141,6 +141,13 @@ final class LiveDraftSession {
             return false
         }
 
+        // Wait for any in-flight IME activation (including the brief 15ms zero-window nudge)
+        // before verifying the frontmost PID.
+        if let imeBridge, imeBridge.state == .activating {
+            _ = await imeBridge.ensureActive()
+            guard !isClosed, !hasUserIntervened else { return false }
+        }
+
         // Never delete or inject into a different app if the user switched focus mid-dictation.
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard frontPID == targetPID else {
@@ -149,7 +156,7 @@ final class LiveDraftSession {
         }
 
         // Path A: Native InputMethodKit underlined marked text (zero Backspace, zero clipboard mutation).
-        if let imeBridge, imeBridge.state == .activating || imeBridge.state == .active {
+        if let imeBridge, imeBridge.state == .active {
             if await imeBridge.updateMarkedText(targetText) {
                 usedIMEBackend = true
                 insertedText = targetText
@@ -194,14 +201,22 @@ final class LiveDraftSession {
             return false
         }
 
+        if let imeBridge, imeBridge.state == .activating {
+            _ = await imeBridge.ensureActive()
+            guard !isClosed, !hasUserIntervened else {
+                await finishAsync()
+                return false
+            }
+        }
+
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard frontPID == targetPID else {
             await finishAsync()
             return false
         }
 
-        if let imeBridge, imeBridge.state == .activating || imeBridge.state == .active {
-            if await imeBridge.ensureActive(), await imeBridge.commitText(finalText) {
+        if let imeBridge, imeBridge.state == .active {
+            if await imeBridge.commitText(finalText) {
                 usedIMEBackend = true
                 insertedText = finalText
                 finish()

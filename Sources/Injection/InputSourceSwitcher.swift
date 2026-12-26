@@ -191,6 +191,16 @@ enum InputSourceSwitcher {
         _ = TISSelectInputSource(source)
     }
 
+    /// Returns true if the given input source ID represents an IMK input method or input mode
+    /// (rather than a plain keyboard layout such as U.S. / ABC).
+    static func isInputMethod(id: String) -> Bool {
+        guard let source = findInputSource(id: id, includeAllInstalled: false),
+              let sourceType = stringProperty(source, kTISPropertyInputSourceType) else {
+            return false
+        }
+        return sourceType != (kTISTypeKeyboardLayout as String)
+    }
+
     static func openInputSourcesSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
             NSWorkspace.shared.open(url)

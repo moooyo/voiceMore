@@ -17,9 +17,11 @@ final class IMELiveBridge {
     }
 
     let sessionID: String = UUID().uuidString
+    private let targetPID: pid_t
     private(set) var state: State = .idle
     private var previousInputSourceID: String?
     private var didSwitchInputSource = false
+    private var didNudge = false
     private var sawClientReady = false
     private var sequence: Int = 0
     private var activationTask: Task<Bool, Never>?
@@ -29,7 +31,8 @@ final class IMELiveBridge {
     private let onUserInterrupted: () -> Void
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
-    init(onUserInterrupted: @escaping () -> Void) {
+    init(targetPID: pid_t = 0, onUserInterrupted: @escaping () -> Void) {
+        self.targetPID = targetPID
         self.onUserInterrupted = onUserInterrupted
     }
 
@@ -155,6 +158,7 @@ final class IMELiveBridge {
         await ensureIMEProcessRunning()
 
         sawClientReady = false
+        didNudge = false
         let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
         guard switched, !Task.isCancelled, state == .activating else {
             imeBridgeLogger.notice("Failed to select VoiceMoreIME; falling back to keyboard injection")
@@ -163,7 +167,30 @@ final class IMELiveBridge {
         }
         didSwitchInputSource = true
 
-        let hasClient = await waitForIMEClientReady(timeoutMs: 450)
+        // Allow any transient 1ms activate->deactivate bounce from CJK-to-CJK switching to settle
+        // before probing the active client.
+        try? await Task.sleep(for: .milliseconds(35))
+        guard !Task.isCancelled, state == .activating else {
+            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            return false
+        }
+
+        var hasClient = await probeClientReady(timeoutMs: 90)
+        if !hasClient, !Task.isCancelled, state == .activating {
+            let nudgePID = resolvedTargetPIDForActivation()
+            if nudgePID > 0 {
+                didNudge = true
+                imeBridgeLogger.notice("Direct IMK attach pending (CJK switch); requesting zero-window activation nudge")
+                post(
+                    IMEBridge.NotificationName.nudge,
+                    userInfo: [IMEBridge.Key.targetPID: NSNumber(value: nudgePID)]
+                )
+                try? await Task.sleep(for: .milliseconds(65))
+                if !Task.isCancelled, state == .activating {
+                    hasClient = await probeClientReady(timeoutMs: 360)
+                }
+            }
+        }
         guard hasClient, !Task.isCancelled, state == .activating else {
             imeBridgeLogger.notice("VoiceMoreIME client did not become ready within timeout; falling back")
             await teardownAndRestore(clearMarked: false, nextState: .fallback)
@@ -173,6 +200,38 @@ final class IMELiveBridge {
         state = .active
         imeBridgeLogger.notice("VoiceMoreIME active and attached to IMK client")
         return true
+    }
+
+    private func resolvedTargetPIDForActivation() -> pid_t {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let imePIDs = Set(
+            NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID)
+                .map(\.processIdentifier)
+        )
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        if targetPID > 0 {
+            guard frontPID == targetPID else { return 0 }
+            return targetPID
+        }
+        if frontPID > 0, frontPID != selfPID, !imePIDs.contains(frontPID) {
+            return frontPID
+        }
+        return 0
+    }
+
+    private func resolvedTargetPIDForRestore() -> pid_t {
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let imePIDs = Set(
+            NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID)
+                .map(\.processIdentifier)
+        )
+        if let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+           frontPID > 0,
+           frontPID != selfPID,
+           !imePIDs.contains(frontPID) {
+            return frontPID
+        }
+        return targetPID
     }
 
     private func ensureIMEProcessRunning() async {
@@ -189,15 +248,8 @@ final class IMELiveBridge {
         try? await Task.sleep(for: .milliseconds(120))
     }
 
-    private func waitForIMEClientReady(timeoutMs: Int) async -> Bool {
-        if sawClientReady {
-            return true
-        }
-        return await withCheckedContinuation { continuation in
-            if sawClientReady {
-                continuation.resume(returning: true)
-                return
-            }
+    private func probeClientReady(timeoutMs: Int) async -> Bool {
+        await withCheckedContinuation { continuation in
             self.readyContinuation = continuation
 
             post(
@@ -205,13 +257,15 @@ final class IMELiveBridge {
                 userInfo: [IMEBridge.Key.sessionID: self.sessionID]
             )
 
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(150))
-                guard let self, self.readyContinuation != nil else { return }
-                self.post(
-                    IMEBridge.NotificationName.ping,
-                    userInfo: [IMEBridge.Key.sessionID: self.sessionID]
-                )
+            if timeoutMs > 160 {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(140))
+                    guard let self, self.readyContinuation != nil else { return }
+                    self.post(
+                        IMEBridge.NotificationName.ping,
+                        userInfo: [IMEBridge.Key.sessionID: self.sessionID]
+                    )
+                }
             }
 
             Task { @MainActor [weak self] in
@@ -272,7 +326,18 @@ final class IMELiveBridge {
             didSwitchInputSource = false
             if let restoreID = previousInputSourceID {
                 _ = await InputSourceSwitcher.selectInputSource(id: restoreID)
+                if didNudge || InputSourceSwitcher.isInputMethod(id: restoreID) {
+                    let restoreTargetPID = resolvedTargetPIDForRestore()
+                    if restoreTargetPID > 0 {
+                        post(
+                            IMEBridge.NotificationName.nudge,
+                            userInfo: [IMEBridge.Key.targetPID: NSNumber(value: restoreTargetPID)]
+                        )
+                        try? await Task.sleep(for: .milliseconds(40))
+                    }
+                }
             }
+            didNudge = false
             InputSourceSwitcher.clearRestoreTarget()
         }
     }
@@ -288,9 +353,9 @@ final class IMELiveBridge {
         ) { [weak self] note in
             let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
             Task { @MainActor [weak self] in
-                guard let self, hasClient else { return }
-                self.sawClientReady = true
-                if let pending = self.readyContinuation {
+                guard let self else { return }
+                self.sawClientReady = hasClient
+                if hasClient, let pending = self.readyContinuation {
                     self.readyContinuation = nil
                     pending.resume(returning: true)
                 }
