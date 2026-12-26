@@ -121,6 +121,11 @@ private struct FloatingCapsuleView: View {
         case .recording(let locked):
             HStack(spacing: 8) {
                 WaveformBarsView(levels: appState.waveformLevels)
+                if appState.liveSegmentCount > 0 {
+                    Text("✓\(appState.liveSegmentCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.green)
+                }
                 if locked {
                     Text("LOCKED")
                         .font(.system(size: 10, weight: .bold))

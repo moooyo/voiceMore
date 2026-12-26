@@ -82,6 +82,7 @@ final class AudioRecorder: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let lock = NSLock()
     private var samples: [Float] = []
+    private var drainedCount: Int = 0
     private var isRecording = false
     private var converter: AVAudioConverter?
     private var targetFormat: AVAudioFormat?
@@ -108,6 +109,7 @@ final class AudioRecorder: @unchecked Sendable {
         lock.withLock {
             self.samples.removeAll(keepingCapacity: true)
             self.samples.reserveCapacity(Int(Self.targetSampleRate * 15))
+            self.drainedCount = 0
             self.isRecording = true
             self.converter = conv
             self.targetFormat = target
@@ -122,6 +124,39 @@ final class AudioRecorder: @unchecked Sendable {
         try engine.start()
     }
 
+    /// Incrementally returns newly captured 16 kHz mono samples since the previous drain call.
+    func drainNewSamples() -> [Float] {
+        lock.withLock {
+            guard drainedCount < samples.count else { return [] }
+            let slice = Array(samples[drainedCount..<samples.count])
+            drainedCount = samples.count
+            return slice
+        }
+    }
+
+    /// Stops recording and returns any undrained tail samples alongside total captured duration.
+    func stopAndDrainRemaining() -> (remainingSamples: [Float], totalDurationSeconds: Double) {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+
+        return lock.withLock {
+            isRecording = false
+            converter = nil
+            targetFormat = nil
+            levelHandler = nil
+            let totalDuration = Double(samples.count) / Self.targetSampleRate
+            let tail: [Float]
+            if drainedCount < samples.count {
+                tail = Array(samples[drainedCount..<samples.count])
+            } else {
+                tail = []
+            }
+            samples.removeAll(keepingCapacity: false)
+            drainedCount = 0
+            return (tail, totalDuration)
+        }
+    }
+
     func stop() -> RecordedAudio {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -133,6 +168,7 @@ final class AudioRecorder: @unchecked Sendable {
             levelHandler = nil
             let copy = samples
             samples.removeAll(keepingCapacity: false)
+            drainedCount = 0
             return copy
         }
 
@@ -152,6 +188,7 @@ final class AudioRecorder: @unchecked Sendable {
             targetFormat = nil
             levelHandler = nil
             samples.removeAll(keepingCapacity: false)
+            drainedCount = 0
         }
     }
 

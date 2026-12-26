@@ -78,6 +78,7 @@ struct ModelPreset: Identifiable, Hashable, Sendable {
 enum ModelCatalog {
     static let defaultASRID = "mlx-community/Qwen3-ASR-1.7B-8bit"
     static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
+    static let defaultVADID = "mlx-community/silero-vad"
 
     static let asrPresets: [ModelPreset] = [
         ModelPreset(
@@ -165,6 +166,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var triggerKey: TriggerKey = .leftFn
     var asrModelID: String = ModelCatalog.defaultASRID
     var llmModelID: String = ModelCatalog.defaultLLMID
+    var vadModelID: String = ModelCatalog.defaultVADID
+    var enableStreamingVAD: Bool = true
     var enableLLMRewrite: Bool = true
     var enableSelectionEdit: Bool = true
     var enableAutoPreload: Bool = true

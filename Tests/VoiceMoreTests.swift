@@ -182,4 +182,98 @@ final class VoiceMoreTests: XCTestCase {
         try store.clearHistory()
         XCTAssertTrue(try store.listHistory().isEmpty)
     }
+
+    // MARK: - StreamingVADChunker
+
+    func testStreamingVADCommitsOnNaturalPauseWithPreRoll() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.preRollFrames = 3
+        cfg.trailingPadFrames = 2
+        cfg.minSpeechFrames = 4
+        cfg.minCommitSpeechFrames = 6
+        cfg.commitSilenceFrames = 5
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let silentFrame = Array(repeating: Float(0.0), count: cfg.frameSize)
+        let speechFrame = Array(repeating: Float(0.2), count: cfg.frameSize)
+
+        // 4 silent frames before speech (pre-roll keeps last 3)
+        for _ in 0..<4 {
+            XCTAssertNil(chunker.push(frame: silentFrame, speechProbability: 0.05))
+        }
+        // 8 speech frames
+        for _ in 0..<8 {
+            XCTAssertNil(chunker.push(frame: speechFrame, speechProbability: 0.92))
+        }
+        // 4 silence frames (below commit threshold 5)
+        for _ in 0..<4 {
+            XCTAssertNil(chunker.push(frame: silentFrame, speechProbability: 0.05))
+        }
+        // 5th silence frame commits: 3 pre-roll + 8 speech + 2 trailing pad = 13 frames
+        let committed = chunker.push(frame: silentFrame, speechProbability: 0.05)
+        XCTAssertNotNil(committed)
+        XCTAssertEqual(committed?.count, 13 * cfg.frameSize)
+    }
+
+    func testStreamingVADDiscardsShortNoiseBurst() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.minSpeechFrames = 5
+        cfg.commitSilenceFrames = 3
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let frame = Array(repeating: Float(0.1), count: cfg.frameSize)
+        // Only 2 frames of click noise
+        XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.85))
+        XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.85))
+        // Followed by silence -> discarded, not emitted
+        for _ in 0..<4 {
+            XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.05))
+        }
+        XCTAssertNil(chunker.flush())
+    }
+
+    func testStreamingVADHardSplitsAtMaxSegmentFrames() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.preRollFrames = 0
+        cfg.maxSegmentFrames = 10
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let frame = Array(repeating: Float(0.2), count: cfg.frameSize)
+        var emitted: [Float]?
+        for _ in 0..<10 {
+            emitted = chunker.push(frame: frame, speechProbability: 0.95)
+        }
+        XCTAssertNotNil(emitted)
+        XCTAssertEqual(emitted?.count, 10 * cfg.frameSize)
+    }
+
+    func testStreamingVADFlushReturnsFinalTail() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.preRollFrames = 2
+        cfg.minSpeechFrames = 4
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let frame = Array(repeating: Float(0.15), count: cfg.frameSize)
+        for _ in 0..<5 {
+            XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.9))
+        }
+        let tail = chunker.flush()
+        XCTAssertEqual(tail?.count, 5 * cfg.frameSize)
+        XCTAssertNil(chunker.flush())
+    }
+
+    func testJoinTranscriptsHandlesCJKAndEnglishSpacing() {
+        XCTAssertEqual(
+            StreamingVADChunker.joinTranscripts(["明天下午开会，", "改到周四三点。"]),
+            "明天下午开会，改到周四三点。"
+        )
+        XCTAssertEqual(
+            StreamingVADChunker.joinTranscripts(["Hello world.", "Let us run tests."]),
+            "Hello world. Let us run tests."
+        )
+        XCTAssertEqual(
+            StreamingVADChunker.joinTranscripts(["我们用 Python", "跑一下测试"]),
+            "我们用 Python跑一下测试"
+        )
+    }
 }

@@ -28,6 +28,7 @@ final class AppState {
     var isHotkeyActive: Bool = false
 
     var asrLoaded: Bool = false
+    var vadLoaded: Bool = false
     var llmLoaded: Bool = false
     var isLoadingModels: Bool = false
     var modelStatusMessage: String = "Models not loaded"
@@ -35,6 +36,8 @@ final class AppState {
 
     var waveformLevels: [Float] = Array(repeating: 0.08, count: 16)
     var activeContext: CapturedContext?
+    var liveSegmentCount: Int = 0
+    var livePreviewText: String = ""
 
     var dictionaryEntries: [DictionaryEntry] = []
     var appStyleRules: [AppStyleRule] = []
@@ -50,6 +53,9 @@ final class AppState {
     private let capsuleController = FloatingCapsuleController()
     private var dismissTask: Task<Void, Never>?
     private var permissionTimer: Timer?
+    private var streamingTask: Task<Void, Never>?
+    private var streamingLoopRunning: Bool = false
+    private var usingStreamingForCurrentRecording: Bool = false
 
     init() {
         self.settings = AppSettings.load()
@@ -127,6 +133,7 @@ final class AppState {
         }
         if settings.asrModelID != oldASR {
             asrLoaded = false
+            vadLoaded = false
             Task { await asrEngine.unload() }
         }
         if settings.llmModelID != oldLLM {
@@ -145,6 +152,15 @@ final class AppState {
         defer { isLoadingModels = false }
 
         do {
+            if settings.enableStreamingVAD {
+                modelStatusMessage = "Loading Silero VAD…"
+                if case .idle = phase {
+                    phase = .loadingModels(modelStatusMessage)
+                }
+                try await asrEngine.loadVAD(modelID: settings.vadModelID)
+                vadLoaded = true
+            }
+
             modelStatusMessage = "Loading ASR (\(shortModelName(settings.asrModelID)))…"
             if case .idle = phase {
                 phase = .loadingModels(modelStatusMessage)
@@ -168,6 +184,7 @@ final class AppState {
 
             modelStatusMessage = "Ready · \(shortModelName(settings.asrModelID))"
                 + (settings.enableLLMRewrite ? " + \(shortModelName(settings.llmModelID))" : "")
+                + (vadLoaded ? " + SileroVAD" : "")
             if case .loadingModels = phase {
                 phase = .idle
             }
@@ -185,6 +202,7 @@ final class AppState {
         await asrEngine.unload()
         await llmEngine.unload()
         asrLoaded = false
+        vadLoaded = false
         llmLoaded = false
         llmDownloadProgress = 0
         modelStatusMessage = "Models unloaded from memory"
@@ -226,11 +244,14 @@ final class AppState {
             return
         }
 
-        activeContext = ContextCapture.capture(
+        let captured = ContextCapture.capture(
             overrides: appStyleRules,
             readSelection: settings.enableSelectionEdit
         )
+        activeContext = captured
         waveformLevels = Array(repeating: 0.08, count: 16)
+        liveSegmentCount = 0
+        livePreviewText = ""
 
         do {
             try audioRecorder.start { [weak self] level in
@@ -240,6 +261,14 @@ final class AppState {
             }
             phase = .recording(locked: locked)
             capsuleController.show()
+
+            // Start live SileroVAD chunked transcription if models are warm in memory.
+            if settings.enableStreamingVAD && asrLoaded && vadLoaded {
+                usingStreamingForCurrentRecording = true
+                startStreamingLoop(captured: captured)
+            } else {
+                usingStreamingForCurrentRecording = false
+            }
         } catch {
             lastError = error.localizedDescription
             phase = .error("Audio capture failed")
@@ -248,18 +277,74 @@ final class AppState {
         }
     }
 
+    private func startStreamingLoop(captured: CapturedContext) {
+        streamingTask?.cancel()
+        streamingLoopRunning = true
+
+        let modelID = settings.asrModelID
+        let vadID = settings.vadModelID
+        let forcedLang = settings.forcedLanguage
+        let asrContext = PromptBuilder.buildASRContext(
+            dictionary: dictionaryEntries,
+            context: captured
+        )
+
+        streamingTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.asrEngine.beginStreamingSession(
+                    modelID: modelID,
+                    vadModelID: vadID,
+                    baseContext: asrContext,
+                    forcedLanguage: forcedLang
+                )
+
+                while !Task.isCancelled && self.streamingLoopRunning {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled && self.streamingLoopRunning else { break }
+
+                    let chunk = self.audioRecorder.drainNewSamples()
+                    if !chunk.isEmpty {
+                        if let update = try await self.asrEngine.processStreamingSamples(chunk) {
+                            self.liveSegmentCount = update.completedSegmentCount
+                            if !update.latestTranscript.isEmpty {
+                                self.livePreviewText = update.latestTranscript
+                            }
+                        }
+                    }
+                }
+            } catch {
+                self.usingStreamingForCurrentRecording = false
+            }
+        }
+    }
+
     func cancelRecording() {
+        streamingLoopRunning = false
+        streamingTask?.cancel()
+        streamingTask = nil
+        usingStreamingForCurrentRecording = false
+
         audioRecorder.stopAndDiscard()
         activeContext = nil
+        liveSegmentCount = 0
+        livePreviewText = ""
         waveformLevels = Array(repeating: 0.08, count: 16)
         phase = .idle
         capsuleController.hide()
+
+        Task { await asrEngine.cancelStreamingSession() }
     }
 
     func commitRecording() {
         guard case .recording = phase else { return }
 
-        let recorded = audioRecorder.stop()
+        let useStreaming = usingStreamingForCurrentRecording
+        let activeStreamingTask = streamingTask
+        streamingLoopRunning = false
+        streamingTask = nil
+        usingStreamingForCurrentRecording = false
+
         let captured = activeContext ?? CapturedContext(
             bundleID: "",
             appName: "Unknown",
@@ -269,97 +354,157 @@ final class AppState {
             selectedText: ""
         )
 
-        // Ignore ultra-short accidental taps / pure silence (< 0.25s speech)
-        guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
-            phase = .idle
-            activeContext = nil
-            capsuleController.hide()
-            return
-        }
-
         let dictionarySnapshot = dictionaryEntries
         let settingsSnapshot = settings
 
-        phase = .transcribing
-        capsuleController.show()
+        if useStreaming {
+            let (remainingSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
+            guard totalDuration >= 0.25 else {
+                Task { await asrEngine.cancelStreamingSession() }
+                resetIdleUI()
+                return
+            }
 
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let asrContext = PromptBuilder.buildASRContext(
-                    dictionary: dictionarySnapshot,
-                    context: captured
-                )
-                let asr = try await asrEngine.transcribe(
-                    samples: recorded.samples,
-                    modelID: settingsSnapshot.asrModelID,
-                    context: asrContext,
-                    forcedLanguage: settingsSnapshot.forcedLanguage
-                )
-                self.asrLoaded = true
+            phase = .transcribing
+            capsuleController.show()
 
-                guard !asr.text.isEmpty else {
-                    self.phase = .idle
-                    self.activeContext = nil
-                    self.capsuleController.hide()
-                    return
-                }
+            Task { [weak self] in
+                guard let self else { return }
+                // Wait for any in-flight background VAD/ASR segment to finish cleanly.
+                await activeStreamingTask?.value
 
-                var finalText = asr.text
-                var llmMs = 0
-
-                if settingsSnapshot.enableLLMRewrite {
-                    self.phase = .rewriting
-                    let prompts = PromptBuilder.buildRewritePrompts(
-                        rawTranscript: asr.text,
-                        context: captured,
-                        dictionary: dictionarySnapshot,
-                        globalInstruction: settingsSnapshot.customGlobalInstruction
+                do {
+                    let asr = try await self.asrEngine.finishStreamingSession(remainingSamples: remainingSamples)
+                    await self.finishAfterASR(
+                        asr: asr,
+                        audioDuration: max(asr.speechDurationSeconds, totalDuration),
+                        captured: captured,
+                        dictionarySnapshot: dictionarySnapshot,
+                        settingsSnapshot: settingsSnapshot
                     )
-                    let llm = try await llmEngine.rewrite(
-                        prompts: prompts,
-                        modelID: settingsSnapshot.llmModelID
-                    ) { [weak self] progress in
-                        Task { @MainActor in
-                            self?.llmDownloadProgress = progress
-                        }
-                    }
-                    self.llmLoaded = true
-                    llmMs = llm.elapsedMs
-                    if !llm.text.isEmpty {
-                        finalText = llm.text
-                    }
+                } catch {
+                    self.handlePipelineError(error)
                 }
+            }
+        } else {
+            let recorded = audioRecorder.stop()
+            guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
+                resetIdleUI()
+                return
+            }
 
-                // Inject text into active app cursor / selection
-                TextInjector.inject(finalText)
+            phase = .transcribing
+            capsuleController.show()
 
-                // Persist local history
-                if let record = try? self.database?.appendHistory(
-                    appName: captured.appName,
-                    bundleID: captured.bundleID,
-                    mode: captured.effectiveMode,
-                    rawTranscript: asr.text,
-                    finalText: finalText,
-                    selectedText: captured.selectedText,
-                    asrMs: asr.elapsedMs,
-                    llmMs: llmMs,
-                    audioDurationSeconds: recorded.durationSeconds
-                ) {
-                    self.historyRecords.insert(record, at: 0)
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let asrContext = PromptBuilder.buildASRContext(
+                        dictionary: dictionarySnapshot,
+                        context: captured
+                    )
+                    let asr = try await self.asrEngine.transcribe(
+                        samples: recorded.samples,
+                        modelID: settingsSnapshot.asrModelID,
+                        context: asrContext,
+                        forcedLanguage: settingsSnapshot.forcedLanguage
+                    )
+                    self.asrLoaded = true
+                    await self.finishAfterASR(
+                        asr: asr,
+                        audioDuration: recorded.durationSeconds,
+                        captured: captured,
+                        dictionarySnapshot: dictionarySnapshot,
+                        settingsSnapshot: settingsSnapshot
+                    )
+                } catch {
+                    self.handlePipelineError(error)
                 }
-
-                let totalMs = asr.elapsedMs + llmMs
-                self.phase = .completed("\(totalMs) ms")
-                self.activeContext = nil
-                self.scheduleCapsuleDismiss(after: 1.0)
-            } catch {
-                self.lastError = error.localizedDescription
-                self.phase = .error("Failed: \(error.localizedDescription)")
-                self.activeContext = nil
-                self.scheduleCapsuleDismiss(after: 2.8)
             }
         }
+    }
+
+    private func finishAfterASR(
+        asr: ASRResult,
+        audioDuration: Double,
+        captured: CapturedContext,
+        dictionarySnapshot: [DictionaryEntry],
+        settingsSnapshot: AppSettings
+    ) async {
+        guard !asr.text.isEmpty else {
+            resetIdleUI()
+            return
+        }
+
+        do {
+            var finalText = asr.text
+            var llmMs = 0
+
+            if settingsSnapshot.enableLLMRewrite {
+                phase = .rewriting
+                let prompts = PromptBuilder.buildRewritePrompts(
+                    rawTranscript: asr.text,
+                    context: captured,
+                    dictionary: dictionarySnapshot,
+                    globalInstruction: settingsSnapshot.customGlobalInstruction
+                )
+                let llm = try await llmEngine.rewrite(
+                    prompts: prompts,
+                    modelID: settingsSnapshot.llmModelID
+                ) { [weak self] progress in
+                    Task { @MainActor in
+                        self?.llmDownloadProgress = progress
+                    }
+                }
+                llmLoaded = true
+                llmMs = llm.elapsedMs
+                if !llm.text.isEmpty {
+                    finalText = llm.text
+                }
+            }
+
+            TextInjector.inject(finalText)
+
+            if let record = try? database?.appendHistory(
+                appName: captured.appName,
+                bundleID: captured.bundleID,
+                mode: captured.effectiveMode,
+                rawTranscript: asr.text,
+                finalText: finalText,
+                selectedText: captured.selectedText,
+                asrMs: asr.tailElapsedMs,
+                llmMs: llmMs,
+                audioDurationSeconds: audioDuration
+            ) {
+                historyRecords.insert(record, at: 0)
+            }
+
+            let perceivedMs = asr.tailElapsedMs + llmMs
+            phase = .completed("\(perceivedMs) ms")
+            activeContext = nil
+            liveSegmentCount = 0
+            livePreviewText = ""
+            scheduleCapsuleDismiss(after: 1.0)
+        } catch {
+            handlePipelineError(error)
+        }
+    }
+
+    private func handlePipelineError(_ error: Error) {
+        lastError = error.localizedDescription
+        phase = .error("Failed: \(error.localizedDescription)")
+        activeContext = nil
+        liveSegmentCount = 0
+        livePreviewText = ""
+        scheduleCapsuleDismiss(after: 2.8)
+    }
+
+    private func resetIdleUI() {
+        phase = .idle
+        activeContext = nil
+        liveSegmentCount = 0
+        livePreviewText = ""
+        capsuleController.hide()
     }
 
     private func pushWaveformLevel(_ level: Float) {

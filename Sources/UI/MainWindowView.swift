@@ -153,6 +153,8 @@ private struct OverviewTabView: View {
                             .font(.subheadline.weight(.medium))
                         Text("LLM: \(appState.settings.llmModelID) \(appState.settings.enableLLMRewrite ? "" : "(Paused)")")
                             .font(.subheadline.weight(.medium))
+                        Text("VAD: \(appState.settings.vadModelID) \(appState.settings.enableStreamingVAD ? "(Live Streaming)" : "(Off)")")
+                            .font(.subheadline.weight(.medium))
                         Text(appState.modelStatusMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -586,6 +588,10 @@ private struct SettingsTabView: View {
             }
 
             Section("Behavior") {
+                Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
+                    get: { appState.settings.enableStreamingVAD },
+                    set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }
+                ))
                 Toggle("Enable Selection Voice Edit", isOn: Binding(
                     get: { appState.settings.enableSelectionEdit },
                     set: { val in appState.updateSettings { $0.enableSelectionEdit = val } }
