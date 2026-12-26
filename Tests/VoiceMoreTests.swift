@@ -276,4 +276,42 @@ final class VoiceMoreTests: XCTestCase {
             "我们用 Python跑一下测试"
         )
     }
+
+    func testStreamingVADCurrentSpeechSamples() {
+        var cfg = StreamingVADChunker.Config()
+        cfg.preRollFrames = 2
+        cfg.minSpeechFrames = 3
+        var chunker = StreamingVADChunker(config: cfg)
+
+        let frame = Array(repeating: Float(0.2), count: cfg.frameSize)
+        XCTAssertTrue(chunker.currentSpeechSamples().isEmpty)
+        _ = chunker.push(frame: frame, speechProbability: 0.9)
+        _ = chunker.push(frame: frame, speechProbability: 0.9)
+        XCTAssertTrue(chunker.currentSpeechSamples().isEmpty) // below minSpeechFrames
+        _ = chunker.push(frame: frame, speechProbability: 0.9)
+        XCTAssertEqual(chunker.currentSpeechSamples().count, 3 * cfg.frameSize)
+    }
+
+    // MARK: - DraftDiff
+
+    func testDraftDiffPureAppend() {
+        let diff = DraftDiff.compute(from: "明天下午", to: "明天下午三点开会")
+        XCTAssertEqual(diff.deleteGraphemes, 0)
+        XCTAssertEqual(diff.deleteUTF16, 0)
+        XCTAssertEqual(diff.deletedSuffix, "")
+        XCTAssertEqual(diff.insertText, "三点开会")
+    }
+
+    func testDraftDiffPolishRewriteAndEmojiUTF16() {
+        let raw = "嗯，明天周三，哦不对，周四开会🚀"
+        let polished = "明天周四开会。"
+        let diff = DraftDiff.compute(from: raw, to: polished)
+        XCTAssertEqual(diff.deleteGraphemes, raw.count)
+        XCTAssertEqual(diff.deleteUTF16, raw.utf16.count)
+        XCTAssertTrue(diff.deleteUTF16 > diff.deleteGraphemes) // 🚀 is 2 UTF-16 units, 1 grapheme
+        XCTAssertEqual(diff.insertText, polished)
+
+        let noop = DraftDiff.compute(from: polished, to: polished)
+        XCTAssertTrue(noop.isEmpty)
+    }
 }

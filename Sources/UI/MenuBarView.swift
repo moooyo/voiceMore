@@ -33,6 +33,13 @@ struct MenuBarView: View {
                     .font(.caption.weight(.semibold))
             }
 
+            Toggle("Live Type Draft & Polish", isOn: Binding(
+                get: { appState.settings.enableLiveCursorDraft },
+                set: { newValue in appState.updateSettings { $0.enableLiveCursorDraft = newValue } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             Toggle("AI Polish (Local LLM)", isOn: Binding(
                 get: { appState.settings.enableLLMRewrite },
                 set: { newValue in appState.updateSettings { $0.enableLLMRewrite = newValue } }

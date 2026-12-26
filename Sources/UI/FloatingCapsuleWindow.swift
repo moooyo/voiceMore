@@ -16,10 +16,10 @@ final class FloatingCapsuleController {
         if panel == nil {
             let contentView = FloatingCapsuleView(appState: appState)
             let hosting = NSHostingView(rootView: contentView)
-            hosting.frame = NSRect(x: 0, y: 0, width: 290, height: 54)
+            hosting.frame = NSRect(x: 0, y: 0, width: 460, height: 112)
 
             let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 290, height: 54),
+                contentRect: NSRect(x: 0, y: 0, width: 460, height: 112),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -28,7 +28,7 @@ final class FloatingCapsuleController {
             panel.level = .floating
             panel.backgroundColor = .clear
             panel.isOpaque = false
-            panel.hasShadow = true
+            panel.hasShadow = false
             panel.ignoresMouseEvents = true
             panel.hidesOnDeactivate = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -55,7 +55,7 @@ final class FloatingCapsuleController {
         let visible = screen.visibleFrame
         let size = panel.frame.size
         let x = visible.midX - size.width / 2
-        let y = visible.minY + 36
+        let y = visible.minY + 34
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 }
@@ -64,30 +64,75 @@ private struct FloatingCapsuleView: View {
     let appState: AppState
 
     var body: some View {
-        HStack(spacing: 12) {
-            statusLeading
-            statusCenter
-            if let badge = contextBadge {
-                Text(badge)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.white.opacity(0.14), in: Capsule())
+        VStack(spacing: 8) {
+            Spacer(minLength: 0)
+
+            if shouldShowLivePreview {
+                Text(trailingPreview)
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: 430)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.black.opacity(0.76))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.24), radius: 10, y: 4)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+
+            HStack(spacing: 12) {
+                statusLeading
+                statusCenter
+                if let badge = contextBadge {
+                    Text(badge)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.14), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minWidth: 210, maxWidth: 320, minHeight: 46)
+            .background(
+                Capsule()
+                    .fill(.black.opacity(0.84))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                    )
+            )
+            .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(minWidth: 210, maxWidth: 286, minHeight: 46)
-        .background(
-            Capsule()
-                .fill(.black.opacity(0.82))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+        .frame(width: 460, height: 112, alignment: .bottom)
+        .animation(.easeOut(duration: 0.14), value: appState.livePreviewText)
+    }
+
+    private var shouldShowLivePreview: Bool {
+        guard !appState.livePreviewText.isEmpty else { return false }
+        switch appState.phase {
+        case .recording, .transcribing, .rewriting:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private var trailingPreview: String {
+        let text = appState.livePreviewText
+        if text.count <= 68 {
+            return text
+        }
+        return "…" + String(text.suffix(66))
     }
 
     @ViewBuilder
@@ -146,7 +191,7 @@ private struct FloatingCapsuleView: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
         case .completed(let timing):
-            Text("Inserted · \(timing)")
+            Text("Polished · \(timing)")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.white)
         case .error(let msg):

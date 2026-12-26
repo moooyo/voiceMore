@@ -588,6 +588,10 @@ private struct SettingsTabView: View {
             }
 
             Section("Behavior") {
+                Toggle("Live Type Draft & Polish in Place", isOn: Binding(
+                    get: { appState.settings.enableLiveCursorDraft },
+                    set: { val in appState.updateSettings { $0.enableLiveCursorDraft = val } }
+                ))
                 Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
                     get: { appState.settings.enableStreamingVAD },
                     set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }

@@ -31,6 +31,18 @@ struct StreamingVADChunker: Sendable {
         inSpeech && consecutiveSilenceFrames < 4
     }
 
+    /// Snapshot of currently buffered uncommitted speech samples for live interim ASR preview.
+    func currentSpeechSamples() -> [Float] {
+        guard inSpeech, speechFrameCount >= config.minSpeechFrames else { return [] }
+        let total = currentFrames.reduce(0) { $0 + $1.count }
+        var flattened: [Float] = []
+        flattened.reserveCapacity(total)
+        for frame in currentFrames {
+            flattened.append(contentsOf: frame)
+        }
+        return flattened
+    }
+
     /// Feeds one 512-sample frame and its Silero VAD speech probability.
     /// Returns a finalized audio segment when a natural pause or max chunk limit is reached.
     mutating func push(frame: [Float], speechProbability: Float) -> [Float]? {

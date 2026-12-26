@@ -31,8 +31,10 @@ struct ASRResult: Sendable {
 
 struct StreamingProgressUpdate: Sendable {
     let completedSegmentCount: Int
+    let fullLiveTranscript: String
     let latestTranscript: String
     let isSpeechActive: Bool
+    let transcriptChanged: Bool
 }
 
 /// Owns both SileroVAD and the local MLX ASR model on a single actor so all MLX Metal operations serialize safely.
@@ -46,14 +48,22 @@ actor LocalASREngine {
         let modelID: String
         let baseContext: String
         let forcedLanguage: String?
+        let enableInterimASR: Bool
         var vadState: SileroVADStreamingState
         var chunker: StreamingVADChunker
         var pendingSamples: [Float] = []
         var completedTexts: [String] = []
+        var interimText: String = ""
+        var lastInterimSampleCount: Int = 0
+        var lastEmittedFullTranscript: String = ""
         var detectedLanguage: String?
         var totalAsrMs: Int = 0
         var totalSpeechSamples: Int = 0
     }
+
+    private static let interimMinNewSamples = 14_400     // ~0.90 s of new audio before next interim pass
+    private static let interimMinTotalSamples = 9_600    // ~0.60 s minimum speech before first interim pass
+    private static let interimReuseToleranceSamples = 2_400 // ~0.15 s tolerance to reuse latest interim on release
 
     private var loadedID: String?
     private var model: LoadedModel?
@@ -126,13 +136,14 @@ actor LocalASREngine {
         )
     }
 
-    // MARK: - Live SileroVAD Streaming Transcription
+    // MARK: - Live SileroVAD Streaming Transcription (Committed + Interim)
 
     func beginStreamingSession(
         modelID: String,
         vadModelID: String,
         baseContext: String,
-        forcedLanguage: String?
+        forcedLanguage: String?,
+        enableInterimASR: Bool = true
     ) async throws {
         try await load(modelID: modelID)
         try await loadVAD(modelID: vadModelID)
@@ -143,6 +154,7 @@ actor LocalASREngine {
             modelID: modelID,
             baseContext: baseContext,
             forcedLanguage: forcedLanguage,
+            enableInterimASR: enableInterimASR,
             vadState: initialState,
             chunker: StreamingVADChunker()
         )
@@ -157,14 +169,17 @@ actor LocalASREngine {
         guard !newSamples.isEmpty else {
             return StreamingProgressUpdate(
                 completedSegmentCount: active.completedTexts.count,
-                latestTranscript: active.completedTexts.last ?? "",
-                isSpeechActive: active.chunker.isCurrentlySpeaking
+                fullLiveTranscript: active.lastEmittedFullTranscript,
+                latestTranscript: active.interimText.isEmpty ? (active.completedTexts.last ?? "") : active.interimText,
+                isSpeechActive: active.chunker.isCurrentlySpeaking,
+                transcriptChanged: false
             )
         }
 
         active.pendingSamples.append(contentsOf: newSamples)
         let frameSize = active.chunker.config.frameSize
         var offset = 0
+        var committedInThisCall = false
 
         while offset + frameSize <= active.pendingSamples.count {
             let frame = Array(active.pendingSamples[offset..<(offset + frameSize)])
@@ -194,6 +209,9 @@ actor LocalASREngine {
                 if active.detectedLanguage == nil {
                     active.detectedLanguage = res.language
                 }
+                active.interimText = ""
+                active.lastInterimSampleCount = 0
+                committedInThisCall = true
             }
         }
 
@@ -201,11 +219,42 @@ actor LocalASREngine {
             active.pendingSamples.removeFirst(offset)
         }
 
+        // Run a fast interim ASR pass on the currently spoken uncommitted sentence so text appears live while speaking.
+        if active.enableInterimASR && !committedInThisCall {
+            let liveSamples = active.chunker.currentSpeechSamples()
+            let delta = liveSamples.count - active.lastInterimSampleCount
+            if liveSamples.count >= Self.interimMinTotalSamples && delta >= Self.interimMinNewSamples {
+                let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+                let res = runModel(
+                    samples: liveSamples,
+                    context: ctx,
+                    forcedLanguage: active.forcedLanguage
+                )
+                active.lastInterimSampleCount = liveSamples.count
+                if !res.text.isEmpty {
+                    active.interimText = res.text
+                }
+                if active.detectedLanguage == nil {
+                    active.detectedLanguage = res.language
+                }
+            }
+        }
+
+        var combinedParts = active.completedTexts
+        if !active.interimText.isEmpty {
+            combinedParts.append(active.interimText)
+        }
+        let fullTranscript = StreamingVADChunker.joinTranscripts(combinedParts)
+        let changed = fullTranscript != active.lastEmittedFullTranscript
+        active.lastEmittedFullTranscript = fullTranscript
+
         session = active
         return StreamingProgressUpdate(
             completedSegmentCount: active.completedTexts.count,
-            latestTranscript: active.completedTexts.last ?? "",
-            isSpeechActive: active.chunker.isCurrentlySpeaking
+            fullLiveTranscript: fullTranscript,
+            latestTranscript: active.interimText.isEmpty ? (active.completedTexts.last ?? "") : active.interimText,
+            isSpeechActive: active.chunker.isCurrentlySpeaking,
+            transcriptChanged: changed
         )
     }
 
@@ -219,7 +268,6 @@ actor LocalASREngine {
         }
         session = nil
 
-        // Feed a zero-padded final partial frame if we have >= half a frame left
         let frameSize = active.chunker.config.frameSize
         if active.pendingSamples.count >= frameSize / 2, let vadModel {
             var padded = active.pendingSamples
@@ -238,25 +286,34 @@ actor LocalASREngine {
                 active.totalSpeechSamples += readySegment.count
                 if !res.text.isEmpty { active.completedTexts.append(res.text) }
                 if active.detectedLanguage == nil { active.detectedLanguage = res.language }
+                active.interimText = ""
+                active.lastInterimSampleCount = 0
             }
         }
 
         var tailMs = 0
         if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
-            let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-            let res = runModel(
-                samples: tailSegment,
-                context: ctx,
-                forcedLanguage: active.forcedLanguage
-            )
-            tailMs = res.elapsedMs
-            active.totalAsrMs += res.elapsedMs
-            active.totalSpeechSamples += tailSegment.count
-            if !res.text.isEmpty {
-                active.completedTexts.append(res.text)
-            }
-            if active.detectedLanguage == nil {
-                active.detectedLanguage = res.language
+            // If an interim pass already transcribed essentially this exact tail, reuse it with 0 ms tail wait.
+            let sampleDelta = abs(tailSegment.count - active.lastInterimSampleCount)
+            if !active.interimText.isEmpty && sampleDelta <= Self.interimReuseToleranceSamples {
+                active.completedTexts.append(active.interimText)
+                active.totalSpeechSamples += tailSegment.count
+            } else {
+                let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+                let res = runModel(
+                    samples: tailSegment,
+                    context: ctx,
+                    forcedLanguage: active.forcedLanguage
+                )
+                tailMs = res.elapsedMs
+                active.totalAsrMs += res.elapsedMs
+                active.totalSpeechSamples += tailSegment.count
+                if !res.text.isEmpty {
+                    active.completedTexts.append(res.text)
+                }
+                if active.detectedLanguage == nil {
+                    active.detectedLanguage = res.language
+                }
             }
         }
 

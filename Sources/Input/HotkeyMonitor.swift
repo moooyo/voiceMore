@@ -181,6 +181,11 @@ final class HotkeyMonitor: @unchecked Sendable {
             return
         }
 
+        // Ignore synthetic keystrokes injected by Voice More itself while the user holds Left Fn.
+        if event.getIntegerValueField(.eventSourceUserData) == LiveDraftSession.syntheticEventMarker {
+            return
+        }
+
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let now = ProcessInfo.processInfo.systemUptime
 

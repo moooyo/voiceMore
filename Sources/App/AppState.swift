@@ -56,6 +56,7 @@ final class AppState {
     private var streamingTask: Task<Void, Never>?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
+    private var liveDraftSession: LiveDraftSession?
 
     init() {
         self.settings = AppSettings.load()
@@ -262,7 +263,13 @@ final class AppState {
             phase = .recording(locked: locked)
             capsuleController.show()
 
-            // Start live SileroVAD chunked transcription if models are warm in memory.
+            if settings.enableLiveCursorDraft {
+                liveDraftSession = LiveDraftSession(context: captured)
+            } else {
+                liveDraftSession = nil
+            }
+
+            // Start live SileroVAD chunked + interim transcription if models are warm in memory.
             if settings.enableStreamingVAD && asrLoaded && vadLoaded {
                 usingStreamingForCurrentRecording = true
                 startStreamingLoop(captured: captured)
@@ -296,7 +303,8 @@ final class AppState {
                     modelID: modelID,
                     vadModelID: vadID,
                     baseContext: asrContext,
-                    forcedLanguage: forcedLang
+                    forcedLanguage: forcedLang,
+                    enableInterimASR: true
                 )
 
                 while !Task.isCancelled && self.streamingLoopRunning {
@@ -307,8 +315,11 @@ final class AppState {
                     if !chunk.isEmpty {
                         if let update = try await self.asrEngine.processStreamingSamples(chunk) {
                             self.liveSegmentCount = update.completedSegmentCount
-                            if !update.latestTranscript.isEmpty {
-                                self.livePreviewText = update.latestTranscript
+                            if update.transcriptChanged && !update.fullLiveTranscript.isEmpty {
+                                self.livePreviewText = update.fullLiveTranscript
+                                if let draft = self.liveDraftSession, self.streamingLoopRunning {
+                                    await draft.apply(targetText: update.fullLiveTranscript)
+                                }
                             }
                         }
                     }
@@ -325,6 +336,9 @@ final class AppState {
         streamingTask = nil
         usingStreamingForCurrentRecording = false
 
+        let draft = liveDraftSession
+        liveDraftSession = nil
+
         audioRecorder.stopAndDiscard()
         activeContext = nil
         liveSegmentCount = 0
@@ -333,7 +347,10 @@ final class AppState {
         phase = .idle
         capsuleController.hide()
 
-        Task { await asrEngine.cancelStreamingSession() }
+        Task {
+            await draft?.cancel()
+            await asrEngine.cancelStreamingSession()
+        }
     }
 
     func commitRecording() {
@@ -341,9 +358,11 @@ final class AppState {
 
         let useStreaming = usingStreamingForCurrentRecording
         let activeStreamingTask = streamingTask
+        let activeDraft = liveDraftSession
         streamingLoopRunning = false
         streamingTask = nil
         usingStreamingForCurrentRecording = false
+        liveDraftSession = nil
 
         let captured = activeContext ?? CapturedContext(
             bundleID: "",
@@ -360,7 +379,10 @@ final class AppState {
         if useStreaming {
             let (remainingSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
             guard totalDuration >= 0.25 else {
-                Task { await asrEngine.cancelStreamingSession() }
+                Task {
+                    await activeDraft?.cancel()
+                    await asrEngine.cancelStreamingSession()
+                }
                 resetIdleUI()
                 return
             }
@@ -370,7 +392,6 @@ final class AppState {
 
             Task { [weak self] in
                 guard let self else { return }
-                // Wait for any in-flight background VAD/ASR segment to finish cleanly.
                 await activeStreamingTask?.value
 
                 do {
@@ -380,15 +401,18 @@ final class AppState {
                         audioDuration: max(asr.speechDurationSeconds, totalDuration),
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
-                        settingsSnapshot: settingsSnapshot
+                        settingsSnapshot: settingsSnapshot,
+                        draftSession: activeDraft
                     )
                 } catch {
+                    await activeDraft?.cancel()
                     self.handlePipelineError(error)
                 }
             }
         } else {
             let recorded = audioRecorder.stop()
             guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
+                Task { await activeDraft?.cancel() }
                 resetIdleUI()
                 return
             }
@@ -415,9 +439,11 @@ final class AppState {
                         audioDuration: recorded.durationSeconds,
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
-                        settingsSnapshot: settingsSnapshot
+                        settingsSnapshot: settingsSnapshot,
+                        draftSession: activeDraft
                     )
                 } catch {
+                    await activeDraft?.cancel()
                     self.handlePipelineError(error)
                 }
             }
@@ -429,14 +455,22 @@ final class AppState {
         audioDuration: Double,
         captured: CapturedContext,
         dictionarySnapshot: [DictionaryEntry],
-        settingsSnapshot: AppSettings
+        settingsSnapshot: AppSettings,
+        draftSession: LiveDraftSession?
     ) async {
         guard !asr.text.isEmpty else {
+            await draftSession?.cancel()
             resetIdleUI()
             return
         }
 
         do {
+            // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
+            livePreviewText = asr.text
+            if let draftSession {
+                await draftSession.apply(targetText: asr.text)
+            }
+
             var finalText = asr.text
             var llmMs = 0
 
@@ -463,7 +497,15 @@ final class AppState {
                 }
             }
 
-            TextInjector.inject(finalText)
+            if let draftSession {
+                let replacedInPlace = await draftSession.apply(targetText: finalText)
+                draftSession.finish()
+                if !replacedInPlace && draftSession.insertedText.isEmpty {
+                    TextInjector.inject(finalText)
+                }
+            } else {
+                TextInjector.inject(finalText)
+            }
 
             if let record = try? database?.appendHistory(
                 appName: captured.appName,
@@ -486,6 +528,7 @@ final class AppState {
             livePreviewText = ""
             scheduleCapsuleDismiss(after: 1.0)
         } catch {
+            draftSession?.finish()
             handlePipelineError(error)
         }
     }

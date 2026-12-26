@@ -38,7 +38,7 @@ enum TextInjector {
     }
 
     private static func postCommandV() {
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        guard let source = CGEventSource(stateID: .privateState) else { return }
         let vKeyCode = CGKeyCode(kVK_ANSI_V)
 
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
@@ -48,6 +48,8 @@ enum TextInjector {
 
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        keyDown.setIntegerValueField(.eventSourceUserData, value: LiveDraftSession.syntheticEventMarker)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: LiveDraftSession.syntheticEventMarker)
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
     }

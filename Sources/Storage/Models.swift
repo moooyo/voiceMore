@@ -168,6 +168,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var llmModelID: String = ModelCatalog.defaultLLMID
     var vadModelID: String = ModelCatalog.defaultVADID
     var enableStreamingVAD: Bool = true
+    var enableLiveCursorDraft: Bool = true
     var enableLLMRewrite: Bool = true
     var enableSelectionEdit: Bool = true
     var enableAutoPreload: Bool = true
@@ -175,6 +176,23 @@ struct AppSettings: Codable, Equatable, Sendable {
     var customGlobalInstruction: String = ""
 
     private static let defaultsKey = "VoiceMore.AppSettings.v1"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        triggerKey = try c.decodeIfPresent(TriggerKey.self, forKey: .triggerKey) ?? .leftFn
+        asrModelID = try c.decodeIfPresent(String.self, forKey: .asrModelID) ?? ModelCatalog.defaultASRID
+        llmModelID = try c.decodeIfPresent(String.self, forKey: .llmModelID) ?? ModelCatalog.defaultLLMID
+        vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID
+        enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true
+        enableLiveCursorDraft = try c.decodeIfPresent(Bool.self, forKey: .enableLiveCursorDraft) ?? true
+        enableLLMRewrite = try c.decodeIfPresent(Bool.self, forKey: .enableLLMRewrite) ?? true
+        enableSelectionEdit = try c.decodeIfPresent(Bool.self, forKey: .enableSelectionEdit) ?? true
+        enableAutoPreload = try c.decodeIfPresent(Bool.self, forKey: .enableAutoPreload) ?? true
+        forcedLanguage = try c.decodeIfPresent(String.self, forKey: .forcedLanguage) ?? ""
+        customGlobalInstruction = try c.decodeIfPresent(String.self, forKey: .customGlobalInstruction) ?? ""
+    }
 
     static func load() -> AppSettings {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
