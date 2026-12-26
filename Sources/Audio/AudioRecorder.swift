@@ -225,8 +225,8 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    /// Stops recording and returns any undrained tail samples alongside total captured duration.
-    func stopAndDrainRemaining() -> (remainingSamples: [Float], totalDurationSeconds: Double) {
+    /// Stops recording and returns any undrained tail samples alongside the full captured buffer and duration.
+    func stopAndDrainRemaining() -> (remainingSamples: [Float], allSamples: [Float], totalDurationSeconds: Double) {
         tearDownEngine()
 
         return lock.withLock {
@@ -237,6 +237,7 @@ final class AudioRecorder: @unchecked Sendable {
             targetFormat = nil
             levelHandler = nil
             let totalDuration = Double(samples.count) / Self.targetSampleRate
+            let allCopy = samples
             let tail: [Float]
             if drainedCount < samples.count {
                 tail = Array(samples[drainedCount..<samples.count])
@@ -245,7 +246,7 @@ final class AudioRecorder: @unchecked Sendable {
             }
             samples.removeAll(keepingCapacity: false)
             drainedCount = 0
-            return (tail, totalDuration)
+            return (tail, allCopy, totalDuration)
         }
     }
 

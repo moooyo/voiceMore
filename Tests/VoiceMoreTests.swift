@@ -749,4 +749,193 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(followUpPrompts.user.contains("<current_draft>"))
         XCTAssertTrue(followUpPrompts.user.contains("Round 1 instruction: 改正式一点"))
     }
+
+    // MARK: - Wave 3: Audio Archive, Retention Pruning, Dictionary CSV, Auto-Learn & Style Learner
+
+    func testAudioArchiveStoreRoundTripAndDiskBudgetEviction() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("VoiceMoreAudioArchiveTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let archive = try AudioArchiveStore(directoryURL: tempDir)
+        // Generate 0.5 s of 440 Hz sine wave at 16 kHz
+        let sampleCount = 8_000
+        let sine: [Float] = (0..<sampleCount).map { i in
+            sin(Float(i) * 2.0 * Float.pi * 440.0 / 16_000.0) * 0.25
+        }
+
+        let file1 = try archive.save(samples: sine, sampleRate: 16_000, maxDiskBytes: 50_000_000)
+        XCTAssertTrue(file1.hasSuffix(".m4a"))
+        XCTAssertNotNil(archive.fileURL(for: file1))
+
+        let decoded = try archive.loadSamples16kMono(filename: file1)
+        XCTAssertGreaterThan(decoded.count, sampleCount / 2)
+
+        // Backdate file1 so budget eviction removes file1 when file2 is saved under tiny budget.
+        let file1URL = try XCTUnwrap(archive.fileURL(for: file1))
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: file1URL.path)
+
+        let file2 = try archive.save(samples: sine, sampleRate: 16_000, maxDiskBytes: 1)
+        XCTAssertNil(archive.fileURL(for: file1))
+        XCTAssertNotNil(archive.fileURL(for: file2))
+    }
+
+    func testDatabaseUpdateAndRetentionPruning() throws {
+        let store = try DatabaseStore(path: ":memory:")
+
+        var entry = try store.addDictionaryEntry(
+            spokenForm: "派森",
+            writtenForm: "Python",
+            notes: "",
+            source: .autoLearned,
+            category: "Tech"
+        )
+        entry.notes = "Language"
+        entry.writtenForm = "Python3"
+        try store.updateDictionaryEntry(entry)
+        let loaded = try XCTUnwrap(try store.listDictionaryEntries().first)
+        XCTAssertEqual(loaded.writtenForm, "Python3")
+        XCTAssertEqual(loaded.source, .autoLearned)
+        XCTAssertEqual(loaded.category, "Tech")
+
+        let oldDate = Date(timeIntervalSinceNow: -10 * 86_400)
+        let oldRec = try store.appendHistory(
+            appName: "Mail",
+            bundleID: "com.apple.mail",
+            mode: .dictation,
+            rawTranscript: "old raw",
+            finalText: "old final",
+            selectedText: "",
+            asrMs: 100,
+            llmMs: 150,
+            audioDurationSeconds: 2.0,
+            audioFile: "old.m4a",
+            createdAt: oldDate
+        )
+        let freshRec = try store.appendHistory(
+            appName: "Notes",
+            bundleID: "com.apple.Notes",
+            mode: .dictation,
+            rawTranscript: "new raw",
+            finalText: "new final",
+            selectedText: "",
+            asrMs: 90,
+            llmMs: 110,
+            audioDurationSeconds: 1.5,
+            audioFile: "new.m4a"
+        )
+
+        try store.updateHistoryResult(
+            id: freshRec.id,
+            rawTranscript: "retried raw",
+            finalText: "retried final",
+            asrMs: 85,
+            llmMs: 95
+        )
+        let prunedAudio = try store.pruneHistory(olderThan: Date(timeIntervalSinceNow: -7 * 86_400))
+        XCTAssertEqual(prunedAudio, ["old.m4a"])
+
+        let remaining = try store.listHistory()
+        XCTAssertEqual(remaining.count, 1)
+        XCTAssertEqual(remaining[0].id, freshRec.id)
+        XCTAssertNotEqual(remaining[0].id, oldRec.id)
+        XCTAssertEqual(remaining[0].finalText, "retried final")
+    }
+
+    func testDictionaryCSVRoundTripAndFlexibleParsing() {
+        let entries = [
+            DictionaryEntry(id: 1, spokenForm: "库伯内提斯", writtenForm: "Kubernetes", notes: "K8s, ops", createdAt: .now, source: .manual, category: "Tech"),
+            DictionaryEntry(id: 2, spokenForm: "", writtenForm: "VoiceMore", notes: "", createdAt: .now, source: .autoLearned, category: "Product")
+        ]
+        let csv = DictionaryCSV.export(entries: entries)
+        let parsed = DictionaryCSV.parse(csv)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertEqual(parsed[0].spokenForm, "库伯内提斯")
+        XCTAssertEqual(parsed[0].writtenForm, "Kubernetes")
+        XCTAssertEqual(parsed[0].notes, "K8s, ops")
+        XCTAssertEqual(parsed[1].writtenForm, "VoiceMore")
+
+        // Single-column simple word list
+        let simple = DictionaryCSV.parse("Anthropic\nSileroVAD\n")
+        XCTAssertEqual(simple.map(\.writtenForm), ["Anthropic", "SileroVAD"])
+    }
+
+    func testCorrectionExtractorLearnsTightSpellingFixesAndIgnoresNoise() {
+        let c1 = CorrectionExtractor.extractCorrections(
+            inserted: "明天我们用 voice more 跑一下测试",
+            fieldValueAfterEdit: "明天我们用 VoiceMore 跑一下测试"
+        )
+        XCTAssertEqual(c1, [LearnedCorrection(spokenForm: "voice more", writtenForm: "VoiceMore")])
+
+        let c2 = CorrectionExtractor.extractCorrections(
+            inserted: "下午找王小名确认方案",
+            fieldValueAfterEdit: "下午找王小明确认方案"
+        )
+        // Single-char writtenForm (<2 chars) is filtered out to avoid noisy 1-char replacements
+        XCTAssertTrue(c2.isEmpty)
+
+        let c3 = CorrectionExtractor.extractCorrections(
+            inserted: "请部署到库伯内提斯集群。",
+            fieldValueAfterEdit: "请部署到Kubernetes集群。"
+        )
+        XCTAssertEqual(c3, [LearnedCorrection(spokenForm: "库伯内提斯", writtenForm: "Kubernetes")])
+
+        // Unchanged text or pure number changes should not be learned
+        XCTAssertTrue(CorrectionExtractor.extractCorrections(
+            inserted: "周三下午30点开会",
+            fieldValueAfterEdit: "周三下午40点开会"
+        ).isEmpty)
+        XCTAssertTrue(CorrectionExtractor.extractCorrections(
+            inserted: "完全没改的句子",
+            fieldValueAfterEdit: "前面有别的内容 完全没改的句子"
+        ).isEmpty)
+    }
+
+    func testStyleLearnerBaselineAndJSONDistillation() throws {
+        let records = (0..<12).map { idx in
+            DictationRecord(
+                id: Int64(idx + 1),
+                createdAt: .now,
+                appName: "Mail",
+                bundleID: "com.apple.mail",
+                mode: .dictation,
+                rawTranscript: "请帮我看一下这个 PR",
+                finalText: "请帮我看一下这个 PR，谢谢。",
+                selectedText: "",
+                asrMs: 120,
+                llmMs: 150,
+                audioDurationSeconds: 2.0
+            )
+        }
+        let baseline = StyleLearner.analyzeBaseline(records: records, existing: PersonalStyleProfile(), overrides: [])
+        XCTAssertEqual(baseline.analyzedRecordCount, 12)
+        XCTAssertGreaterThan(baseline.matchProgress, 0.1)
+        XCTAssertTrue(StyleLearner.shouldTriggerAutoDistillation(totalDictations: 12, lastAnalyzedCount: 0))
+        XCTAssertFalse(StyleLearner.shouldTriggerAutoDistillation(totalDictations: 20, lastAnalyzedCount: 12))
+
+        let rawJSON = """
+        <think>analyzing</think>
+        {"formality": 0.72, "conciseness": 0.81, "summary": "Polite, concise technical Chinese with preserved English identifiers.", "traits": ["Concise", "Polite", "ZH/EN Tech"]}
+        """
+        let distilled = try XCTUnwrap(StyleLearner.parseDistilledJSON(rawJSON, into: baseline))
+        XCTAssertEqual(distilled.formalityScore, 0.72, accuracy: 0.001)
+        XCTAssertEqual(distilled.concisenessScore, 0.81, accuracy: 0.001)
+        XCTAssertEqual(distilled.traits, ["Concise", "Polite", "ZH/EN Tech"])
+
+        let ctx = CapturedContext(
+            bundleID: "com.apple.mail",
+            appName: "Mail",
+            windowTitle: "",
+            scene: .email,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let prompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "测试",
+            context: ctx,
+            dictionary: [],
+            personalStyleSummary: distilled.styleSummary
+        )
+        XCTAssertTrue(prompts.system.contains("Learned personal style: Polite, concise technical Chinese"))
+    }
 }

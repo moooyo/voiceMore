@@ -36,9 +36,14 @@ enum PromptBuilder {
         context: CapturedContext,
         dictionary: [DictionaryEntry],
         globalInstruction: String = "",
-        selectionPriorTurns: [SelectionEditTurn] = []
+        selectionPriorTurns: [SelectionEditTurn] = [],
+        personalStyleSummary: String = ""
     ) -> RewritePrompts {
-        let styleBlock = buildStyleBlock(context: context, globalInstruction: globalInstruction)
+        let styleBlock = buildStyleBlock(
+            context: context,
+            globalInstruction: globalInstruction,
+            personalStyleSummary: personalStyleSummary
+        )
         let dictBlock = buildDictionaryBlock(dictionary: dictionary)
 
         switch context.effectiveMode {
@@ -174,7 +179,11 @@ enum PromptBuilder {
         return text
     }
 
-    private static func buildStyleBlock(context: CapturedContext, globalInstruction: String) -> String {
+    private static func buildStyleBlock(
+        context: CapturedContext,
+        globalInstruction: String,
+        personalStyleSummary: String = ""
+    ) -> String {
         var lines: [String] = [
             "Active app: \(context.appName) (scene: \(context.scene.promptName))",
             "Style guideline: \(context.scene.defaultStyleInstruction)"
@@ -182,6 +191,10 @@ enum PromptBuilder {
         let title = context.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty {
             lines.append("Window title: \(String(title.prefix(80)))")
+        }
+        let personal = personalStyleSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !personal.isEmpty {
+            lines.append("Learned personal style: \(personal)")
         }
         let custom = context.customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty {

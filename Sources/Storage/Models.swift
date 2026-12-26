@@ -171,12 +171,63 @@ enum DictationMode: String, Codable, Sendable {
     case translation
 }
 
+enum DictionaryEntrySource: String, CaseIterable, Codable, Sendable {
+    case manual
+    case autoLearned
+
+    var displayName: String {
+        switch self {
+        case .manual: String(localized: "Manual")
+        case .autoLearned: String(localized: "Auto-added")
+        }
+    }
+}
+
+enum HistoryRetentionPolicy: String, CaseIterable, Codable, Identifiable, Sendable {
+    case forever
+    case oneYear
+    case oneMonth
+    case oneWeek
+    case oneDay
+    case never
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .forever: String(localized: "Forever")
+        case .oneYear: String(localized: "1 Year")
+        case .oneMonth: String(localized: "1 Month")
+        case .oneWeek: String(localized: "1 Week")
+        case .oneDay: String(localized: "24 Hours")
+        case .never: String(localized: "Never (Do Not Save)")
+        }
+    }
+
+    func cutoffDate(relativeTo now: Date = Date()) -> Date? {
+        switch self {
+        case .forever, .never:
+            return nil
+        case .oneYear:
+            return now.addingTimeInterval(-365 * 86_400)
+        case .oneMonth:
+            return now.addingTimeInterval(-30 * 86_400)
+        case .oneWeek:
+            return now.addingTimeInterval(-7 * 86_400)
+        case .oneDay:
+            return now.addingTimeInterval(-86_400)
+        }
+    }
+}
+
 struct DictionaryEntry: Identifiable, Hashable, Codable, Sendable {
     var id: Int64
     var spokenForm: String
     var writtenForm: String
     var notes: String
     var createdAt: Date
+    var source: DictionaryEntrySource = .manual
+    var category: String = ""
 
     var isReplacementRule: Bool {
         !spokenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -204,6 +255,7 @@ struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
     var asrMs: Int
     var llmMs: Int
     var audioDurationSeconds: Double
+    var audioFile: String = ""
 }
 
 enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -257,6 +309,16 @@ struct AppSettings: Codable, Equatable, Sendable {
     // Desktop preferences
     var showInDock: Bool = false
     var appearance: AppAppearance = .system
+    // History, privacy & personalization
+    var historyRetention: HistoryRetentionPolicy = .forever
+    var incognitoMode: Bool = false
+    var audioArchiveMaxMB: Int = 500
+    var enableAutoDictionaryLearning: Bool = true
+    var enablePersonalStyleLearning: Bool = true
+
+    var shouldSaveHistory: Bool {
+        !incognitoMode && historyRetention != .never
+    }
 
     var primaryDictationShortcutDisplay: String {
         dictationShortcuts.first?.displayName ?? triggerKey.displayName
@@ -312,6 +374,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         enableInteractionSounds = try c.decodeIfPresent(Bool.self, forKey: .enableInteractionSounds) ?? true
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
         appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .system
+        historyRetention = try c.decodeIfPresent(HistoryRetentionPolicy.self, forKey: .historyRetention) ?? .forever
+        incognitoMode = try c.decodeIfPresent(Bool.self, forKey: .incognitoMode) ?? false
+        audioArchiveMaxMB = max(50, try c.decodeIfPresent(Int.self, forKey: .audioArchiveMaxMB) ?? 500)
+        enableAutoDictionaryLearning = try c.decodeIfPresent(Bool.self, forKey: .enableAutoDictionaryLearning) ?? true
+        enablePersonalStyleLearning = try c.decodeIfPresent(Bool.self, forKey: .enablePersonalStyleLearning) ?? true
     }
 
     static func load() -> AppSettings {

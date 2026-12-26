@@ -59,6 +59,12 @@ final class AppState {
     var cachedModels: [CachedModelInfo] = []
     var isScanningCache: Bool = false
 
+    var styleProfile: PersonalStyleProfile = PersonalStyleProfile.load()
+    var isDistillingStyle: Bool = false
+    var retryingHistoryID: Int64?
+    var audioArchiveBytes: Int64 = 0
+    let audioPlayback = AudioPlaybackController()
+
     var dictionaryEntries: [DictionaryEntry] = []
     var appStyleRules: [AppStyleRule] = []
     var historyRecords: [DictationRecord] = []
@@ -66,6 +72,8 @@ final class AppState {
     var lastError: String?
 
     private let database: DatabaseStore?
+    private let audioArchive: AudioArchiveStore?
+    private let editObserver = PostDictationEditObserver()
     private let audioRecorder = AudioRecorder()
     private let micTestRecorder = AudioRecorder()
     private let asrEngine = LocalASREngine()
@@ -83,6 +91,8 @@ final class AppState {
     private var pendingRewriteDraftSession: LiveDraftSession?
     private var isDashboardVisible: Bool = false
     private var recordingStartedAt: TimeInterval = 0
+    private var lastStyleDistillCount: Int = 0
+    private var activeSelectionAudioSamples: [Float] = []
 
     var currentAudioCaptureConfig: AudioCaptureConfig {
         AudioCaptureConfig(
@@ -111,7 +121,11 @@ final class AppState {
                 self.database = nil
                 self.lastError = error.localizedDescription
             }
+            self.audioArchive = try? AudioArchiveStore()
+            applyHistoryRetentionPolicy()
             reloadDatabase()
+            refreshStyleBaseline()
+            refreshAudioArchiveSize()
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones()
@@ -130,6 +144,7 @@ final class AppState {
             }
         } else {
             self.database = nil
+            self.audioArchive = nil
         }
     }
 
@@ -337,9 +352,14 @@ final class AppState {
         let oldShowInDock = settings.showInDock
         let oldAudioConfig = currentAudioCaptureConfig
         let oldSounds = settings.enableInteractionSounds
+        let oldRetention = settings.historyRetention
 
         mutate(&settings)
         settings.save()
+
+        if settings.historyRetention != oldRetention {
+            applyHistoryRetentionPolicy()
+        }
 
         if settings.hotkeyActivationMode != oldActivationMode
             || settings.dictationShortcuts != oldDictationShortcuts
@@ -585,7 +605,9 @@ final class AppState {
         TextInjector.inject(finalText)
         SoundFeedback.play(.recordingCommit, enabled: settings.enableInteractionSounds)
 
-        if let record = try? database?.appendHistory(
+        let audioSamples = activeSelectionAudioSamples
+        activeSelectionAudioSamples = []
+        persistHistoryRecord(
             appName: session.context.appName,
             bundleID: session.context.bundleID,
             mode: .selectionEdit,
@@ -594,10 +616,9 @@ final class AppState {
             selectedText: session.originalSelection,
             asrMs: session.totalAsrMs,
             llmMs: session.totalLlmMs,
-            audioDurationSeconds: session.totalAudioDuration
-        ) {
-            historyRecords.insert(record, at: 0)
-        }
+            audioDuration: session.totalAudioDuration,
+            samples: audioSamples
+        )
 
         activeContext = nil
         liveSegmentCount = 0
@@ -617,7 +638,9 @@ final class AppState {
         NSPasteboard.general.setString(finalText, forType: .string)
         SoundFeedback.play(.recordingCommit, enabled: settings.enableInteractionSounds)
 
-        if let record = try? database?.appendHistory(
+        let audioSamples = activeSelectionAudioSamples
+        activeSelectionAudioSamples = []
+        persistHistoryRecord(
             appName: session.context.appName,
             bundleID: session.context.bundleID,
             mode: .selectionEdit,
@@ -626,10 +649,9 @@ final class AppState {
             selectedText: session.originalSelection,
             asrMs: session.totalAsrMs,
             llmMs: session.totalLlmMs,
-            audioDurationSeconds: session.totalAudioDuration
-        ) {
-            historyRecords.insert(record, at: 0)
-        }
+            audioDuration: session.totalAudioDuration,
+            samples: audioSamples
+        )
 
         activeContext = nil
         phase = .completed(String(localized: "Copied"))
@@ -639,6 +661,7 @@ final class AppState {
 
     func cancelSelectionEditSession() {
         selectionEditSession = nil
+        activeSelectionAudioSamples = []
         SoundFeedback.play(.recordingCancel, enabled: settings.enableInteractionSounds)
         resetIdleUI()
     }
@@ -681,6 +704,8 @@ final class AppState {
         }
 
         stopMicrophoneTest()
+        editObserver.cancel()
+        audioPlayback.stop()
         dismissTask?.cancel()
         permissions = PermissionManager.currentStatus()
         guard permissions.microphone else {
@@ -875,7 +900,7 @@ final class AppState {
         let settingsSnapshot = settings
 
         if useStreaming {
-            let (remainingSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
+            let (remainingSamples, allSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
             guard totalDuration >= 0.25 else {
                 Task {
                     await activeDraft?.cancel()
@@ -900,6 +925,7 @@ final class AppState {
                     await self.finishAfterASR(
                         asr: asr,
                         audioDuration: max(asr.speechDurationSeconds, totalDuration),
+                        recordedSamples: allSamples,
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
@@ -944,6 +970,7 @@ final class AppState {
                     await self.finishAfterASR(
                         asr: asr,
                         audioDuration: recorded.durationSeconds,
+                        recordedSamples: recorded.samples,
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
@@ -963,6 +990,7 @@ final class AppState {
     private func finishAfterASR(
         asr: ASRResult,
         audioDuration: Double,
+        recordedSamples: [Float],
         captured: CapturedContext,
         dictionarySnapshot: [DictionaryEntry],
         settingsSnapshot: AppSettings,
@@ -1011,12 +1039,16 @@ final class AppState {
                 let priorTurns = (effectiveContext.effectiveMode == .selectionEdit)
                     ? (selectionEditSession?.turns ?? [])
                     : []
+                let personalSummary = settingsSnapshot.enablePersonalStyleLearning
+                    ? styleProfile.styleSummary
+                    : ""
                 let prompts = PromptBuilder.buildRewritePrompts(
                     rawTranscript: asr.text,
                     context: effectiveContext,
                     dictionary: dictionarySnapshot,
                     globalInstruction: settingsSnapshot.customGlobalInstruction,
-                    selectionPriorTurns: priorTurns
+                    selectionPriorTurns: priorTurns,
+                    personalStyleSummary: personalSummary
                 )
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
@@ -1035,6 +1067,7 @@ final class AppState {
 
             // Multi-turn Selection Voice Edit: present interactive preview card so the user can iterate or confirm replace.
             if effectiveContext.effectiveMode == .selectionEdit {
+                activeSelectionAudioSamples = recordedSamples
                 let turn = SelectionEditTurn(
                     instruction: asr.text,
                     result: finalText,
@@ -1072,7 +1105,7 @@ final class AppState {
                 TextInjector.inject(finalText)
             }
 
-            if let record = try? database?.appendHistory(
+            persistHistoryRecord(
                 appName: effectiveContext.appName,
                 bundleID: effectiveContext.bundleID,
                 mode: effectiveContext.effectiveMode,
@@ -1081,9 +1114,21 @@ final class AppState {
                 selectedText: effectiveContext.selectedText,
                 asrMs: asr.tailElapsedMs,
                 llmMs: llmMs,
-                audioDurationSeconds: audioDuration
-            ) {
-                historyRecords.insert(record, at: 0)
+                audioDuration: audioDuration,
+                samples: recordedSamples
+            )
+
+            // Schedule 12-second Accessibility diff check to auto-learn post-dictation spelling corrections.
+            if effectiveContext.effectiveMode == .dictation,
+               settingsSnapshot.enableAutoDictionaryLearning,
+               !rewriteSkippedByUser {
+                editObserver.scheduleObservation(
+                    targetPID: effectiveContext.targetPID,
+                    bundleID: effectiveContext.bundleID,
+                    insertedText: finalText
+                ) { [weak self] corrections in
+                    self?.recordAutoLearnedCorrections(corrections)
+                }
             }
 
             if rewriteSkippedByUser {
@@ -1141,7 +1186,7 @@ final class AppState {
         }
     }
 
-    // MARK: - Database Operations
+    // MARK: - Database, History Archive & Personalization Operations
 
     func reloadDatabase() {
         guard let database else { return }
@@ -1150,14 +1195,189 @@ final class AppState {
         historyRecords = (try? database.listHistory()) ?? []
     }
 
-    func addDictionaryEntry(spokenForm: String, writtenForm: String, notes: String) {
+    func refreshAudioArchiveSize() {
+        guard let audioArchive else {
+            audioArchiveBytes = 0
+            return
+        }
+        Task.detached(priority: .utility) {
+            let bytes = audioArchive.totalDiskBytes()
+            await MainActor.run { [weak self] in
+                self?.audioArchiveBytes = bytes
+            }
+        }
+    }
+
+    func audioURL(for record: DictationRecord) -> URL? {
+        guard !record.audioFile.isEmpty else { return nil }
+        return audioArchive?.fileURL(for: record.audioFile)
+    }
+
+    private func persistHistoryRecord(
+        appName: String,
+        bundleID: String,
+        mode: DictationMode,
+        rawTranscript: String,
+        finalText: String,
+        selectedText: String,
+        asrMs: Int,
+        llmMs: Int,
+        audioDuration: Double,
+        samples: [Float]
+    ) {
+        guard settings.shouldSaveHistory, let database else { return }
+
+        var savedAudioFilename = ""
+        if !samples.isEmpty, let audioArchive {
+            let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
+            savedAudioFilename = (try? audioArchive.save(samples: samples, maxDiskBytes: maxBytes)) ?? ""
+            refreshAudioArchiveSize()
+        }
+
+        if let record = try? database.appendHistory(
+            appName: appName,
+            bundleID: bundleID,
+            mode: mode,
+            rawTranscript: rawTranscript,
+            finalText: finalText,
+            selectedText: selectedText,
+            asrMs: asrMs,
+            llmMs: llmMs,
+            audioDurationSeconds: audioDuration,
+            audioFile: savedAudioFilename
+        ) {
+            historyRecords.insert(record, at: 0)
+            refreshStyleBaseline()
+
+            let dictationCount = historyRecords.filter { $0.mode == .dictation }.count
+            if settings.enablePersonalStyleLearning,
+               llmLoaded,
+               !isDistillingStyle,
+               StyleLearner.shouldTriggerAutoDistillation(
+                totalDictations: dictationCount,
+                lastAnalyzedCount: lastStyleDistillCount
+               ) {
+                Task { [weak self] in
+                    await self?.distillPersonalStyle()
+                }
+            }
+        }
+    }
+
+    func applyHistoryRetentionPolicy() {
+        guard let database else { return }
+        if let cutoff = settings.historyRetention.cutoffDate() {
+            if let removedAudio = try? database.pruneHistory(olderThan: cutoff), !removedAudio.isEmpty {
+                audioArchive?.delete(filenames: removedAudio)
+            }
+            historyRecords = (try? database.listHistory()) ?? historyRecords
+            refreshAudioArchiveSize()
+        }
+    }
+
+    func retryHistoryRecord(_ record: DictationRecord, reTranscribeAudio: Bool) async {
+        guard retryingHistoryID == nil, !phase.isBusy else { return }
+        retryingHistoryID = record.id
+        defer { retryingHistoryID = nil }
+
+        do {
+            let classified = SceneClassifier.classify(
+                bundleID: record.bundleID,
+                windowTitle: "",
+                overrides: appStyleRules
+            )
+            let context = CapturedContext(
+                bundleID: record.bundleID,
+                appName: record.appName,
+                windowTitle: "",
+                scene: classified.scene,
+                customInstruction: classified.customInstruction,
+                selectedText: record.selectedText,
+                requestedMode: record.mode == .translation ? .translation : nil,
+                translationTargetLanguage: record.mode == .translation ? settings.activeTranslationLanguage : nil
+            )
+
+            var rawText = record.rawTranscript
+            var asrMs = record.asrMs
+
+            if reTranscribeAudio, let audioArchive, !record.audioFile.isEmpty {
+                let samples = try audioArchive.loadSamples16kMono(filename: record.audioFile)
+                let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries, context: context)
+                let asrResult = try await asrEngine.transcribe(
+                    samples: samples,
+                    modelID: settings.asrModelID,
+                    context: asrContext,
+                    forcedLanguage: settings.forcedLanguage
+                )
+                asrLoaded = true
+                if !asrResult.text.isEmpty {
+                    rawText = asrResult.text
+                    asrMs = asrResult.elapsedMs
+                }
+            }
+
+            var finalText = rawText
+            var llmMs = 0
+            if settings.enableLLMRewrite || record.mode != .dictation {
+                let prompts = PromptBuilder.buildRewritePrompts(
+                    rawTranscript: rawText,
+                    context: context,
+                    dictionary: dictionaryEntries,
+                    globalInstruction: settings.customGlobalInstruction,
+                    personalStyleSummary: settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
+                )
+                let llm = try await llmEngine.rewrite(prompts: prompts, modelID: settings.llmModelID)
+                llmLoaded = true
+                llmMs = llm.elapsedMs
+                if !llm.text.isEmpty {
+                    finalText = llm.text
+                }
+            }
+
+            try database?.updateHistoryResult(
+                id: record.id,
+                rawTranscript: rawText,
+                finalText: finalText,
+                asrMs: asrMs,
+                llmMs: llmMs
+            )
+
+            if let idx = historyRecords.firstIndex(where: { $0.id == record.id }) {
+                historyRecords[idx].rawTranscript = rawText
+                historyRecords[idx].finalText = finalText
+                historyRecords[idx].asrMs = asrMs
+                historyRecords[idx].llmMs = llmMs
+            }
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func addDictionaryEntry(
+        spokenForm: String,
+        writtenForm: String,
+        notes: String,
+        source: DictionaryEntrySource = .manual,
+        category: String = ""
+    ) {
         guard let database, !writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let added = try? database.addDictionaryEntry(
             spokenForm: spokenForm,
             writtenForm: writtenForm,
-            notes: notes
+            notes: notes,
+            source: source,
+            category: category
         ) {
             dictionaryEntries.insert(added, at: 0)
+        }
+    }
+
+    func updateDictionaryEntry(_ entry: DictionaryEntry) {
+        guard let database, !entry.writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        try? database.updateDictionaryEntry(entry)
+        if let idx = dictionaryEntries.firstIndex(where: { $0.id == entry.id }) {
+            dictionaryEntries[idx] = entry
         }
     }
 
@@ -1165,6 +1385,107 @@ final class AppState {
         guard let database else { return }
         try? database.deleteDictionaryEntry(id: id)
         dictionaryEntries.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    func importDictionaryCSV(_ csvText: String) -> Int {
+        guard let database else { return 0 }
+        let items = DictionaryCSV.parse(csvText)
+        guard !items.isEmpty else { return 0 }
+
+        var existingKeys = Set(dictionaryEntries.map {
+            "\($0.spokenForm.lowercased())|\($0.writtenForm.lowercased())"
+        })
+        var imported = 0
+        for item in items {
+            let key = "\(item.spokenForm.lowercased())|\(item.writtenForm.lowercased())"
+            guard existingKeys.insert(key).inserted else { continue }
+            if let added = try? database.addDictionaryEntry(
+                spokenForm: item.spokenForm,
+                writtenForm: item.writtenForm,
+                notes: item.notes,
+                source: .manual,
+                category: item.category
+            ) {
+                dictionaryEntries.insert(added, at: 0)
+                imported += 1
+            }
+        }
+        return imported
+    }
+
+    func exportDictionaryCSV() -> String {
+        DictionaryCSV.export(entries: dictionaryEntries)
+    }
+
+    func recordAutoLearnedCorrections(_ corrections: [LearnedCorrection]) {
+        guard settings.enableAutoDictionaryLearning, let database else { return }
+        var existingKeys = Set(dictionaryEntries.map {
+            "\($0.spokenForm.lowercased())|\($0.writtenForm.lowercased())"
+        })
+        for c in corrections {
+            let key = "\(c.spokenForm.lowercased())|\(c.writtenForm.lowercased())"
+            guard existingKeys.insert(key).inserted else { continue }
+            if let added = try? database.addDictionaryEntry(
+                spokenForm: c.spokenForm,
+                writtenForm: c.writtenForm,
+                notes: "",
+                source: .autoLearned,
+                category: "Auto-added"
+            ) {
+                dictionaryEntries.insert(added, at: 0)
+            }
+        }
+    }
+
+    func refreshStyleBaseline() {
+        let updated = StyleLearner.analyzeBaseline(
+            records: historyRecords,
+            existing: styleProfile,
+            overrides: appStyleRules
+        )
+        styleProfile = updated
+        updated.save()
+    }
+
+    func distillPersonalStyle() async {
+        guard !isDistillingStyle, !phase.isBusy else { return }
+        let samples = historyRecords
+            .filter { $0.mode == .dictation && $0.finalText.count >= 8 }
+            .prefix(24)
+            .map(\.finalText)
+        guard samples.count >= 3 else {
+            refreshStyleBaseline()
+            return
+        }
+
+        isDistillingStyle = true
+        defer { isDistillingStyle = false }
+
+        do {
+            let prompts = StyleLearner.buildDistillationPrompts(samples: Array(samples))
+            let result = try await llmEngine.rewrite(prompts: prompts, modelID: settings.llmModelID)
+            llmLoaded = true
+            let base = StyleLearner.analyzeBaseline(
+                records: historyRecords,
+                existing: styleProfile,
+                overrides: appStyleRules
+            )
+            if let distilled = StyleLearner.parseDistilledJSON(result.text, into: base) {
+                styleProfile = distilled
+                distilled.save()
+                lastStyleDistillCount = historyRecords.filter { $0.mode == .dictation }.count
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func resetStyleProfile() {
+        PersonalStyleProfile.clear()
+        styleProfile = PersonalStyleProfile()
+        lastStyleDistillCount = 0
+        refreshStyleBaseline()
     }
 
     func saveAppStyleRule(_ rule: AppStyleRule) {
@@ -1181,14 +1502,26 @@ final class AppState {
 
     func deleteHistory(id: Int64) {
         guard let database else { return }
+        if audioPlayback.playingRecordID == id {
+            audioPlayback.stop()
+        }
+        if let audioFile = historyRecords.first(where: { $0.id == id })?.audioFile, !audioFile.isEmpty {
+            audioArchive?.delete(filename: audioFile)
+            refreshAudioArchiveSize()
+        }
         try? database.deleteHistory(id: id)
         historyRecords.removeAll { $0.id == id }
+        refreshStyleBaseline()
     }
 
     func clearHistory() {
         guard let database else { return }
+        audioPlayback.stop()
+        audioArchive?.deleteAll()
+        audioArchiveBytes = 0
         try? database.clearHistory()
         historyRecords.removeAll()
+        refreshStyleBaseline()
     }
 
     private func shortModelName(_ id: String) -> String {

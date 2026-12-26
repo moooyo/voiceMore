@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum DashboardTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
@@ -67,11 +68,13 @@ struct MainWindowView: View {
 
 private struct OverviewTabView: View {
     let appState: AppState
+    @State private var showStyleReport = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerCard
+                personalStyleCard
                 permissionsCard
                 modelsCard
                 usageGuideCard
@@ -79,6 +82,56 @@ private struct OverviewTabView: View {
             .padding(24)
         }
         .navigationTitle("Voice More")
+        .sheet(isPresented: $showStyleReport) {
+            PersonalStyleReportSheet(appState: appState)
+        }
+    }
+
+    private var personalStyleCard: some View {
+        GroupBox("Personal Style & Tone") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text("Style Match: \(appState.styleProfile.matchPercentage)%")
+                                .font(.subheadline.weight(.semibold))
+                            if !appState.settings.enablePersonalStyleLearning {
+                                Text("Paused")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.orange.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Text("Learns abstract formality and phrasing patterns locally without retaining personal content.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("View Report") {
+                        showStyleReport = true
+                    }
+                    .controlSize(.small)
+                }
+
+                ProgressView(value: appState.styleProfile.matchProgress)
+                    .tint(.blue)
+
+                if !appState.styleProfile.traits.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(appState.styleProfile.traits.prefix(4), id: \.self) { trait in
+                            Text(trait)
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.blue.opacity(0.10), in: Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(6)
+        }
     }
 
     private var headerCard: some View {
@@ -274,28 +327,87 @@ private struct PermissionRow: View {
 
 // MARK: - History
 
+private enum HistoryModeFilter: String, CaseIterable, Identifiable {
+    case all
+    case dictation
+    case translation
+    case selectionEdit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .dictation: String(localized: "Dictate")
+        case .translation: String(localized: "Translate")
+        case .selectionEdit: String(localized: "Selection Edit")
+        }
+    }
+
+    func matches(_ mode: DictationMode) -> Bool {
+        switch self {
+        case .all: true
+        case .dictation: mode == .dictation
+        case .translation: mode == .translation
+        case .selectionEdit: mode == .selectionEdit
+        }
+    }
+}
+
 private struct HistoryTabView: View {
     let appState: AppState
     @State private var searchText = ""
+    @State private var modeFilter: HistoryModeFilter = .all
 
     private var filtered: [DictationRecord] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return appState.historyRecords }
-        return appState.historyRecords.filter {
-            $0.finalText.lowercased().contains(q)
-            || $0.rawTranscript.lowercased().contains(q)
-            || $0.appName.lowercased().contains(q)
+        return appState.historyRecords.filter { rec in
+            guard modeFilter.matches(rec.mode) else { return false }
+            guard !q.isEmpty else { return true }
+            return rec.finalText.lowercased().contains(q)
+                || rec.rawTranscript.lowercased().contains(q)
+                || rec.selectedText.lowercased().contains(q)
+                || rec.appName.lowercased().contains(q)
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                TextField("Search history…", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                if !appState.historyRecords.isEmpty {
-                    Button("Clear All", role: .destructive) {
-                        appState.clearHistory()
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    TextField("Search history…", text: $searchText)
+                        .textFieldStyle(.roundedBorder)
+
+                    Picker("Mode", selection: $modeFilter) {
+                        ForEach(HistoryModeFilter.allCases) { f in
+                            Text(f.title).tag(f)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 130)
+
+                    Toggle("Incognito", isOn: Binding(
+                        get: { appState.settings.incognitoMode },
+                        set: { val in appState.updateSettings { $0.incognitoMode = val } }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    if !appState.historyRecords.isEmpty {
+                        Button("Clear All", role: .destructive) {
+                            appState.clearHistory()
+                        }
+                    }
+                }
+
+                if appState.settings.incognitoMode || appState.settings.historyRetention == .never {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye.slash.fill")
+                            .foregroundStyle(.orange)
+                        Text("History recording is paused. New dictations and audio will not be saved.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
                     }
                 }
             }
@@ -311,6 +423,10 @@ private struct HistoryTabView: View {
             } else {
                 List {
                     ForEach(filtered) { record in
+                        let audioURL = appState.audioURL(for: record)
+                        let isPlaying = appState.audioPlayback.playingRecordID == record.id
+                        let isRetrying = appState.retryingHistoryID == record.id
+
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
                                 Text(record.appName == "Unknown" ? String(localized: "Unknown") : record.appName)
@@ -344,6 +460,43 @@ private struct HistoryTabView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
 
+                                if let audioURL {
+                                    Button {
+                                        appState.audioPlayback.togglePlay(recordID: record.id, url: audioURL)
+                                    } label: {
+                                        Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle")
+                                            .foregroundStyle(isPlaying ? .blue : .secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help(isPlaying ? "Stop playback" : "Play original recording")
+                                }
+
+                                if isRetrying {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Menu {
+                                        Button("Re-polish with LLM") {
+                                            Task { await appState.retryHistoryRecord(record, reTranscribeAudio: false) }
+                                        }
+                                        if audioURL != nil {
+                                            Button("Re-transcribe Audio & Polish") {
+                                                Task { await appState.retryHistoryRecord(record, reTranscribeAudio: true) }
+                                            }
+                                            Divider()
+                                            Button("Export Audio (.m4a)…") {
+                                                exportAudioFile(from: audioURL!)
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
+                                    .disabled(appState.retryingHistoryID != nil || appState.phase.isBusy)
+                                    .help("Retry processing")
+                                }
+
                                 Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(record.finalText, forType: .string)
@@ -365,6 +518,14 @@ private struct HistoryTabView: View {
                                 .font(.body)
                                 .textSelection(.enabled)
 
+                            if !record.selectedText.isEmpty {
+                                Text("Selected: \(record.selectedText)")
+                                    .font(.caption)
+                                    .foregroundStyle(.purple.opacity(0.9))
+                                    .lineLimit(2)
+                                    .textSelection(.enabled)
+                            }
+
                             if record.rawTranscript != record.finalText {
                                 Text("Raw ASR: \(record.rawTranscript)")
                                     .font(.caption)
@@ -378,40 +539,96 @@ private struct HistoryTabView: View {
             }
         }
         .navigationTitle("History")
+        .onDisappear {
+            appState.audioPlayback.stop()
+        }
+    }
+
+    private func exportAudioFile(from sourceURL: URL) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = sourceURL.lastPathComponent
+        panel.allowedContentTypes = [.mpeg4Audio]
+        if panel.runModal() == .OK, let dest = panel.url {
+            try? FileManager.default.removeItem(at: dest)
+            try? FileManager.default.copyItem(at: sourceURL, to: dest)
+        }
     }
 }
 
 // MARK: - Dictionary
+
+private enum DictionarySourceFilter: String, CaseIterable, Identifiable {
+    case all
+    case manual
+    case autoLearned
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .manual: String(localized: "Manual")
+        case .autoLearned: String(localized: "Auto-added")
+        }
+    }
+}
 
 private struct DictionaryTabView: View {
     let appState: AppState
     @State private var spokenForm = ""
     @State private var writtenForm = ""
     @State private var notes = ""
+    @State private var category = ""
+    @State private var searchText = ""
+    @State private var sourceFilter: DictionarySourceFilter = .all
+    @State private var editingEntry: DictionaryEntry?
+    @State private var importFeedback: String?
+
+    private var filteredEntries: [DictionaryEntry] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return appState.dictionaryEntries.filter { entry in
+            switch sourceFilter {
+            case .all: break
+            case .manual: if entry.source != .manual { return false }
+            case .autoLearned: if entry.source != .autoLearned { return false }
+            }
+            guard !q.isEmpty else { return true }
+            return entry.writtenForm.lowercased().contains(q)
+                || entry.spokenForm.lowercased().contains(q)
+                || entry.notes.lowercased().contains(q)
+                || entry.category.lowercased().contains(q)
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             GroupBox("Add Term or Correction Rule") {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     TextField("Spoken / Misheard (optional)", text: $spokenForm)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 170)
+                        .frame(width: 155)
                     Image(systemName: "arrow.right")
                         .foregroundStyle(.secondary)
                     TextField("Exact Spelling (required, e.g. VoiceMore)", text: $writtenForm)
                         .textFieldStyle(.roundedBorder)
+                    TextField("Category", text: $category)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
                     TextField("Notes (optional)", text: $notes)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 115)
+                        .frame(width: 110)
                     Button("Add") {
                         appState.addDictionaryEntry(
                             spokenForm: spokenForm,
                             writtenForm: writtenForm,
-                            notes: notes
+                            notes: notes,
+                            source: .manual,
+                            category: category
                         )
                         spokenForm = ""
                         writtenForm = ""
                         notes = ""
+                        category = ""
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -420,7 +637,39 @@ private struct DictionaryTabView: View {
             }
             .padding([.horizontal, .top])
 
-            if appState.dictionaryEntries.isEmpty {
+            HStack(spacing: 8) {
+                TextField("Search dictionary…", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+
+                Picker("Source", selection: $sourceFilter) {
+                    ForEach(DictionarySourceFilter.allCases) { f in
+                        Text(f.title).tag(f)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+
+                Button("Import CSV…") {
+                    importCSV()
+                }
+                .controlSize(.small)
+
+                Button("Export CSV…") {
+                    exportCSV()
+                }
+                .controlSize(.small)
+                .disabled(appState.dictionaryEntries.isEmpty)
+            }
+            .padding(.horizontal)
+
+            if let importFeedback {
+                Text(importFeedback)
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .padding(.horizontal)
+            }
+
+            if filteredEntries.isEmpty {
                 ContentUnavailableView(
                     "Personal Dictionary is Empty",
                     systemImage: "character.book.closed",
@@ -429,8 +678,8 @@ private struct DictionaryTabView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(appState.dictionaryEntries) { entry in
-                        HStack {
+                    ForEach(filteredEntries) { entry in
+                        HStack(spacing: 8) {
                             if entry.isReplacementRule {
                                 Text(entry.spokenForm)
                                     .foregroundStyle(.secondary)
@@ -440,12 +689,35 @@ private struct DictionaryTabView: View {
                             }
                             Text(entry.writtenForm)
                                 .fontWeight(.semibold)
+                            if entry.source == .autoLearned {
+                                Text("Auto-added")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(.green.opacity(0.15), in: Capsule())
+                                    .foregroundStyle(.green)
+                            }
+                            if !entry.category.isEmpty && entry.category != "Auto-added" {
+                                Text(entry.category)
+                                    .font(.caption2)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(.quaternary, in: Capsule())
+                            }
                             if !entry.notes.isEmpty {
                                 Text(verbatim: "· \(entry.notes)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
+                            Button {
+                                editingEntry = entry
+                            } label: {
+                                Image(systemName: "pencil")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Edit entry")
+
                             Button(role: .destructive) {
                                 appState.deleteDictionaryEntry(id: entry.id)
                             } label: {
@@ -458,6 +730,199 @@ private struct DictionaryTabView: View {
             }
         }
         .navigationTitle("Personal Dictionary")
+        .sheet(item: $editingEntry) { entry in
+            DictionaryEditSheet(entry: entry) { updated in
+                appState.updateDictionaryEntry(updated)
+            }
+        }
+    }
+
+    private func importCSV() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url,
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            let count = appState.importDictionaryCSV(text)
+            importFeedback = String(localized: "Imported \(count) new dictionary entries.")
+        }
+    }
+
+    private func exportCSV() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "voicemore-dictionary.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        if panel.runModal() == .OK, let url = panel.url {
+            let csv = appState.exportDictionaryCSV()
+            try? csv.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+}
+
+private struct DictionaryEditSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var spokenForm: String
+    @State private var writtenForm: String
+    @State private var notes: String
+    @State private var category: String
+    private let original: DictionaryEntry
+    private let onSave: (DictionaryEntry) -> Void
+
+    init(entry: DictionaryEntry, onSave: @escaping (DictionaryEntry) -> Void) {
+        self.original = entry
+        self.onSave = onSave
+        _spokenForm = State(initialValue: entry.spokenForm)
+        _writtenForm = State(initialValue: entry.writtenForm)
+        _notes = State(initialValue: entry.notes)
+        _category = State(initialValue: entry.category)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit Dictionary Entry")
+                .font(.headline)
+
+            Form {
+                TextField("Spoken / Misheard (optional)", text: $spokenForm)
+                TextField("Exact Spelling", text: $writtenForm)
+                TextField("Category", text: $category)
+                TextField("Notes (optional)", text: $notes)
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") {
+                    var updated = original
+                    updated.spokenForm = spokenForm.trimmingCharacters(in: .whitespacesAndNewlines)
+                    updated.writtenForm = writtenForm.trimmingCharacters(in: .whitespacesAndNewlines)
+                    updated.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                    updated.category = category.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onSave(updated)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(writtenForm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+}
+
+private struct PersonalStyleReportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Personal Writing Style Report")
+                        .font(.title3.weight(.semibold))
+                    Text("Analyzed \(appState.styleProfile.analyzedRecordCount) local dictations · Match \(appState.styleProfile.matchPercentage)%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Enable Learning", isOn: Binding(
+                    get: { appState.settings.enablePersonalStyleLearning },
+                    set: { val in appState.updateSettings { $0.enablePersonalStyleLearning = val } }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+
+            GroupBox("Style Dimensions") {
+                VStack(spacing: 12) {
+                    StyleDimensionBar(
+                        title: "Formality",
+                        leftLabel: "Casual",
+                        rightLabel: "Formal",
+                        value: appState.styleProfile.formalityScore
+                    )
+                    StyleDimensionBar(
+                        title: "Conciseness",
+                        leftLabel: "Detailed",
+                        rightLabel: "Concise",
+                        value: appState.styleProfile.concisenessScore
+                    )
+                }
+                .padding(6)
+            }
+
+            GroupBox("Learned Style Directive (Injected Locally)") {
+                VStack(alignment: .leading, spacing: 8) {
+                    if appState.styleProfile.styleSummary.isEmpty {
+                        Text("Not distilled yet. Dictate at least 3 messages and click Refresh Profile to generate an abstract style directive with your local LLM.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(appState.styleProfile.styleSummary)
+                            .font(.callout)
+                    }
+                    if !appState.styleProfile.traits.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(appState.styleProfile.traits, id: \.self) { trait in
+                                Text(trait)
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(.blue.opacity(0.12), in: Capsule())
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+
+            HStack {
+                Button("Reset Profile", role: .destructive) {
+                    appState.resetStyleProfile()
+                }
+                .controlSize(.small)
+
+                Button(appState.isDistillingStyle ? String(localized: "Analyzing…") : String(localized: "Refresh Profile")) {
+                    Task { await appState.distillPersonalStyle() }
+                }
+                .controlSize(.small)
+                .disabled(appState.isDistillingStyle || appState.phase.isBusy)
+
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+}
+
+private struct StyleDimensionBar: View {
+    let title: LocalizedStringKey
+    let leftLabel: LocalizedStringKey
+    let rightLabel: LocalizedStringKey
+    let value: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.subheadline.weight(.medium))
+                Spacer()
+                Text("\(Int((value * 100).rounded()))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(max(value, 0), 1))
+                .tint(.blue)
+            HStack {
+                Text(leftLabel).font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Text(rightLabel).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -912,6 +1377,54 @@ private struct SettingsTabView: View {
                 Toggle("Preload Models on Launch", isOn: Binding(
                     get: { appState.settings.enableAutoPreload },
                     set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
+                ))
+            }
+
+            Section("History, Privacy & Personalization") {
+                Toggle("Incognito Mode (Skip History & Audio)", isOn: Binding(
+                    get: { appState.settings.incognitoMode },
+                    set: { val in appState.updateSettings { $0.incognitoMode = val } }
+                ))
+
+                Picker("Keep History", selection: Binding(
+                    get: { appState.settings.historyRetention },
+                    set: { val in appState.updateSettings { $0.historyRetention = val } }
+                )) {
+                    ForEach(HistoryRetentionPolicy.allCases) { policy in
+                        Text(policy.displayName).tag(policy)
+                    }
+                }
+
+                HStack {
+                    Picker("Audio Archive Limit", selection: Binding(
+                        get: { appState.settings.audioArchiveMaxMB },
+                        set: { val in appState.updateSettings { $0.audioArchiveMaxMB = val } }
+                    )) {
+                        Text("100 MB").tag(100)
+                        Text("250 MB").tag(250)
+                        Text("500 MB").tag(500)
+                        Text("1 GB").tag(1024)
+                    }
+                    let usedAudio = ByteCountFormatter.string(
+                        fromByteCount: appState.audioArchiveBytes,
+                        countStyle: .file
+                    )
+                    Text("Used: \(usedAudio)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle("Auto-Learn Dictionary from Post-Dictation Edits", isOn: Binding(
+                    get: { appState.settings.enableAutoDictionaryLearning },
+                    set: { val in appState.updateSettings { $0.enableAutoDictionaryLearning = val } }
+                ))
+                Text("Checks the focused text box 12 seconds after dictation via Accessibility (skipping password fields & terminals) to learn manual spelling fixes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Auto-Learn Personal Writing Style", isOn: Binding(
+                    get: { appState.settings.enablePersonalStyleLearning },
+                    set: { val in appState.updateSettings { $0.enablePersonalStyleLearning = val } }
                 ))
             }
 

@@ -70,6 +70,13 @@ struct MenuBarView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("Incognito Mode (Skip History)", isOn: Binding(
+                get: { appState.settings.incognitoMode },
+                set: { newValue in appState.updateSettings { $0.incognitoMode = newValue } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             if let latest = appState.historyRecords.first {
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
