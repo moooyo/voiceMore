@@ -24,6 +24,7 @@ enum PipelinePhase: Equatable, Sendable {
 final class AppState {
     var settings: AppSettings
     var permissions: PermissionStatus = PermissionManager.currentStatus()
+    var imeStatus: IMEInstallStatus = InputSourceSwitcher.status()
     var phase: PipelinePhase = .idle
     var isHotkeyActive: Bool = false
 
@@ -92,11 +93,19 @@ final class AppState {
         let updated = PermissionManager.currentStatus()
         let becameReady = !permissions.inputMonitoring && updated.inputMonitoring
         permissions = updated
+        imeStatus = InputSourceSwitcher.status()
 
         if !isHotkeyActive && (updated.inputMonitoring || updated.accessibility) {
             startHotkeyMonitor()
         } else if becameReady {
             startHotkeyMonitor()
+        }
+    }
+
+    func installAndEnableIME() {
+        imeStatus = InputSourceSwitcher.installAndEnableBundledIME()
+        if !imeStatus.isReady {
+            InputSourceSwitcher.openInputSourcesSettings()
         }
     }
 
@@ -288,7 +297,10 @@ final class AppState {
             capsuleController.show()
 
             if settings.enableLiveCursorDraft {
-                liveDraftSession = LiveDraftSession(context: captured)
+                liveDraftSession = LiveDraftSession(
+                    context: captured,
+                    preferIME: settings.enableIMEMarkedDraft
+                )
             } else {
                 liveDraftSession = nil
             }
@@ -545,10 +557,9 @@ final class AppState {
 
             var rewriteSkippedByUser = false
             if let draftSession {
-                let replacedInPlace = await draftSession.apply(targetText: finalText, allowLargeRewrite: true)
+                let committedInPlace = await draftSession.commit(finalText: finalText)
                 rewriteSkippedByUser = draftSession.hasUserIntervened
-                draftSession.finish()
-                if !replacedInPlace && draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
+                if !committedInPlace && draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
                     TextInjector.inject(finalText)
                 }
             } else {

@@ -1,0 +1,336 @@
+import AppKit
+import Foundation
+import OSLog
+
+private let imeBridgeLogger = Logger(subsystem: "com.voicemore.app", category: "IMEBridge")
+
+/// Manages temporary switching to VoiceMoreIME for zero-backspace underlined marked text
+/// and guaranteed restoration of the user's previous keyboard input source.
+@MainActor
+final class IMELiveBridge {
+    enum State: Equatable {
+        case idle
+        case activating
+        case active
+        case fallback
+        case closed
+    }
+
+    let sessionID: String = UUID().uuidString
+    private(set) var state: State = .idle
+    private var previousInputSourceID: String?
+    private var didSwitchInputSource = false
+    private var sequence: Int = 0
+    private var activationTask: Task<Bool, Never>?
+    private var readyContinuation: CheckedContinuation<Bool, Never>?
+    private var ackContinuation: CheckedContinuation<Bool, Never>?
+    private var expectedAckKind: String?
+    private let onUserInterrupted: () -> Void
+    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+
+    init(onUserInterrupted: @escaping () -> Void) {
+        self.onUserInterrupted = onUserInterrupted
+    }
+
+    deinit {
+        let center = DistributedNotificationCenter.default()
+        for obs in observers {
+            center.removeObserver(obs)
+        }
+    }
+
+    /// Starts delayed activation so quick taps (<220ms) and combo keys like Fn+Delete
+    /// never flash the system input source.
+    func beginActivation(delayMs: Int = 220) {
+        guard state == .idle else { return }
+        guard InputSourceSwitcher.status().isReady,
+              !InputSourceSwitcher.isSecureInputActive() else {
+            state = .fallback
+            return
+        }
+
+        state = .activating
+        installObservers()
+
+        activationTask = Task { [weak self] in
+            if delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            guard !Task.isCancelled, let self, self.state == .activating else {
+                return false
+            }
+            return await self.performSwitchAndHandshake()
+        }
+    }
+
+    /// Waits for in-flight IME activation (triggering immediately if still in delay window).
+    func ensureActive() async -> Bool {
+        switch state {
+        case .active:
+            return true
+        case .fallback, .closed, .idle:
+            return false
+        case .activating:
+            if let task = activationTask {
+                return await task.value
+            }
+            return await performSwitchAndHandshake()
+        }
+    }
+
+    func updateMarkedText(_ text: String) async -> Bool {
+        guard await ensureActive() else { return false }
+        guard state == .active else { return false }
+
+        sequence += 1
+        let ok = await sendAndWaitAck(
+            name: IMEBridge.NotificationName.updateMarked,
+            ackKind: "updateMarked",
+            userInfo: [
+                IMEBridge.Key.sessionID: sessionID,
+                IMEBridge.Key.seq: sequence,
+                IMEBridge.Key.text: text
+            ],
+            timeoutMs: 140
+        )
+        if !ok {
+            imeBridgeLogger.warning("IME updateMarked did not ACK cleanly; switching to fallback")
+            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+        }
+        return ok
+    }
+
+    func commitText(_ text: String) async -> Bool {
+        guard state == .active else { return false }
+
+        let ok = await sendAndWaitAck(
+            name: IMEBridge.NotificationName.commit,
+            ackKind: "commit",
+            userInfo: [
+                IMEBridge.Key.sessionID: sessionID,
+                IMEBridge.Key.text: text
+            ],
+            timeoutMs: 260
+        )
+        // Give the target app's NSTextInputClient a brief tick to finish applying insertText before switching back.
+        try? await Task.sleep(for: .milliseconds(35))
+        await teardownAndRestore(clearMarked: false, nextState: .closed)
+        return ok
+    }
+
+    func cancel() async {
+        activationTask?.cancel()
+        activationTask = nil
+        await teardownAndRestore(clearMarked: state == .active, nextState: .closed)
+    }
+
+    func close() async {
+        activationTask?.cancel()
+        activationTask = nil
+        await teardownAndRestore(clearMarked: false, nextState: .closed)
+    }
+
+    // MARK: - Internal Handshake & Restore
+
+    private func performSwitchAndHandshake() async -> Bool {
+        guard state == .activating else { return state == .active }
+        guard !InputSourceSwitcher.isSecureInputActive() else {
+            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            return false
+        }
+
+        let currentID = InputSourceSwitcher.currentInputSourceID()
+        if let currentID, currentID != IMEBridge.imeInputSourceID, currentID != IMEBridge.imeBundleID {
+            previousInputSourceID = currentID
+            InputSourceSwitcher.recordRestoreTargetIfNeeded(currentID)
+        } else {
+            previousInputSourceID = InputSourceSwitcher.fallbackNonVoiceMoreInputSourceID()
+            InputSourceSwitcher.recordRestoreTargetIfNeeded(previousInputSourceID)
+        }
+
+        let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
+        guard switched, !Task.isCancelled, state == .activating else {
+            imeBridgeLogger.warning("Failed to select VoiceMoreIME; falling back to keyboard injection")
+            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            return false
+        }
+        didSwitchInputSource = true
+
+        let hasClient = await waitForIMEClientReady(timeoutMs: 450)
+        guard hasClient, !Task.isCancelled, state == .activating else {
+            imeBridgeLogger.warning("VoiceMoreIME client did not become ready within timeout; falling back")
+            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            return false
+        }
+
+        state = .active
+        imeBridgeLogger.info("VoiceMoreIME active and attached to IMK client")
+        return true
+    }
+
+    private func waitForIMEClientReady(timeoutMs: Int) async -> Bool {
+        await withCheckedContinuation { continuation in
+            self.readyContinuation = continuation
+
+            post(
+                IMEBridge.NotificationName.ping,
+                userInfo: [IMEBridge.Key.sessionID: self.sessionID]
+            )
+
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, self.readyContinuation != nil else { return }
+                self.post(
+                    IMEBridge.NotificationName.ping,
+                    userInfo: [IMEBridge.Key.sessionID: self.sessionID]
+                )
+            }
+
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(timeoutMs))
+                guard let self, let pending = self.readyContinuation else { return }
+                self.readyContinuation = nil
+                pending.resume(returning: false)
+            }
+        }
+    }
+
+    private func sendAndWaitAck(
+        name: Notification.Name,
+        ackKind: String,
+        userInfo: [AnyHashable: Any],
+        timeoutMs: Int
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            self.expectedAckKind = ackKind
+            self.ackContinuation = continuation
+            self.post(name, userInfo: userInfo)
+
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(timeoutMs))
+                guard let self, let pending = self.ackContinuation else { return }
+                self.ackContinuation = nil
+                self.expectedAckKind = nil
+                pending.resume(returning: false)
+            }
+        }
+    }
+
+    private func teardownAndRestore(clearMarked: Bool, nextState: State) async {
+        let wasActive = (state == .active)
+        state = nextState
+
+        if let pending = readyContinuation {
+            readyContinuation = nil
+            pending.resume(returning: false)
+        }
+        if let pending = ackContinuation {
+            ackContinuation = nil
+            expectedAckKind = nil
+            pending.resume(returning: false)
+        }
+
+        if clearMarked && wasActive {
+            post(
+                IMEBridge.NotificationName.cancel,
+                userInfo: [IMEBridge.Key.sessionID: sessionID]
+            )
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+
+        removeObservers()
+
+        if didSwitchInputSource {
+            didSwitchInputSource = false
+            if let restoreID = previousInputSourceID {
+                _ = await InputSourceSwitcher.selectInputSource(id: restoreID)
+            }
+            InputSourceSwitcher.clearRestoreTarget()
+        }
+    }
+
+    private func installObservers() {
+        guard observers.isEmpty else { return }
+        let center = DistributedNotificationCenter.default()
+
+        let readyObs = center.addObserver(
+            forName: IMEBridge.NotificationName.ready,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let hasClient = note.userInfo?[IMEBridge.Key.hasClient] as? Bool ?? false
+            Task { @MainActor [weak self] in
+                guard let self, hasClient, let pending = self.readyContinuation else { return }
+                self.readyContinuation = nil
+                pending.resume(returning: true)
+            }
+        }
+
+        let pongObs = center.addObserver(
+            forName: IMEBridge.NotificationName.pong,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
+            let hasClient = note.userInfo?[IMEBridge.Key.hasClient] as? Bool ?? false
+            Task { @MainActor [weak self] in
+                guard let self, sid == self.sessionID, hasClient, let pending = self.readyContinuation else { return }
+                self.readyContinuation = nil
+                pending.resume(returning: true)
+            }
+        }
+
+        let ackObs = center.addObserver(
+            forName: IMEBridge.NotificationName.ack,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
+            let kind = note.userInfo?[IMEBridge.Key.kind] as? String
+            let ok = note.userInfo?[IMEBridge.Key.ok] as? Bool ?? false
+            Task { @MainActor [weak self] in
+                guard let self,
+                      sid == self.sessionID,
+                      kind == self.expectedAckKind,
+                      let pending = self.ackContinuation else {
+                    return
+                }
+                self.ackContinuation = nil
+                self.expectedAckKind = nil
+                pending.resume(returning: ok)
+            }
+        }
+
+        let interruptObs = center.addObserver(
+            forName: IMEBridge.NotificationName.userInterrupted,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
+            Task { @MainActor [weak self] in
+                guard let self, sid == self.sessionID else { return }
+                self.onUserInterrupted()
+                await self.teardownAndRestore(clearMarked: false, nextState: .closed)
+            }
+        }
+
+        observers = [readyObs, pongObs, ackObs, interruptObs]
+    }
+
+    private func removeObservers() {
+        let center = DistributedNotificationCenter.default()
+        for obs in observers {
+            center.removeObserver(obs)
+        }
+        observers.removeAll()
+    }
+
+    private func post(_ name: Notification.Name, userInfo: [AnyHashable: Any]) {
+        DistributedNotificationCenter.default().postNotificationName(
+            name,
+            object: nil,
+            userInfo: userInfo,
+            deliverImmediately: true
+        )
+    }
+}

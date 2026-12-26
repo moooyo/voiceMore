@@ -212,6 +212,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var vadModelID: String = ModelCatalog.defaultVADID
     var enableStreamingVAD: Bool = true
     var enableLiveCursorDraft: Bool = true
+    var enableIMEMarkedDraft: Bool = true
     var enableLLMRewrite: Bool = true
     var enableSelectionEdit: Bool = true
     var enableAutoPreload: Bool = true
@@ -230,6 +231,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID
         enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true
         enableLiveCursorDraft = try c.decodeIfPresent(Bool.self, forKey: .enableLiveCursorDraft) ?? true
+        enableIMEMarkedDraft = try c.decodeIfPresent(Bool.self, forKey: .enableIMEMarkedDraft) ?? true
         enableLLMRewrite = try c.decodeIfPresent(Bool.self, forKey: .enableLLMRewrite) ?? true
         enableSelectionEdit = try c.decodeIfPresent(Bool.self, forKey: .enableSelectionEdit) ?? true
         enableAutoPreload = try c.decodeIfPresent(Bool.self, forKey: .enableAutoPreload) ?? true

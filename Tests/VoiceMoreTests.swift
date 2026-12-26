@@ -364,6 +364,12 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(ModelCatalog.llmPresets.first?.id, "mlx-community/Qwen3-8B-4bit")
     }
 
+    func testIMEBridgeIdentifiersFollowAppleTISConventions() {
+        XCTAssertTrue(IMEBridge.imeBundleID.contains(".inputmethod."))
+        XCTAssertEqual(IMEBridge.imeInputSourceID, IMEBridge.imeBundleID)
+        XCTAssertTrue(AppSettings().enableIMEMarkedDraft)
+    }
+
     // MARK: - Localization
 
     func testChineseAndEnglishLocalizationsAreBundled() {
@@ -402,6 +408,14 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "Accessibility permission required", value: nil, table: "Localizable"),
             "需要辅助功能权限"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(
+                forKey: "Use Input Method Marked Text (Zero-Backspace Rewrite)",
+                value: nil,
+                table: "Localizable"
+            ),
+            "使用系统输入法预上屏（零退格瞬时重写）"
         )
 
         // Verify single- and multi-placeholder format strings match runtime lookup keys

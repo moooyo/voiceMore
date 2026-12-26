@@ -629,6 +629,33 @@ private struct SettingsTabView: View {
                     get: { appState.settings.enableLiveCursorDraft },
                     set: { val in appState.updateSettings { $0.enableLiveCursorDraft = val } }
                 ))
+                Toggle("Use Input Method Marked Text (Zero-Backspace Rewrite)", isOn: Binding(
+                    get: { appState.settings.enableIMEMarkedDraft },
+                    set: { val in appState.updateSettings { $0.enableIMEMarkedDraft = val } }
+                ))
+                .disabled(!appState.settings.enableLiveCursorDraft)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Companion Input Method (VoiceMoreIME)")
+                            .font(.subheadline)
+                        Text(imeStatusDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if appState.imeStatus.isReady {
+                        Text("Enabled")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button(appState.imeStatus == .notInstalled ? String(localized: "Install & Enable") : String(localized: "Enable in Settings")) {
+                            appState.installAndEnableIME()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
                 Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
                     get: { appState.settings.enableStreamingVAD },
                     set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }
@@ -645,5 +672,16 @@ private struct SettingsTabView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+    }
+
+    private var imeStatusDescription: String {
+        switch appState.imeStatus {
+        case .enabled:
+            String(localized: "Auto-switches on trigger hold for underlined live draft, then restores your previous input source.")
+        case .installedDisabled:
+            String(localized: "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources.")
+        case .notInstalled:
+            String(localized: "Not installed yet. Install to enable zero-backspace underlined dictation.")
+        }
     }
 }

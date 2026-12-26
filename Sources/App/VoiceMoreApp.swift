@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return true
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        InputSourceSwitcher.restoreIfNeededSynchronously()
+    }
 }
 
 struct VoiceMoreApp: App {

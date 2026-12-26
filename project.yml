@@ -42,6 +42,8 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+        excludes:
+          - IME
       - path: Resources/Assets.xcassets
       - path: Resources/Localizable.xcstrings
       - path: Resources/InfoPlist.xcstrings
@@ -89,6 +91,51 @@ targets:
       - package: swift-transformers
         product: Tokenizers
       - sdk: libsqlite3.tbd
+      - target: VoiceMoreIME
+        embed: true
+        codeSign: true
+        copy:
+          destination: resources
+
+  VoiceMoreIME:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/IME
+      - path: Sources/Shared
+      - path: Resources/IME/InfoPlist.xcstrings
+      - path: Resources/IME/ime_icon.png
+    info:
+      path: Resources/IME/Info.plist
+      properties:
+        CFBundleDisplayName: "Voice More"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        LSBackgroundOnly: true
+        NSHighResolutionCapable: true
+        NSPrincipalClass: "NSApplication"
+        InputMethodConnectionName: "com.voicemore.inputmethod.VoiceMore_Connection"
+        InputMethodServerControllerClass: "VoiceMoreIMKController"
+        TISInputSourceID: "com.voicemore.inputmethod.VoiceMore"
+        TISIconIsTemplate: true
+        TISIntendedLanguage: "zh-Hans"
+        tsInputMethodIconFileKey: "ime_icon.png"
+        tsInputMethodCharacterRepertoireKey:
+          - Hans
+          - Latn
+    entitlements:
+      path: Resources/IME/VoiceMoreIME.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_NAME: "VoiceMoreIME"
+        PRODUCT_MODULE_NAME: VoiceMoreIME
+        PRODUCT_BUNDLE_IDENTIFIER: com.voicemore.inputmethod.VoiceMore
+        COMBINE_HIDPI_IMAGES: YES
+    dependencies:
+      - sdk: InputMethodKit.framework
 
   VoiceMoreTests:
     type: bundle.unit-test

@@ -273,6 +273,22 @@
         }
       }
     },
+    "Auto-switches on trigger hold for underlined live draft, then restores your previous input source." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-switches on trigger hold for underlined live draft, then restores your previous input source."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住触发键自动切换以下划线实时预上屏，润色提交后自动切回你原来的输入法。"
+          }
+        }
+      }
+    },
     "Balanced · ~1.2 GB · ZH/EN + 22 dialects" : {
       "localizations" : {
         "en" : {
@@ -445,6 +461,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代码与技术"
+          }
+        }
+      }
+    },
+    "Companion Input Method (VoiceMoreIME)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Companion Input Method (VoiceMoreIME)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伴生输入法（VoiceMoreIME）"
           }
         }
       }
@@ -701,6 +733,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启用 AI 润色与改写"
+          }
+        }
+      }
+    },
+    "Enable in Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable in Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去系统设置启用"
+          }
+        }
+      }
+    },
+    "Enabled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用"
           }
         }
       }
@@ -973,6 +1037,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "输入监控"
+          }
+        }
+      }
+    },
+    "Install & Enable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install & Enable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并启用"
+          }
+        }
+      }
+    },
+    "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装至 ~/Library/Input Methods，请在“系统设置 → 键盘 → 输入法”中启用“Voice More”。"
           }
         }
       }
@@ -1405,6 +1501,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有可用的有效音频输入格式。"
+          }
+        }
+      }
+    },
+    "Not installed yet. Install to enable zero-backspace underlined dictation." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not installed yet. Install to enable zero-backspace underlined dictation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未安装。安装后即可使用下划线实时预上屏与零退格瞬时重写。"
           }
         }
       }
@@ -2125,6 +2237,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "卸载"
+          }
+        }
+      }
+    },
+    "Use Input Method Marked Text (Zero-Backspace Rewrite)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Input Method Marked Text (Zero-Backspace Rewrite)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用系统输入法预上屏（零退格瞬时重写）"
           }
         }
       }

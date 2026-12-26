@@ -68,6 +68,8 @@ final class LiveDraftSession {
     let targetBundleID: String
     private(set) var insertedText: String = ""
     private(set) var hasUserIntervened: Bool = false
+    private(set) var usedIMEBackend: Bool = false
+    private var imeBridge: IMELiveBridge?
     private var savedClipboard: PasteboardSnapshot?
     private var lastInjectedChangeCount: Int?
     private var hasMutatedClipboard = false
@@ -80,13 +82,21 @@ final class LiveDraftSession {
         return true
     }
 
-    init?(context: CapturedContext) {
+    init?(context: CapturedContext, preferIME: Bool = false) {
         guard Self.supportsLiveCursorDraft(for: context),
               let app = NSWorkspace.shared.frontmostApplication else {
             return nil
         }
         self.targetPID = app.processIdentifier
         self.targetBundleID = context.bundleID
+
+        if preferIME {
+            let bridge = IMELiveBridge { [weak self] in
+                self?.markUserIntervened()
+            }
+            self.imeBridge = bridge
+            bridge.beginActivation(delayMs: 220)
+        }
     }
 
     deinit {
@@ -114,25 +124,22 @@ final class LiveDraftSession {
     func markUserIntervened() {
         guard !isClosed else { return }
         hasUserIntervened = true
+        if let imeBridge {
+            Task { @MainActor in
+                await imeBridge.close()
+            }
+        }
     }
 
     /// Incrementally updates the text already inserted at the cursor to match `targetText`.
-    /// When `allowLargeRewrite` is `false` (during uncommitted mid-speech interim updates),
-    /// large backward deletions are deferred until VAD segment commit or release.
-    /// Returns `true` if applied in place, or `false` if skipped/aborted for safety.
+    /// Uses underlined IME marked text when VoiceMoreIME is active; otherwise falls back to
+    /// modifier-free Backspace + transient Cmd+V.
     @discardableResult
     func apply(targetText: String, allowLargeRewrite: Bool = true) async -> Bool {
         guard !isClosed, !hasUserIntervened else {
             liveDraftLogger.info("Skip apply: closed=\(self.isClosed) intervened=\(self.hasUserIntervened)")
             return false
         }
-        guard AXIsProcessTrusted() else {
-            liveDraftLogger.warning("Skip apply: Accessibility not trusted")
-            return false
-        }
-
-        let diff = DraftDiff.compute(from: insertedText, to: targetText)
-        guard !diff.isEmpty else { return true }
 
         // Never delete or inject into a different app if the user switched focus mid-dictation.
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -141,16 +148,34 @@ final class LiveDraftSession {
             return false
         }
 
-        // During uncommitted mid-speech interim passes, avoid jarring large deletions of an unstable clause.
+        // Path A: Native InputMethodKit underlined marked text (zero Backspace, zero clipboard mutation).
+        if let imeBridge, imeBridge.state == .activating || imeBridge.state == .active {
+            if await imeBridge.updateMarkedText(targetText) {
+                usedIMEBackend = true
+                insertedText = targetText
+                liveDraftLogger.debug("IME marked text updated: total=\(targetText.count)")
+                return true
+            }
+            // If IME already inserted marked text earlier and then disconnected, do not double-paste via keyboard.
+            if usedIMEBackend {
+                return false
+            }
+        }
+
+        // Path B: Universal fallback via modifier-free Backspace + transient Cmd+V on .cgSessionEventTap.
+        guard AXIsProcessTrusted() else {
+            liveDraftLogger.warning("Skip apply: Accessibility not trusted")
+            return false
+        }
+
+        let diff = DraftDiff.compute(from: insertedText, to: targetText)
+        guard !diff.isEmpty else { return true }
+
         if !allowLargeRewrite && diff.deleteGraphemes > 24 {
             liveDraftLogger.info("Defer large interim rewrite: delete=\(diff.deleteGraphemes) insert=\(diff.insertText.count)")
             return false
         }
 
-        // Always use modifier-free Backspace + transient Cmd+V on .cgSessionEventTap.
-        // Direct AXSelectedText writes are avoided because cross-platform frameworks such as
-        // Flutter (FlutterTextInputPlugin : NSTextView) mutate an off-screen hidden NSTextView
-        // and report AXValue changed without ever updating the visible input field.
         guard await keyboardReplace(diff: diff) else {
             liveDraftLogger.info("Apply interrupted mid-replace: delete=\(diff.deleteGraphemes) insert=\(diff.insertText.count)")
             return false
@@ -160,10 +185,55 @@ final class LiveDraftSession {
         return true
     }
 
+    /// Commits the final polished text and closes the session (atomically committing IME marked text
+    /// and restoring the user's previous input method, or performing final keyboard rewrite).
+    @discardableResult
+    func commit(finalText: String) async -> Bool {
+        guard !isClosed, !hasUserIntervened else {
+            await finishAsync()
+            return false
+        }
+
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard frontPID == targetPID else {
+            await finishAsync()
+            return false
+        }
+
+        if let imeBridge, imeBridge.state == .activating || imeBridge.state == .active {
+            if await imeBridge.ensureActive(), await imeBridge.commitText(finalText) {
+                usedIMEBackend = true
+                insertedText = finalText
+                finish()
+                liveDraftLogger.info("IME atomic commit succeeded: total=\(finalText.count)")
+                return true
+            }
+            if usedIMEBackend {
+                await finishAsync()
+                return false
+            }
+        }
+
+        let applied = await apply(targetText: finalText, allowLargeRewrite: true)
+        await finishAsync()
+        return applied
+    }
+
     /// Cancels an active live draft, removing any interim text that was already inserted.
     func cancel() async {
-        if !insertedText.isEmpty && !hasUserIntervened {
+        if let imeBridge {
+            await imeBridge.cancel()
+        }
+        if !usedIMEBackend && !insertedText.isEmpty && !hasUserIntervened {
             _ = await apply(targetText: "", allowLargeRewrite: true)
+        }
+        finish()
+    }
+
+    /// Closes the session asynchronously, ensuring IME input source restoration completes cleanly.
+    func finishAsync() async {
+        if let imeBridge {
+            await imeBridge.close()
         }
         finish()
     }
@@ -176,6 +246,12 @@ final class LiveDraftSession {
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
             self.mouseMonitor = nil
+        }
+
+        if let imeBridge, imeBridge.state != .closed {
+            Task { @MainActor in
+                await imeBridge.close()
+            }
         }
 
         guard hasMutatedClipboard, let snapshot = savedClipboard else { return }
