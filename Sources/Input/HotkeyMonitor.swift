@@ -553,8 +553,8 @@ final class HotkeyMonitor: @unchecked Sendable {
 
         guard !isSuspended else { return false }
 
-        // Ignore synthetic keystrokes injected by Voice More itself while typing or pasting.
-        if event.getIntegerValueField(.eventSourceUserData) == LiveDraftSession.syntheticEventMarker {
+        // Ignore synthetic keystrokes injected by Voice More itself while pasting.
+        if event.getIntegerValueField(.eventSourceUserData) == TextInjector.syntheticEventMarker {
             return false
         }
 

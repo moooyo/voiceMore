@@ -151,7 +151,7 @@ final class AppState {
             }
             refreshModelCache()
             capsuleController.bind(appState: self)
-            if settings.enableIMEMarkedDraft {
+            if settings.enableLiveCursorDraft {
                 imeStatus = InputSourceSwitcher.status()
                 InputSourceSwitcher.warmUpIMEIfInstalled()
             }
@@ -377,9 +377,15 @@ final class AppState {
         let oldSounds = settings.enableInteractionSounds
         let oldRetention = settings.historyRetention
         let oldArchiveMaxMB = settings.audioArchiveMaxMB
+        let oldLiveCursorDraft = settings.enableLiveCursorDraft
 
         mutate(&settings)
         settings.save()
+
+        if !oldLiveCursorDraft && settings.enableLiveCursorDraft {
+            imeStatus = InputSourceSwitcher.status()
+            InputSourceSwitcher.warmUpIMEIfInstalled()
+        }
 
         if settings.historyRetention != oldRetention {
             applyHistoryRetentionPolicy()
@@ -851,11 +857,10 @@ final class AppState {
             SoundFeedback.play(locked ? .recordingLocked : .recordingStart, enabled: settings.enableInteractionSounds)
             capsuleController.show()
 
-            if settings.enableLiveCursorDraft {
-                liveDraftSession = LiveDraftSession(
-                    context: captured,
-                    preferIME: settings.enableIMEMarkedDraft
-                )
+            if settings.enableLiveCursorDraft,
+               let session = LiveDraftSession(context: captured),
+               session.isIMEAvailable {
+                liveDraftSession = session
             } else {
                 liveDraftSession = nil
             }
@@ -924,10 +929,10 @@ final class AppState {
                         if update.transcriptChanged && !update.fullLiveTranscript.isEmpty {
                             self.livePreviewText = update.fullLiveTranscript
                             if let draft = self.liveDraftSession, self.streamingLoopRunning {
-                                await draft.apply(
-                                    targetText: update.fullLiveTranscript,
-                                    allowLargeRewrite: update.didCommitSegment
-                                )
+                                let applied = await draft.apply(targetText: update.fullLiveTranscript)
+                                if !applied && !draft.isIMEAvailable {
+                                    self.isLiveCursorDraftActive = false
+                                }
                             }
                         }
                     }
@@ -1157,7 +1162,10 @@ final class AppState {
             // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
             livePreviewText = asr.text
             if let draftSession, draftSession.insertedText != asr.text {
-                await draftSession.apply(targetText: asr.text, allowLargeRewrite: true)
+                let applied = await draftSession.apply(targetText: asr.text)
+                if !applied && !draftSession.isIMEAvailable {
+                    isLiveCursorDraftActive = false
+                }
             }
 
             var finalText = asr.text
@@ -1230,25 +1238,32 @@ final class AppState {
             var rewriteSkippedByUser = false
             var didDeliverFinalText = false
             var copiedInsteadOfInjected = false
-            let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 
             if let draftSession {
                 let committedInPlace = await draftSession.commit(finalText: finalText)
-                rewriteSkippedByUser = draftSession.hasUserIntervened
-                if committedInPlace {
+                let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+                let outcome = LiveDraftSession.resolveCommitOutcome(
+                    committedInPlace: committedInPlace,
+                    hasUserIntervened: draftSession.hasUserIntervened,
+                    hadInsertedDraft: !draftSession.insertedText.isEmpty,
+                    isTargetFrontmost: currentFrontPID == draftSession.targetPID
+                )
+                switch outcome {
+                case .committedInPlace:
                     didDeliverFinalText = true
-                } else if draftSession.insertedText.isEmpty && !draftSession.hasUserIntervened {
-                    if currentFrontPID == draftSession.targetPID {
-                        TextInjector.inject(finalText)
-                        didDeliverFinalText = true
-                    } else {
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setString(finalText, forType: .string)
-                        copiedInsteadOfInjected = true
-                    }
+                case .skippedByUser:
+                    rewriteSkippedByUser = true
+                case .fallbackToPaste:
+                    TextInjector.inject(finalText)
+                    didDeliverFinalText = true
+                case .fallbackToClipboard:
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(finalText, forType: .string)
+                    copiedInsteadOfInjected = true
                 }
             } else {
+                let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
                 if effectiveContext.targetPID == 0 || currentFrontPID == effectiveContext.targetPID {
                     TextInjector.inject(finalText)
                     didDeliverFinalText = true

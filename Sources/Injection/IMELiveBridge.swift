@@ -12,7 +12,7 @@ final class IMELiveBridge {
         case idle
         case activating
         case active
-        case fallback
+        case unavailable
         case closed
     }
 
@@ -56,8 +56,8 @@ final class IMELiveBridge {
         guard state == .idle else { return }
         guard InputSourceSwitcher.status().isReady,
               !InputSourceSwitcher.isSecureInputActive() else {
-            imeBridgeLogger.notice("IME unavailable or secure input active; using keyboard fallback")
-            state = .fallback
+            imeBridgeLogger.notice("IME unavailable or secure input active; skipping live cursor draft")
+            state = .unavailable
             return
         }
 
@@ -81,7 +81,7 @@ final class IMELiveBridge {
         switch state {
         case .active:
             return true
-        case .fallback, .closed, .idle:
+        case .unavailable, .closed, .idle:
             return false
         case .activating:
             if let task = activationTask {
@@ -112,8 +112,8 @@ final class IMELiveBridge {
             timeoutMs: 140
         )
         if !ok {
-            imeBridgeLogger.warning("IME updateMarked did not ACK cleanly; switching to fallback")
-            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            imeBridgeLogger.warning("IME updateMarked did not ACK cleanly; closing live cursor draft")
+            await teardownAndRestore(clearMarked: false, nextState: .unavailable)
         }
         return ok
     }
@@ -153,7 +153,7 @@ final class IMELiveBridge {
     private func performSwitchAndHandshake() async -> Bool {
         guard state == .activating else { return state == .active }
         guard !InputSourceSwitcher.isSecureInputActive() else {
-            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            await teardownAndRestore(clearMarked: false, nextState: .unavailable)
             return false
         }
 
@@ -176,8 +176,8 @@ final class IMELiveBridge {
         didSwitchInputSource = true
         let switched = await InputSourceSwitcher.selectInputSource(id: IMEBridge.imeInputSourceID)
         guard switched, !Task.isCancelled, state == .activating else {
-            imeBridgeLogger.notice("Failed to select VoiceMoreIME; falling back to keyboard injection")
-            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            imeBridgeLogger.notice("Failed to select VoiceMoreIME; skipping live cursor draft")
+            await teardownAndRestore(clearMarked: false, nextState: .unavailable)
             return false
         }
 
@@ -185,7 +185,7 @@ final class IMELiveBridge {
         // before probing the active client.
         try? await Task.sleep(for: .milliseconds(20))
         guard !Task.isCancelled, state == .activating else {
-            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            await teardownAndRestore(clearMarked: false, nextState: .unavailable)
             return false
         }
 
@@ -217,8 +217,8 @@ final class IMELiveBridge {
             }
         }
         guard hasClient, !Task.isCancelled, state == .activating else {
-            imeBridgeLogger.notice("VoiceMoreIME client did not become ready within timeout; falling back")
-            await teardownAndRestore(clearMarked: false, nextState: .fallback)
+            imeBridgeLogger.notice("VoiceMoreIME client did not become ready within timeout; skipping live cursor draft")
+            await teardownAndRestore(clearMarked: false, nextState: .unavailable)
             return false
         }
 

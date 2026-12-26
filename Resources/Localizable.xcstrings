@@ -5377,22 +5377,6 @@
         }
       }
     },
-    "Use Input Method Marked Text (Zero-Backspace Rewrite)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Input Method Marked Text (Zero-Backspace Rewrite)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用系统输入法预上屏（零退格瞬时重写）"
-          }
-        }
-      }
-    },
     "Used: %@": {
       "localizations": {
         "en": {

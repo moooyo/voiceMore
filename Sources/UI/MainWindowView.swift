@@ -1458,11 +1458,6 @@ private struct SettingsTabView: View {
                     get: { appState.settings.enableLiveCursorDraft },
                     set: { val in appState.updateSettings { $0.enableLiveCursorDraft = val } }
                 ))
-                Toggle("Use Input Method Marked Text (Zero-Backspace Rewrite)", isOn: Binding(
-                    get: { appState.settings.enableIMEMarkedDraft },
-                    set: { val in appState.updateSettings { $0.enableIMEMarkedDraft = val } }
-                ))
-                .disabled(!appState.settings.enableLiveCursorDraft)
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

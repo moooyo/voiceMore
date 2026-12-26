@@ -292,27 +292,75 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(chunker.currentSpeechSamples().count, 3 * cfg.frameSize)
     }
 
-    // MARK: - DraftDiff
+    // MARK: - LiveDraftSession
 
-    func testDraftDiffPureAppend() {
-        let diff = DraftDiff.compute(from: "明天下午", to: "明天下午三点开会")
-        XCTAssertEqual(diff.deleteGraphemes, 0)
-        XCTAssertEqual(diff.deleteUTF16, 0)
-        XCTAssertEqual(diff.deletedSuffix, "")
-        XCTAssertEqual(diff.insertText, "三点开会")
-    }
+    func testLiveDraftCommitOutcomePolicyCoversIMEFailureFallback() {
+        // Atomic IME commit succeeded
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: true,
+                hasUserIntervened: false,
+                hadInsertedDraft: true,
+                isTargetFrontmost: true
+            ),
+            .committedInPlace
+        )
 
-    func testDraftDiffPolishRewriteAndEmojiUTF16() {
-        let raw = "嗯，明天周三，哦不对，周四开会🚀"
-        let polished = "明天周四开会。"
-        let diff = DraftDiff.compute(from: raw, to: polished)
-        XCTAssertEqual(diff.deleteGraphemes, raw.count)
-        XCTAssertEqual(diff.deleteUTF16, raw.utf16.count)
-        XCTAssertTrue(diff.deleteUTF16 > diff.deleteGraphemes) // 🚀 is 2 UTF-16 units, 1 grapheme
-        XCTAssertEqual(diff.insertText, polished)
+        // User explicitly typed or clicked -> skip delivery
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: false,
+                hasUserIntervened: true,
+                hadInsertedDraft: true,
+                isTargetFrontmost: true
+            ),
+            .skippedByUser
+        )
 
-        let noop = DraftDiff.compute(from: polished, to: polished)
-        XCTAssertTrue(noop.isEmpty)
+        // IME never attached / wrote draft, target still frontmost -> paste once via TextInjector
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: false,
+                hasUserIntervened: false,
+                hadInsertedDraft: false,
+                isTargetFrontmost: true
+            ),
+            .fallbackToPaste
+        )
+
+        // IME never attached, user switched apps -> copy to clipboard
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: false,
+                hasUserIntervened: false,
+                hadInsertedDraft: false,
+                isTargetFrontmost: false
+            ),
+            .fallbackToClipboard
+        )
+
+        // IME already wrote marked draft, then final commit failed (lost client / timeout) ->
+        // copy polished text to clipboard rather than silently dropping or duplicate-pasting.
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: false,
+                hasUserIntervened: false,
+                hadInsertedDraft: true,
+                isTargetFrontmost: true
+            ),
+            .fallbackToClipboard
+        )
+
+        // IME already wrote marked draft, then focus switched during polish -> copy to clipboard.
+        XCTAssertEqual(
+            LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: false,
+                hasUserIntervened: false,
+                hadInsertedDraft: true,
+                isTargetFrontmost: false
+            ),
+            .fallbackToClipboard
+        )
     }
 
     func testStripUnstableInterimTrailingPunctuation() {
@@ -367,7 +415,7 @@ final class VoiceMoreTests: XCTestCase {
     func testIMEBridgeIdentifiersFollowAppleTISConventions() {
         XCTAssertTrue(IMEBridge.imeBundleID.contains(".inputmethod."))
         XCTAssertEqual(IMEBridge.imeInputSourceID, IMEBridge.imeBundleID)
-        XCTAssertTrue(AppSettings().enableIMEMarkedDraft)
+        XCTAssertTrue(AppSettings().enableLiveCursorDraft)
     }
 
     // MARK: - Localization
@@ -411,11 +459,11 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertEqual(
             zhBundle.localizedString(
-                forKey: "Use Input Method Marked Text (Zero-Backspace Rewrite)",
+                forKey: "Live Type Draft & Polish in Place",
                 value: nil,
                 table: "Localizable"
             ),
-            "使用系统输入法预上屏（零退格瞬时重写）"
+            "实时输入草稿并原地润色"
         )
 
         // Verify single- and multi-placeholder format strings match runtime lookup keys
