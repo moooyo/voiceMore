@@ -18,13 +18,25 @@ A 100% local, offline macOS AI voice dictation app built with native Swift, Swif
 - **Personal dictionary & local history**: Stored locally in SQLite (`~/Library/Application Support/VoiceMore/voicemore.sqlite`).
 - **Clipboard-friendly insertion**: Uses transient pasteboard markers (`org.nspasteboard.TransientType`) and restores your previous clipboard automatically.
 
-## Build & Run
+## Build & Install
 
-Requires Apple Silicon Mac, macOS 15+, Xcode, and `xcodegen`.
+Requires Apple Silicon Mac, macOS 15+, Xcode (with Metal Toolchain), `xcodegen`, and a local `Apple Development` signing certificate so macOS TCC permissions persist across rebuilds.
 
 ```bash
-./scripts/build.sh Debug
-open "build/Voice More.app"
+./scripts/build.sh Release
+open "/Applications/Voice More.app"
+```
+
+Run unit tests:
+
+```bash
+./scripts/test.sh
+```
+
+Run local MLX end-to-end latency benchmark:
+
+```bash
+"/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark
 ```
 
 ## Permissions Setup
