@@ -3,8 +3,14 @@ import Foundation
 import MLX
 
 enum BenchmarkRunner {
-    static func run() async throws {
-        let settings = AppSettings()
+    static func run(arguments: [String] = CommandLine.arguments) async throws {
+        var settings = AppSettings()
+        if let asrOverride = flagValue("--asr", in: arguments) {
+            settings.asrModelID = asrOverride
+        }
+        if let llmOverride = flagValue("--llm", in: arguments) {
+            settings.llmModelID = llmOverride
+        }
         let asrEngine = LocalASREngine()
         let llmEngine = LocalLLMEngine()
 
@@ -235,6 +241,13 @@ enum BenchmarkRunner {
                 userInfo: [NSLocalizedDescriptionKey: "\(path) exited with status \(proc.terminationStatus)"]
             )
         }
+    }
+
+    private static func flagValue(_ flag: String, in arguments: [String]) -> String? {
+        guard let idx = arguments.firstIndex(of: flag), idx + 1 < arguments.count else {
+            return nil
+        }
+        return arguments[idx + 1]
     }
 
     private static func elapsedMs(since start: ContinuousClock.Instant) -> Int {
