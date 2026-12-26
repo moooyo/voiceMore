@@ -31,9 +31,17 @@ fi
 echo "==> Installing to $INSTALL_APP..."
 rm -rf "$INSTALL_APP"
 ditto "$APP_SRC" "$INSTALL_APP"
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+for dup in "$ROOT_DIR"/DerivedData/Build/Products/*/Voice\ More.app "$ROOT_DIR"/build/Voice\ More.app "$ROOT_DIR"/build/*/Voice\ More.app; do
+  if [ -d "$dup" ]; then
+    "$LSREGISTER" -u "$dup" >/dev/null 2>&1 || true
+    rm -rf "$dup"
+  fi
+done
 rm -rf "$ROOT_DIR/build"
 
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL_APP" >/dev/null 2>&1 || true
+"$LSREGISTER" -f "$INSTALL_APP" >/dev/null 2>&1 || true
 
 echo "==> Installed: $INSTALL_APP"
 codesign -dv -r - "$INSTALL_APP" 2>&1 | grep -E "Authority|TeamIdentifier|designated" || true
