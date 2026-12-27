@@ -209,6 +209,22 @@
         }
       }
     },
+    "AI Models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Models"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 模型"
+          }
+        }
+      }
+    },
     "AI Polish (Local LLM)": {
       "localizations": {
         "en": {
@@ -653,6 +669,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "录音归档空间上限"
+          }
+        }
+      }
+    },
+    "Audio Processing & Feedback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio Processing & Feedback"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频处理与反馈"
           }
         }
       }
@@ -1873,6 +1905,22 @@
         }
       }
     },
+    "Dictation Behavior": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation Behavior"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写行为"
+          }
+        }
+      }
+    },
     "Dictation Shortcuts (Supports External Keyboards)": {
       "localizations": {
         "en": {
@@ -2513,6 +2561,22 @@
         }
       }
     },
+    "General & Privacy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General & Privacy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常规与隐私"
+          }
+        }
+      }
+    },
     "German": {
       "localizations": {
         "en": {
@@ -2737,6 +2801,22 @@
         }
       }
     },
+    "Hotkeys & Translation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hotkeys & Translation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键与翻译"
+          }
+        }
+      }
+    },
     "Hugging Face Model ID": {
       "localizations": {
         "en": {
@@ -2877,6 +2957,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "无痕模式（不保存历史）"
+          }
+        }
+      }
+    },
+    "Input & Injection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input & Injection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入与注入"
           }
         }
       }
@@ -3329,6 +3425,22 @@
         }
       }
     },
+    "Live Cursor Draft & VoiceMoreIME": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Cursor Draft & VoiceMoreIME"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时光标草稿与 VoiceMoreIME"
+          }
+        }
+      }
+    },
     "Live Streaming via SileroVAD (Long Speech)": {
       "localizations": {
         "en": {
@@ -3421,6 +3533,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "加载失败：%@"
+          }
+        }
+      }
+    },
+    "Loading & Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading & Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载与缓存"
           }
         }
       }
@@ -5713,22 +5841,6 @@
         }
       }
     },
-    "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在这些应用中跳过切换 VoiceMoreIME，直接通过剪贴板（⌘V）上屏。终端、启动器与系统浮层已自动跳过。"
-          }
-        }
-      }
-    },
     "Use Dictation anywhere you type, Live Translation to speak in your native language and output another, or select text and speak an edit command.": {
       "localizations": {
         "en": {
@@ -5741,6 +5853,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "听写可在任意输入框使用；实时翻译支持说母语直出外语；选中文本后可直接语音改写。"
+          }
+        }
+      }
+    },
+    "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这些应用中跳过切换 VoiceMoreIME，直接通过剪贴板（⌘V）上屏。终端、启动器与系统浮层已自动跳过。"
           }
         }
       }

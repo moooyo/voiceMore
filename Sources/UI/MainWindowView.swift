@@ -7,7 +7,14 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     case history = "History"
     case dictionary = "Dictionary"
     case appStyles = "App Styles"
-    case settings = "Settings"
+    case general = "General & Privacy"
+    case audio = "Audio & Feedback"
+    case hotkeys = "Hotkeys & Translation"
+    case input = "Input & Injection"
+    case models = "AI Models"
+
+    static let workspaceTabs: [DashboardTab] = [.overview, .history, .dictionary, .appStyles]
+    static let settingsTabs: [DashboardTab] = [.general, .audio, .hotkeys, .input, .models]
 
     var id: String { rawValue }
 
@@ -17,7 +24,11 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .history: String(localized: "History")
         case .dictionary: String(localized: "Dictionary")
         case .appStyles: String(localized: "App Styles")
-        case .settings: String(localized: "Settings")
+        case .general: String(localized: "General & Privacy")
+        case .audio: String(localized: "Audio & Feedback")
+        case .hotkeys: String(localized: "Hotkeys & Translation")
+        case .input: String(localized: "Input & Injection")
+        case .models: String(localized: "AI Models")
         }
     }
 
@@ -27,7 +38,11 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .history: "clock.arrow.circlepath"
         case .dictionary: "character.book.closed"
         case .appStyles: "app.badge"
-        case .settings: "slider.horizontal.3"
+        case .general: "gearshape"
+        case .audio: "mic"
+        case .hotkeys: "keyboard"
+        case .input: "text.cursor"
+        case .models: "cpu"
         }
     }
 }
@@ -38,11 +53,20 @@ struct MainWindowView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(DashboardTab.allCases, selection: $selectedTab) { tab in
-                Label(tab.title, systemImage: tab.symbol)
-                    .tag(tab)
+            List(selection: $selectedTab) {
+                ForEach(DashboardTab.workspaceTabs) { tab in
+                    Label(tab.title, systemImage: tab.symbol)
+                        .tag(tab)
+                }
+
+                Section("Settings") {
+                    ForEach(DashboardTab.settingsTabs) { tab in
+                        Label(tab.title, systemImage: tab.symbol)
+                            .tag(tab)
+                    }
+                }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+            .navigationSplitViewColumnWidth(min: 185, ideal: 205)
         } detail: {
             switch selectedTab {
             case .overview:
@@ -53,8 +77,16 @@ struct MainWindowView: View {
                 DictionaryTabView(appState: appState)
             case .appStyles:
                 AppStylesTabView(appState: appState)
-            case .settings:
-                SettingsTabView(appState: appState)
+            case .general:
+                GeneralSettingsTabView(appState: appState)
+            case .audio:
+                AudioSettingsTabView(appState: appState)
+            case .hotkeys:
+                HotkeysSettingsTabView(appState: appState)
+            case .input:
+                InputSettingsTabView(appState: appState)
+            case .models:
+                ModelsSettingsTabView(appState: appState)
             }
         }
         .frame(minWidth: 780, minHeight: 540)
@@ -1138,50 +1170,40 @@ private struct AppStylesTabView: View {
     }
 }
 
-// MARK: - Settings
+// MARK: - Settings Pages
 
-private struct SettingsTabView: View {
+private struct SettingsErrorBannerSection: View {
     let appState: AppState
-    @State private var showClearUnusedAlert = false
-    @State private var modelPendingDeletion: CachedModelInfo?
-    @State private var newIMEExcludedBundleID = ""
 
-    private var unusedManagedModels: [CachedModelInfo] {
-        let active = appState.configuredModelIDs
-        return appState.cachedModels.filter { $0.isVoiceMoreManaged && !active.contains($0.id) }
+    var body: some View {
+        if let error = appState.lastError, !error.isEmpty {
+            Section {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        appState.lastError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
     }
+}
 
-    private var unusedManagedBytes: Int64 {
-        unusedManagedModels.reduce(0) { $0 + $1.sizeBytes }
-    }
-
-    private var selectedMicDisconnected: Bool {
-        let uid = appState.settings.selectedMicrophoneUID
-        guard !uid.isEmpty else { return false }
-        return !appState.availableMicrophones.contains { $0.uid == uid }
-    }
+private struct GeneralSettingsTabView: View {
+    let appState: AppState
 
     var body: some View {
         Form {
-            if let error = appState.lastError, !error.isEmpty {
-                Section {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            appState.lastError = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
+            SettingsErrorBannerSection(appState: appState)
 
             Section("General") {
                 Toggle("Launch at Login", isOn: Binding(
@@ -1217,7 +1239,75 @@ private struct SettingsTabView: View {
                 }
             }
 
-            Section("Audio & Feedback") {
+            Section("History, Privacy & Personalization") {
+                Toggle("Incognito Mode (Skip History & Audio)", isOn: Binding(
+                    get: { appState.settings.incognitoMode },
+                    set: { val in appState.updateSettings { $0.incognitoMode = val } }
+                ))
+
+                Picker("Keep History", selection: Binding(
+                    get: { appState.settings.historyRetention },
+                    set: { val in appState.updateSettings { $0.historyRetention = val } }
+                )) {
+                    ForEach(HistoryRetentionPolicy.allCases) { policy in
+                        Text(policy.displayName).tag(policy)
+                    }
+                }
+
+                HStack {
+                    Picker("Audio Archive Limit", selection: Binding(
+                        get: { appState.settings.audioArchiveMaxMB },
+                        set: { val in appState.updateSettings { $0.audioArchiveMaxMB = val } }
+                    )) {
+                        Text("100 MB").tag(100)
+                        Text("250 MB").tag(250)
+                        Text("500 MB").tag(500)
+                        Text("1 GB").tag(1024)
+                    }
+                    let usedAudio = ByteCountFormatter.string(
+                        fromByteCount: appState.audioArchiveBytes,
+                        countStyle: .file
+                    )
+                    Text("Used: \(usedAudio)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Auto-Learn Dictionary from Post-Dictation Edits", isOn: Binding(
+                        get: { appState.settings.enableAutoDictionaryLearning },
+                        set: { val in appState.updateSettings { $0.enableAutoDictionaryLearning = val } }
+                    ))
+                    Text("Checks the focused text box 12 seconds after dictation via Accessibility (skipping password fields & terminals) to learn manual spelling fixes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle("Auto-Learn Personal Writing Style", isOn: Binding(
+                    get: { appState.settings.enablePersonalStyleLearning },
+                    set: { val in appState.updateSettings { $0.enablePersonalStyleLearning = val } }
+                ))
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("General & Privacy")
+    }
+}
+
+private struct AudioSettingsTabView: View {
+    let appState: AppState
+
+    private var selectedMicDisconnected: Bool {
+        let uid = appState.settings.selectedMicrophoneUID
+        guard !uid.isEmpty else { return false }
+        return !appState.availableMicrophones.contains { $0.uid == uid }
+    }
+
+    var body: some View {
+        Form {
+            SettingsErrorBannerSection(appState: appState)
+
+            Section("Microphone") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Picker("Microphone", selection: Binding(
@@ -1252,7 +1342,9 @@ private struct SettingsTabView: View {
                             .frame(height: 10)
                     }
                 }
+            }
 
+            Section("Audio Processing & Feedback") {
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Background Audio", selection: Binding(
                         get: { appState.settings.backgroundAudioMode },
@@ -1282,6 +1374,31 @@ private struct SettingsTabView: View {
                     set: { val in appState.updateSettings { $0.enableInteractionSounds = val } }
                 ))
             }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Audio & Feedback")
+        .onAppear {
+            appState.refreshMicrophones()
+        }
+        .onDisappear {
+            appState.stopMicrophoneTest()
+        }
+    }
+
+    private func microphoneLabel(for device: AudioInputDevice) -> String {
+        if device.isDefault {
+            return String(localized: "\(device.name) (Default)")
+        }
+        return device.name
+    }
+}
+
+private struct HotkeysSettingsTabView: View {
+    let appState: AppState
+
+    var body: some View {
+        Form {
+            SettingsErrorBannerSection(appState: appState)
 
             Section("Hotkeys") {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1401,18 +1518,255 @@ private struct SettingsTabView: View {
                         !appState.settings.translationTargetLanguages.contains($0.code)
                     }
                     if !availableToAdd.isEmpty {
-                        Menu("Add Target Language…") {
-                            ForEach(availableToAdd) { lang in
-                                Button(lang.displayName) {
+                        FormDropdownMenuButton(
+                            title: String(localized: "Add Target Language…"),
+                            items: availableToAdd.map { lang in
+                                FormDropdownMenuItem(title: lang.displayName) {
                                     appState.addTranslationTargetLanguage(lang.code)
                                 }
                             }
-                        }
+                        )
                         .controlSize(.small)
                         .padding(.top, 4)
                     }
                 }
             }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Hotkeys & Translation")
+    }
+}
+
+private struct InputSettingsTabView: View {
+    let appState: AppState
+    @State private var newIMEExcludedBundleID = ""
+
+    private var runningAppsForIMEExclusion: [NSRunningApplication] {
+        let existing = Set(appState.settings.imeExcludedBundleIDs)
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { app in
+                guard app.activationPolicy == .regular,
+                      let bid = app.bundleIdentifier,
+                      bid != IMEBridge.hostBundleID,
+                      !existing.contains(bid),
+                      seen.insert(bid).inserted else {
+                    return false
+                }
+                return true
+            }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    var body: some View {
+        Form {
+            SettingsErrorBannerSection(appState: appState)
+
+            Section("Live Cursor Draft & VoiceMoreIME") {
+                Toggle("Live Type Draft & Polish in Place", isOn: Binding(
+                    get: { appState.settings.enableLiveCursorDraft },
+                    set: { val in appState.updateSettings { $0.enableLiveCursorDraft = val } }
+                ))
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Companion Input Method (VoiceMoreIME)")
+                            .font(.body)
+                        Text(imeStatusDescription)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if appState.imeStatus.isReady {
+                        Text("Enabled")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button(appState.imeStatus == .notInstalled ? String(localized: "Install & Enable") : String(localized: "Enable in Settings")) {
+                            appState.installAndEnableIME()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            Section("Skip IME Live Draft in Apps") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack(alignment: .center, spacing: 8) {
+                        FormDropdownMenuButton(
+                            title: String(localized: "Pick from Running Apps"),
+                            items: runningAppsForIMEExclusion.compactMap { app in
+                                guard let bid = app.bundleIdentifier else { return nil }
+                                return FormDropdownMenuItem(
+                                    title: app.localizedName ?? bid,
+                                    icon: app.icon
+                                ) {
+                                    appState.addIMEExcludedApp(bundleID: bid)
+                                }
+                            }
+                        )
+
+                        TextField(
+                            "",
+                            text: $newIMEExcludedBundleID,
+                            prompt: Text("Bundle ID or prefix (e.g. com.jetbrains.*)")
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            addCustomIMEExcludedBundleID()
+                        }
+
+                        Button("Add") {
+                            addCustomIMEExcludedBundleID()
+                        }
+                        .disabled(newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if !appState.settings.imeExcludedBundleIDs.isEmpty {
+                        VStack(spacing: 4) {
+                            ForEach(appState.settings.imeExcludedBundleIDs, id: \.self) { bundleID in
+                                HStack(spacing: 8) {
+                                    if let icon = appIconForBundleID(bundleID) {
+                                        Image(nsImage: icon)
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .scaledToFit()
+                                            .frame(width: 20, height: 20)
+                                    } else {
+                                        Image(systemName: bundleID.hasSuffix("*") ? "square.stack.3d.up" : "app.dashed")
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 20, height: 20)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        if let appName = displayNameForBundleID(bundleID), appName != bundleID {
+                                            Text(verbatim: appName)
+                                                .font(.caption.weight(.medium))
+                                            Text(verbatim: bundleID)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        } else {
+                                            Text(verbatim: bundleID)
+                                                .font(.caption.weight(.medium))
+                                        }
+                                    }
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        appState.removeIMEExcludedApp(bundleID: bundleID)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                .padding(.vertical, 5)
+                                .padding(.horizontal, 8)
+                                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section("Dictation Behavior") {
+                Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
+                    get: { appState.settings.enableStreamingVAD },
+                    set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }
+                ))
+                Toggle("Enable Selection Voice Edit", isOn: Binding(
+                    get: { appState.settings.enableSelectionEdit },
+                    set: { val in appState.updateSettings { $0.enableSelectionEdit = val } }
+                ))
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Input & Injection")
+    }
+
+    private func addCustomIMEExcludedBundleID() {
+        let clean = newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        appState.addIMEExcludedApp(bundleID: clean)
+        newIMEExcludedBundleID = ""
+    }
+
+    private func displayNameForBundleID(_ bundleID: String) -> String? {
+        guard !bundleID.hasSuffix("*") else { return nil }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+           let name = running.localizedName, !name.isEmpty {
+            return name
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: url.path)
+                .replacingOccurrences(of: ".app", with: "")
+        }
+        return nil
+    }
+
+    private func appIconForBundleID(_ bundleID: String) -> NSImage? {
+        guard !bundleID.hasSuffix("*") else { return nil }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+           let icon = running.icon {
+            return icon
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return nil
+    }
+
+    private var imeStatusDescription: String {
+        switch appState.imeStatus {
+        case .enabled:
+            String(localized: "Auto-switches on trigger hold for underlined live draft, then restores your previous input source.")
+        case .installedDisabled:
+            String(localized: "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources.")
+        case .notInstalled:
+            String(localized: "Not installed yet. Install to enable zero-backspace underlined dictation.")
+        }
+    }
+}
+
+private struct ModelsSettingsTabView: View {
+    let appState: AppState
+    @State private var showClearUnusedAlert = false
+    @State private var modelPendingDeletion: CachedModelInfo?
+
+    private var unusedManagedModels: [CachedModelInfo] {
+        let active = appState.configuredModelIDs
+        return appState.cachedModels.filter { $0.isVoiceMoreManaged && !active.contains($0.id) }
+    }
+
+    private var unusedManagedBytes: Int64 {
+        unusedManagedModels.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var omlxASRCandidates: [String] {
+        var ids = appState.omlxAvailableModels.filter(\.isASR).map(\.id)
+        let current = appState.settings.omlxASRModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !current.isEmpty && !ids.contains(current) {
+            ids.insert(current, at: 0)
+        }
+        return ids
+    }
+
+    private var omlxLLMCandidates: [String] {
+        var ids = appState.omlxAvailableModels.filter(\.isChatLLM).map(\.id)
+        let current = appState.settings.omlxLLMModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !current.isEmpty && !ids.contains(current) {
+            ids.insert(current, at: 0)
+        }
+        return ids
+    }
+
+    var body: some View {
+        Form {
+            SettingsErrorBannerSection(appState: appState)
 
             Section("Local oMLX Server") {
                 HStack(spacing: 10) {
@@ -1534,165 +1888,12 @@ private struct SettingsTabView: View {
                 ), prompt: Text("Optional (e.g. Concise & direct)"))
             }
 
-            Section("Behavior") {
-                Toggle("Live Type Draft & Polish in Place", isOn: Binding(
-                    get: { appState.settings.enableLiveCursorDraft },
-                    set: { val in appState.updateSettings { $0.enableLiveCursorDraft = val } }
-                ))
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Companion Input Method (VoiceMoreIME)")
-                            .font(.subheadline)
-                        Text(imeStatusDescription)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if appState.imeStatus.isReady {
-                        Text("Enabled")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.green)
-                    } else {
-                        Button(appState.imeStatus == .notInstalled ? String(localized: "Install & Enable") : String(localized: "Enable in Settings")) {
-                            appState.installAndEnableIME()
-                        }
-                        .controlSize(.small)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Skip IME Live Draft in Apps")
-                            .font(.subheadline)
-                        Text("Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    HStack(spacing: 8) {
-                        Menu("Pick from Running Apps") {
-                            ForEach(runningAppsForIMEExclusion, id: \.processIdentifier) { app in
-                                if let bid = app.bundleIdentifier {
-                                    Button(app.localizedName ?? bid) {
-                                        appState.addIMEExcludedApp(bundleID: bid)
-                                    }
-                                }
-                            }
-                        }
-                        .fixedSize()
-                        .disabled(runningAppsForIMEExclusion.isEmpty)
-
-                        TextField("Bundle ID or prefix (e.g. com.jetbrains.*)", text: $newIMEExcludedBundleID)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit {
-                                addCustomIMEExcludedBundleID()
-                            }
-
-                        Button("Add") {
-                            addCustomIMEExcludedBundleID()
-                        }
-                        .controlSize(.small)
-                        .disabled(newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-
-                    if !appState.settings.imeExcludedBundleIDs.isEmpty {
-                        VStack(spacing: 4) {
-                            ForEach(appState.settings.imeExcludedBundleIDs, id: \.self) { bundleID in
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        if let appName = displayNameForBundleID(bundleID), appName != bundleID {
-                                            Text(verbatim: appName)
-                                                .font(.caption.weight(.medium))
-                                            Text(verbatim: bundleID)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        } else {
-                                            Text(verbatim: bundleID)
-                                                .font(.caption.weight(.medium))
-                                        }
-                                    }
-                                    Spacer()
-                                    Button(role: .destructive) {
-                                        appState.removeIMEExcludedApp(bundleID: bundleID)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                                .padding(.vertical, 3)
-                                .padding(.horizontal, 8)
-                                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
-                            }
-                        }
-                    }
-                }
-
-                Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
-                    get: { appState.settings.enableStreamingVAD },
-                    set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }
-                ))
-                Toggle("Enable Selection Voice Edit", isOn: Binding(
-                    get: { appState.settings.enableSelectionEdit },
-                    set: { val in appState.updateSettings { $0.enableSelectionEdit = val } }
-                ))
+            Section("Loading & Cache") {
                 Toggle("Preload Models on Launch", isOn: Binding(
                     get: { appState.settings.enableAutoPreload },
                     set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
                 ))
-            }
 
-            Section("History, Privacy & Personalization") {
-                Toggle("Incognito Mode (Skip History & Audio)", isOn: Binding(
-                    get: { appState.settings.incognitoMode },
-                    set: { val in appState.updateSettings { $0.incognitoMode = val } }
-                ))
-
-                Picker("Keep History", selection: Binding(
-                    get: { appState.settings.historyRetention },
-                    set: { val in appState.updateSettings { $0.historyRetention = val } }
-                )) {
-                    ForEach(HistoryRetentionPolicy.allCases) { policy in
-                        Text(policy.displayName).tag(policy)
-                    }
-                }
-
-                HStack {
-                    Picker("Audio Archive Limit", selection: Binding(
-                        get: { appState.settings.audioArchiveMaxMB },
-                        set: { val in appState.updateSettings { $0.audioArchiveMaxMB = val } }
-                    )) {
-                        Text("100 MB").tag(100)
-                        Text("250 MB").tag(250)
-                        Text("500 MB").tag(500)
-                        Text("1 GB").tag(1024)
-                    }
-                    let usedAudio = ByteCountFormatter.string(
-                        fromByteCount: appState.audioArchiveBytes,
-                        countStyle: .file
-                    )
-                    Text("Used: \(usedAudio)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Auto-Learn Dictionary from Post-Dictation Edits", isOn: Binding(
-                        get: { appState.settings.enableAutoDictionaryLearning },
-                        set: { val in appState.updateSettings { $0.enableAutoDictionaryLearning = val } }
-                    ))
-                    Text("Checks the focused text box 12 seconds after dictation via Accessibility (skipping password fields & terminals) to learn manual spelling fixes.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Auto-Learn Personal Writing Style", isOn: Binding(
-                    get: { appState.settings.enablePersonalStyleLearning },
-                    set: { val in appState.updateSettings { $0.enablePersonalStyleLearning = val } }
-                ))
-            }
-
-            Section("Model Cache & Storage") {
                 HStack {
                     let totalText = ByteCountFormatter.string(
                         fromByteCount: appState.totalCachedModelBytes,
@@ -1765,7 +1966,7 @@ private struct SettingsTabView: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Settings")
+        .navigationTitle("AI Models")
         .alert("Clear Unused Voice More Models?", isPresented: $showClearUnusedAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Clear Unused", role: .destructive) {
@@ -1794,86 +1995,92 @@ private struct SettingsTabView: View {
             Text("Permanently remove \(model.id) (\(model.formattedSize)) from local disk cache?")
         }
         .onAppear {
-            appState.refreshMicrophones()
             appState.refreshModelCache()
             appState.refreshOMLXModels()
         }
-        .onDisappear {
-            appState.stopMicrophoneTest()
-        }
     }
+}
 
-    private var omlxASRCandidates: [String] {
-        var ids = appState.omlxAvailableModels.filter(\.isASR).map(\.id)
-        let current = appState.settings.omlxASRModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !current.isEmpty && !ids.contains(current) {
-            ids.insert(current, at: 0)
-        }
-        return ids
-    }
+private struct FormDropdownMenuItem {
+    let title: String
+    var icon: NSImage? = nil
+    let action: @MainActor () -> Void
+}
 
-    private var omlxLLMCandidates: [String] {
-        var ids = appState.omlxAvailableModels.filter(\.isChatLLM).map(\.id)
-        let current = appState.settings.omlxLLMModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !current.isEmpty && !ids.contains(current) {
-            ids.insert(current, at: 0)
-        }
-        return ids
-    }
+/// Native bordered dropdown button that avoids macOS grouped-Form Menu indentation and style overrides.
+private struct FormDropdownMenuButton: View {
+    let title: String
+    let items: [FormDropdownMenuItem]
+    @State private var anchorView: NSView?
 
-    private func microphoneLabel(for device: AudioInputDevice) -> String {
-        if device.isDefault {
-            return String(localized: "\(device.name) (Default)")
-        }
-        return device.name
-    }
-
-    private var runningAppsForIMEExclusion: [NSRunningApplication] {
-        let existing = Set(appState.settings.imeExcludedBundleIDs)
-        var seen = Set<String>()
-        return NSWorkspace.shared.runningApplications
-            .filter { app in
-                guard app.activationPolicy == .regular,
-                      let bid = app.bundleIdentifier,
-                      bid != IMEBridge.hostBundleID,
-                      !existing.contains(bid),
-                      seen.insert(bid).inserted else {
-                    return false
-                }
-                return true
+    var body: some View {
+        Button {
+            presentMenu()
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+        }
+        .fixedSize()
+        .disabled(items.isEmpty)
+        .background(MenuAnchorRepresentable { view in
+            anchorView = view
+        })
     }
 
-    private func addCustomIMEExcludedBundleID() {
-        let clean = newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        appState.addIMEExcludedApp(bundleID: clean)
-        newIMEExcludedBundleID = ""
+    private func presentMenu() {
+        guard let anchorView, !items.isEmpty else { return }
+        let menu = NSMenu()
+        let coordinator = MenuActionCoordinator(actions: items.map(\.action))
+        for (idx, item) in items.enumerated() {
+            let menuItem = NSMenuItem(
+                title: item.title,
+                action: #selector(MenuActionCoordinator.invoke(_:)),
+                keyEquivalent: ""
+            )
+            menuItem.tag = idx
+            menuItem.target = coordinator
+            if let icon = item.icon?.copy() as? NSImage {
+                icon.size = NSSize(width: 16, height: 16)
+                menuItem.image = icon
+            }
+            menu.addItem(menuItem)
+        }
+        let origin = NSPoint(x: 0, y: anchorView.isFlipped ? anchorView.bounds.height + 4 : -4)
+        withExtendedLifetime(coordinator) {
+            _ = menu.popUp(positioning: nil, at: origin, in: anchorView)
+        }
+    }
+}
+
+@MainActor
+private final class MenuActionCoordinator: NSObject {
+    private let actions: [@MainActor () -> Void]
+
+    init(actions: [@MainActor () -> Void]) {
+        self.actions = actions
     }
 
-    private func displayNameForBundleID(_ bundleID: String) -> String? {
-        guard !bundleID.hasSuffix("*") else { return nil }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
-           let name = running.localizedName, !name.isEmpty {
-            return name
-        }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return FileManager.default.displayName(atPath: url.path)
-                .replacingOccurrences(of: ".app", with: "")
-        }
-        return nil
+    @objc func invoke(_ sender: NSMenuItem) {
+        guard sender.tag >= 0, sender.tag < actions.count else { return }
+        actions[sender.tag]()
+    }
+}
+
+private struct MenuAnchorRepresentable: NSViewRepresentable {
+    let onResolve: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onResolve(view) }
+        return view
     }
 
-    private var imeStatusDescription: String {
-        switch appState.imeStatus {
-        case .enabled:
-            String(localized: "Auto-switches on trigger hold for underlined live draft, then restores your previous input source.")
-        case .installedDisabled:
-            String(localized: "Installed in ~/Library/Input Methods. Enable \"Voice More\" in System Settings → Keyboard → Input Sources.")
-        case .notInstalled:
-            String(localized: "Not installed yet. Install to enable zero-backspace underlined dictation.")
-        }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { onResolve(nsView) }
     }
 }
 

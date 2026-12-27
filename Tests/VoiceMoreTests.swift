@@ -647,6 +647,25 @@ final class VoiceMoreTests: XCTestCase {
             ),
             "不使用输入法预上屏的应用"
         )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "General & Privacy", value: nil, table: "Localizable"),
+            "常规与隐私"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Hotkeys & Translation", value: nil, table: "Localizable"),
+            "快捷键与翻译"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Input & Injection", value: nil, table: "Localizable"),
+            "输入与注入"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "AI Models", value: nil, table: "Localizable"),
+            "AI 模型"
+        )
+        XCTAssertEqual(DashboardTab.workspaceTabs.count, 4)
+        XCTAssertEqual(DashboardTab.settingsTabs.count, 5)
+        XCTAssertEqual(DashboardTab.workspaceTabs + DashboardTab.settingsTabs, DashboardTab.allCases)
 
         // Verify single- and multi-placeholder format strings match runtime lookup keys
         let modelName = "Qwen3-ASR"
