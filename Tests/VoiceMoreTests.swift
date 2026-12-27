@@ -1958,4 +1958,108 @@ final class VoiceMoreTests: XCTestCase {
         let distill = StyleLearner.buildDistillationPrompts(samples: ["第一条测试", "第二条测试", "第三条测试"])
         XCTAssertTrue(distill.system.contains("NEVER recommend filler words"))
     }
+
+    func testPermissionPollingStopsWhenReadyAndIdle() {
+        // Idle background with permissions & hotkey active -> polling disabled (0% idle CPU)
+        XCTAssertFalse(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                isDashboardVisible: false,
+                isOnboardingVisible: false
+            )
+        )
+        // Dashboard open with everything ready -> still no polling
+        XCTAssertFalse(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                isDashboardVisible: true,
+                isOnboardingVisible: false
+            )
+        )
+        // Missing permissions or inactive hotkey -> keep polling
+        XCTAssertTrue(
+            AppState.shouldPollPermissions(
+                permissionsGranted: false,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                isDashboardVisible: false,
+                isOnboardingVisible: false
+            )
+        )
+        XCTAssertTrue(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: false,
+                imeNeedsMonitoring: false,
+                isDashboardVisible: false,
+                isOnboardingVisible: false
+            )
+        )
+        // Onboarding visible or dashboard visible while IME awaits enabling -> keep polling
+        XCTAssertTrue(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                isDashboardVisible: false,
+                isOnboardingVisible: true
+            )
+        )
+        XCTAssertTrue(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: true,
+                isDashboardVisible: true,
+                isOnboardingVisible: false
+            )
+        )
+        // IME not enabled, but dashboard & onboarding are closed -> do not spin timer in background
+        XCTAssertFalse(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: true,
+                isDashboardVisible: false,
+                isOnboardingVisible: false
+            )
+        )
+    }
+
+    func testVectorizedWAVEncodingMatchesExpectedSamplesAcrossLargeBuffer() {
+        // Empty buffer still emits a valid 44-byte header
+        let emptyWav = OMLXClient.encodePCM16WAV(samples: [], sampleRate: 16_000)
+        XCTAssertEqual(emptyWav.count, 44)
+
+        // 5-second buffer (80,000 samples) encodes cleanly with expected clamping and rounding
+        let samples = (0..<80_000).map { i -> Float in
+            switch i % 5 {
+            case 0: return 0.0
+            case 1: return 0.5
+            case 2: return -0.5
+            case 3: return 1.5
+            default: return -1.5
+            }
+        }
+        let wav = OMLXClient.encodePCM16WAV(samples: samples, sampleRate: 16_000)
+        XCTAssertEqual(wav.count, 44 + 80_000 * 2)
+
+        func readInt16(at sampleIndex: Int) -> Int16 {
+            let offset = 44 + sampleIndex * 2
+            return wav.subdata(in: offset..<(offset + 2)).withUnsafeBytes {
+                $0.load(as: Int16.self).littleEndian
+            }
+        }
+        XCTAssertEqual(readInt16(at: 0), 0)
+        XCTAssertEqual(readInt16(at: 1), 16384)
+        XCTAssertEqual(readInt16(at: 2), -16384)
+        XCTAssertEqual(readInt16(at: 3), 32767)
+        XCTAssertEqual(readInt16(at: 4), -32767)
+        XCTAssertEqual(readInt16(at: 79_998), 32767)
+        XCTAssertEqual(readInt16(at: 79_999), -32767)
+    }
 }

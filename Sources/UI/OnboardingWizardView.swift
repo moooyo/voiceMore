@@ -148,6 +148,7 @@ struct OnboardingWizardView: View {
             }
         })
         .onAppear {
+            appState.showOnboardingWizard = true
             appState.refreshPermissions()
             appState.refreshMicrophones()
             appState.prepareModelsForOnboarding()
@@ -197,6 +198,7 @@ struct OnboardingWizardView: View {
             }
         }
         .onDisappear {
+            appState.showOnboardingWizard = false
             appState.stopMicrophoneTest()
         }
     }

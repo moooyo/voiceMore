@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import OSLog
 
@@ -134,11 +135,25 @@ struct OMLXClient: Sendable {
         data.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
         appendLE(dataSize)
 
-        for sample in samples {
-            let clamped = max(-1.0, min(1.0, sample))
-            let scaled = (clamped * 32767.0).rounded()
-            let pcm = Int16(max(-32768.0, min(32767.0, scaled)))
-            appendLE(pcm)
+        guard !samples.isEmpty else { return data }
+
+        let count = samples.count
+        var clamped = [Float](repeating: 0, count: count)
+        var low: Float = -1.0
+        var high: Float = 1.0
+        vDSP_vclip(samples, 1, &low, &high, &clamped, 1, vDSP_Length(count))
+
+        var scale: Float = 32767.0
+        var scaled = [Float](repeating: 0, count: count)
+        vDSP_vsmul(clamped, 1, &scale, &scaled, 1, vDSP_Length(count))
+
+        var pcm = [Int16](repeating: 0, count: count)
+        vDSP_vfixr16(scaled, 1, &pcm, 1, vDSP_Length(count))
+
+        pcm.withUnsafeBytes { rawBuf in
+            if let base = rawBuf.baseAddress {
+                data.append(base.assumingMemoryBound(to: UInt8.self), count: rawBuf.count)
+            }
         }
         return data
     }

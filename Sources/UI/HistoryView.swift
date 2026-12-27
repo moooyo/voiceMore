@@ -18,6 +18,12 @@ private enum HistoryDetailViewMode: String, CaseIterable, Identifiable {
     }
 }
 
+private struct HistoryDiffCacheKey: Hashable {
+    let recordID: Int64
+    let rawTranscript: String
+    let finalText: String
+}
+
 struct HistoryView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var appState: AppState
@@ -25,6 +31,7 @@ struct HistoryView: View {
     @State private var detailViewMode: HistoryDetailViewMode = .final
     @State private var showClearAllAlert = false
     @State private var waveformCache: [Int64: [CGFloat]] = [:]
+    @State private var diffCache: [HistoryDiffCacheKey: [DiffPiece]] = [:]
 
     private var filteredRecords: [DictationRecord] {
         let q = appState.historySearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -389,12 +396,28 @@ struct HistoryView: View {
                         .padding(.bottom, 18)
                 }
             }
-            .task(id: rec.id) {
+            .task(id: "\(rec.id)-\(rec.rawTranscript.hashValue)-\(rec.finalText.hashValue)") {
                 if let url = appState.audioURL(for: rec), waveformCache[rec.id] == nil {
                     let bars = await Task.detached(priority: .utility) {
                         AudioArchiveStore.waveformBars(for: url, barCount: 48)
                     }.value
                     waveformCache[rec.id] = bars
+                }
+                let diffKey = HistoryDiffCacheKey(
+                    recordID: rec.id,
+                    rawTranscript: rec.rawTranscript,
+                    finalText: rec.finalText
+                )
+                if diffCache[diffKey] == nil,
+                   rec.mode == .dictation,
+                   !rec.rawTranscript.isEmpty,
+                   TranscriptDiff.canCompare(raw: rec.rawTranscript, final: rec.finalText) {
+                    let raw = rec.rawTranscript
+                    let final = rec.finalText
+                    let pieces = await Task.detached(priority: .userInitiated) {
+                        TranscriptDiff.compare(raw: raw, final: final)
+                    }.value
+                    diffCache[diffKey] = pieces
                 }
             }
         } else {
@@ -563,7 +586,13 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
         case .diff:
-            Text(buildDiffAttributedString(raw: rec.rawTranscript, final: rec.finalText))
+            let diffKey = HistoryDiffCacheKey(
+                recordID: rec.id,
+                rawTranscript: rec.rawTranscript,
+                finalText: rec.finalText
+            )
+            let pieces = diffCache[diffKey] ?? TranscriptDiff.compare(raw: rec.rawTranscript, final: rec.finalText)
+            Text(buildDiffAttributedString(pieces: pieces))
                 .font(.title3)
                 .lineSpacing(6)
                 .textSelection(.enabled)
@@ -571,8 +600,7 @@ struct HistoryView: View {
         }
     }
 
-    private func buildDiffAttributedString(raw: String, final: String) -> AttributedString {
-        let pieces = TranscriptDiff.compare(raw: raw, final: final)
+    private func buildDiffAttributedString(pieces: [DiffPiece]) -> AttributedString {
         var result = AttributedString()
 
         for (idx, piece) in pieces.enumerated() {

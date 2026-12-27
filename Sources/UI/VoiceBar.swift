@@ -193,6 +193,7 @@ final class VoiceBarController {
     private weak var appState: AppState?
     private var currentBarSize = CGSize(width: 232, height: 52)
     private var anchoredDisplayID: UInt32?
+    private var cachedPlacementArea: CGRect?
     private var isPanelVisible = false
     private var resizeGeneration: UInt64 = 0
     private var screenObserver: NSObjectProtocol?
@@ -207,6 +208,7 @@ final class VoiceBarController {
             ) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.isPanelVisible else { return }
+                    self.cachedPlacementArea = nil
                     self.positionPanel(barSize: self.currentBarSize)
                 }
             }
@@ -267,6 +269,7 @@ final class VoiceBarController {
         let wasVisible = isPanelVisible
         if !wasVisible {
             anchoredDisplayID = resolveCurrentMouseDisplayID()
+            cachedPlacementArea = nil
         }
 
         let measuredFit: CGSize? = hostingView.flatMap { view in
@@ -294,6 +297,7 @@ final class VoiceBarController {
         resizeGeneration &+= 1
         isPanelVisible = false
         anchoredDisplayID = nil
+        cachedPlacementArea = nil
         panel?.orderOut(nil)
     }
 
@@ -358,6 +362,9 @@ final class VoiceBarController {
     }
 
     private func resolvePlacementArea(for screen: VoiceBarScreenGeometry) -> CGRect {
+        if let cachedPlacementArea {
+            return cachedPlacementArea
+        }
         let displayBounds = CGDisplayBounds(screen.displayID)
         let onScreenWindows = (CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
@@ -368,10 +375,12 @@ final class VoiceBarController {
             displayBounds: displayBounds,
             onScreenWindows: onScreenWindows
         )
-        return VoiceBarPlacement.effectiveVisibleFrame(
+        let area = VoiceBarPlacement.effectiveVisibleFrame(
             for: screen,
             isFullscreenOnDisplay: isFullscreen
         )
+        cachedPlacementArea = area
+        return area
     }
 
     private func positionPanel(barSize: CGSize) {

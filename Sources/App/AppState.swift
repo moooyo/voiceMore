@@ -132,7 +132,13 @@ final class AppState {
     var historySearchText: String = ""
     var selectedHistoryID: Int64?
     var toast: AppToast?
-    var showOnboardingWizard: Bool = false
+    var showOnboardingWizard: Bool = false {
+        didSet {
+            if showOnboardingWizard != oldValue {
+                updatePermissionPollingState()
+            }
+        }
+    }
     var onboardingModelState: OnboardingModelState = .checking
     var openDashboardWindow: (() -> Void)?
     var openOnboardingWindow: (() -> Void)?
@@ -246,6 +252,7 @@ final class AppState {
     private var modelLoadTask: Task<Void, Never>?
     private var onboardingModelTask: Task<Void, Never>?
     private var permissionTimer: Timer?
+    private var appActiveObserver: NSObjectProtocol?
     private var streamingTask: Task<Void, Never>?
     private var activeStreamingSessionID: UUID?
     private var streamingLoopRunning: Bool = false
@@ -257,6 +264,8 @@ final class AppState {
     private var lastStyleDistillCount: Int = 0
     private var styleProfileGeneration: UInt64 = 0
     private var lastRetentionPruneAt: TimeInterval = 0
+    private var historyPersistenceTask: Task<Void, Never>?
+    private var historyClearGeneration: UInt64 = 0
     private var activeSelectionAudioSamples: [Float] = []
 
     var currentAudioCaptureConfig: AudioCaptureConfig {
@@ -299,7 +308,16 @@ final class AppState {
                 InputSourceSwitcher.warmUpIMEIfInstalled()
             }
             setupHotkeyMonitor()
-            startPermissionPolling()
+            appActiveObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshPermissions()
+                }
+            }
+            updatePermissionPollingState()
 
             refreshOMLXModels()
             if settings.enableAutoPreload && settings.hasCompletedOnboarding {
@@ -441,6 +459,28 @@ final class AppState {
 
     // MARK: - Lifecycle, Permissions & Desktop Preferences
 
+    /// Pure policy deciding whether background 2-second permission polling is needed.
+    /// Stops all periodic polling once permissions and hotkeys are active and no setup UI needs live updates,
+    /// allowing idle background CPU usage to drop to 0%.
+    nonisolated static func shouldPollPermissions(
+        permissionsGranted: Bool,
+        isHotkeyActive: Bool,
+        imeNeedsMonitoring: Bool,
+        isDashboardVisible: Bool,
+        isOnboardingVisible: Bool
+    ) -> Bool {
+        if !permissionsGranted || !isHotkeyActive {
+            return true
+        }
+        if isOnboardingVisible {
+            return true
+        }
+        if isDashboardVisible && imeNeedsMonitoring {
+            return true
+        }
+        return false
+    }
+
     func refreshPermissions() {
         let updated = PermissionManager.currentStatus()
         let becameReady = !permissions.inputMonitoring && updated.inputMonitoring
@@ -453,6 +493,7 @@ final class AppState {
         } else if becameReady {
             startHotkeyMonitor()
         }
+        updatePermissionPollingState()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -468,9 +509,12 @@ final class AppState {
     func setDashboardVisible(_ visible: Bool) {
         isDashboardVisible = visible
         DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: visible)
-        if !visible {
+        if visible {
+            refreshPermissions()
+        } else {
             stopMicrophoneTest()
             commitPendingDeletion()
+            updatePermissionPollingState()
         }
     }
 
@@ -521,13 +565,28 @@ final class AppState {
         if !imeStatus.isReady {
             InputSourceSwitcher.openInputSourcesSettings()
         }
+        updatePermissionPollingState()
     }
 
-    private func startPermissionPolling() {
-        permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshPermissions()
+    private func updatePermissionPollingState() {
+        let imeNeedsMonitoring = settings.enableLiveCursorDraft && !imeStatus.isReady
+        let needsPolling = Self.shouldPollPermissions(
+            permissionsGranted: permissions.allGranted,
+            isHotkeyActive: isHotkeyActive,
+            imeNeedsMonitoring: imeNeedsMonitoring,
+            isDashboardVisible: isDashboardVisible,
+            isOnboardingVisible: showOnboardingWizard
+        )
+        if needsPolling {
+            guard permissionTimer == nil else { return }
+            permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshPermissions()
+                }
             }
+        } else {
+            permissionTimer?.invalidate()
+            permissionTimer = nil
         }
     }
 
@@ -1916,61 +1975,95 @@ final class AppState {
             applyHistoryRetentionPolicy()
         }
 
-        var savedAudioFilename = ""
-        var evictedAudioFilenames: [String] = []
-        if !samples.isEmpty, let audioArchive {
-            let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
-            if let saved = try? audioArchive.saveAndEnforceBudget(samples: samples, maxDiskBytes: maxBytes) {
-                savedAudioFilename = saved.filename
-                evictedAudioFilenames = saved.evictedFilenames
-            }
-            refreshAudioArchiveSize()
-        }
+        let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
+        let clearGen = historyClearGeneration
+        let audioArchive = self.audioArchive
+        let previousTask = historyPersistenceTask
 
-        if !evictedAudioFilenames.isEmpty {
-            try? database.clearAudioFileReferences(evictedAudioFilenames)
-            let evictedSet = Set(evictedAudioFilenames)
-            for idx in historyRecords.indices where evictedSet.contains(historyRecords[idx].audioFile) {
-                historyRecords[idx].audioFile = ""
-            }
-            historyRecords.removeAll { $0.rawTranscript.isEmpty && $0.finalText.isEmpty && $0.audioFile.isEmpty }
-        }
+        // Run AAC encoding, disk-budget pruning, and SQLite writes off the main actor on a serialized
+        // background chain so completion feedback and the next hotkey press are never stalled by I/O.
+        let task = Task.detached(priority: .utility) { [weak self] in
+            _ = await previousTask?.value
 
-        if let record = try? database.appendHistory(
-            appName: appName,
-            bundleID: bundleID,
-            mode: mode,
-            rawTranscript: rawTranscript,
-            finalText: finalText,
-            selectedText: selectedText,
-            asrMs: asrMs,
-            llmMs: llmMs,
-            audioDurationSeconds: audioDuration,
-            audioFile: savedAudioFilename,
-            targetLanguage: targetLanguage
-        ) {
-            historyRecords.insert(record, at: 0)
-            refreshAnalytics()
-            refreshStyleBaseline()
-
-            let dictationCount = historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
-            if settings.enablePersonalStyleLearning,
-               llmLoaded,
-               !isDistillingStyle,
-               StyleLearner.shouldTriggerAutoDistillation(
-                totalDictations: dictationCount,
-                lastAnalyzedCount: lastStyleDistillCount
-               ) {
-                Task { [weak self] in
-                    await self?.distillPersonalStyle()
+            var savedAudioFilename = ""
+            var evictedAudioFilenames: [String] = []
+            if !samples.isEmpty, let audioArchive {
+                if let saved = try? audioArchive.saveAndEnforceBudget(samples: samples, maxDiskBytes: maxBytes) {
+                    savedAudioFilename = saved.filename
+                    evictedAudioFilenames = saved.evictedFilenames
                 }
             }
-            return true
-        } else if !savedAudioFilename.isEmpty {
-            audioArchive?.delete(filename: savedAudioFilename)
-            refreshAudioArchiveSize()
+
+            if !evictedAudioFilenames.isEmpty {
+                try? database.clearAudioFileReferences(evictedAudioFilenames)
+            }
+
+            let wasCleared = await MainActor.run { [weak self] in
+                guard let self else { return true }
+                return self.historyClearGeneration != clearGen
+            }
+            if wasCleared {
+                if !savedAudioFilename.isEmpty {
+                    audioArchive?.delete(filename: savedAudioFilename)
+                }
+                return
+            }
+
+            guard let record = try? database.appendHistory(
+                appName: appName,
+                bundleID: bundleID,
+                mode: mode,
+                rawTranscript: rawTranscript,
+                finalText: finalText,
+                selectedText: selectedText,
+                asrMs: asrMs,
+                llmMs: llmMs,
+                audioDurationSeconds: audioDuration,
+                audioFile: savedAudioFilename,
+                targetLanguage: targetLanguage
+            ) else {
+                if !savedAudioFilename.isEmpty {
+                    audioArchive?.delete(filename: savedAudioFilename)
+                }
+                await MainActor.run { [weak self] in
+                    self?.refreshAudioArchiveSize()
+                }
+                return
+            }
+
+            let updatedArchiveBytes = audioArchive?.totalDiskBytes()
+            await MainActor.run { [weak self] in
+                guard let self, self.historyClearGeneration == clearGen else { return }
+                if let updatedArchiveBytes {
+                    self.audioArchiveBytes = updatedArchiveBytes
+                }
+                if !evictedAudioFilenames.isEmpty {
+                    let evictedSet = Set(evictedAudioFilenames)
+                    for idx in self.historyRecords.indices where evictedSet.contains(self.historyRecords[idx].audioFile) {
+                        self.historyRecords[idx].audioFile = ""
+                    }
+                    self.historyRecords.removeAll { $0.rawTranscript.isEmpty && $0.finalText.isEmpty && $0.audioFile.isEmpty }
+                }
+                self.historyRecords.insert(record, at: 0)
+                self.refreshAnalytics()
+                self.refreshStyleBaseline()
+
+                let dictationCount = self.historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
+                if self.settings.enablePersonalStyleLearning,
+                   self.llmLoaded,
+                   !self.isDistillingStyle,
+                   StyleLearner.shouldTriggerAutoDistillation(
+                    totalDictations: dictationCount,
+                    lastAnalyzedCount: self.lastStyleDistillCount
+                   ) {
+                    Task { [weak self] in
+                        await self?.distillPersonalStyle()
+                    }
+                }
+            }
         }
-        return false
+        historyPersistenceTask = task
+        return !samples.isEmpty ? (audioArchive != nil) : true
     }
 
     func applyHistoryRetentionPolicy() {
@@ -2297,6 +2390,7 @@ final class AppState {
 
     func clearHistory() {
         guard let database else { return }
+        historyClearGeneration &+= 1
         pendingCommitDeleteAction = nil
         pendingDeletedHistoryIDs.removeAll()
         audioPlayback.stop()
