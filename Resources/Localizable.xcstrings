@@ -961,6 +961,22 @@
         }
       }
     },
+    "Bundle ID or prefix (e.g. com.jetbrains.*)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID or prefix (e.g. com.jetbrains.*)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundle ID 或前缀（如 com.jetbrains.*）"
+          }
+        }
+      }
+    },
     "Cached on disk: %@": {
       "localizations": {
         "en": {
@@ -5089,6 +5105,22 @@
         }
       }
     },
+    "Skip IME Live Draft in Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip IME Live Draft in Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不使用输入法预上屏的应用"
+          }
+        }
+      }
+    },
     "Skip Setup": {
       "localizations": {
         "en": {
@@ -5677,6 +5709,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "卸载"
+          }
+        }
+      }
+    },
+    "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这些应用中跳过切换 VoiceMoreIME，直接通过剪贴板（⌘V）上屏。终端、启动器与系统浮层已自动跳过。"
           }
         }
       }

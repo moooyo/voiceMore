@@ -318,6 +318,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var omlxLLMModelID: String = ModelCatalog.defaultOMLXLLMID
     var enableStreamingVAD: Bool = true
     var enableLiveCursorDraft: Bool = true
+    var imeExcludedBundleIDs: [String] = []
     var enableLLMRewrite: Bool = true
     var enableSelectionEdit: Bool = true
     var enableAutoPreload: Bool = true
@@ -399,6 +400,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         omlxLLMModelID = try c.decodeIfPresent(String.self, forKey: .omlxLLMModelID) ?? ModelCatalog.defaultOMLXLLMID
         enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true
         enableLiveCursorDraft = try c.decodeIfPresent(Bool.self, forKey: .enableLiveCursorDraft) ?? true
+        imeExcludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .imeExcludedBundleIDs) ?? []
         enableLLMRewrite = try c.decodeIfPresent(Bool.self, forKey: .enableLLMRewrite) ?? true
         enableSelectionEdit = try c.decodeIfPresent(Bool.self, forKey: .enableSelectionEdit) ?? true
         enableAutoPreload = try c.decodeIfPresent(Bool.self, forKey: .enableAutoPreload) ?? true

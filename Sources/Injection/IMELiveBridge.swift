@@ -130,8 +130,11 @@ final class IMELiveBridge {
             ],
             timeoutMs: 260
         )
-        // Give the target app's NSTextInputClient a brief tick to finish applying insertText before switching back.
-        try? await Task.sleep(for: .milliseconds(35))
+        if ok {
+            // Give the target app's NSTextInputClient enough frames (~80ms) to finish applying
+            // insertText before switching back and triggering deactivateServer.
+            try? await Task.sleep(for: .milliseconds(80))
+        }
         await teardownAndRestore(clearMarked: false, nextState: .closed)
         return ok
     }
@@ -400,7 +403,9 @@ final class IMELiveBridge {
                 // when teardownAndRestore is triggered by cancelling activationTask.
                 await Task { @MainActor in
                     if let restoreID {
+                        guard Self.currentOwnerSessionID == nil else { return }
                         _ = await InputSourceSwitcher.selectInputSource(id: restoreID)
+                        guard Self.currentOwnerSessionID == nil else { return }
                         if needsNudge || InputSourceSwitcher.isInputMethod(id: restoreID) {
                             if restoreTargetPID > 0 {
                                 DistributedNotificationCenter.default().postNotificationName(

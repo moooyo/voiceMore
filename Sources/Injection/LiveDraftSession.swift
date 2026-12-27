@@ -37,12 +37,30 @@ final class LiveDraftSession {
         return imeBridge.state == .activating || imeBridge.state == .active
     }
 
-    static func supportsLiveCursorDraft(for context: CapturedContext) -> Bool {
+    static func supportsLiveCursorDraft(
+        for context: CapturedContext,
+        excludedBundleIDs: [String] = []
+    ) -> Bool {
         guard context.effectiveMode == .dictation else { return false }
         guard !context.isFloatingOverlay else { return false }
         guard !terminalBundles.contains(context.bundleID) else { return false }
         guard !ContextCapture.isLauncherBundle(context.bundleID) else { return false }
+        guard !isBundleExcluded(context.bundleID, excludedBundleIDs: excludedBundleIDs) else { return false }
         return true
+    }
+
+    nonisolated static func isBundleExcluded(_ bundleID: String, excludedBundleIDs: [String]) -> Bool {
+        let target = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        return excludedBundleIDs.contains { raw in
+            let rule = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !rule.isEmpty else { return false }
+            if rule.hasSuffix("*") {
+                let prefix = String(rule.dropLast())
+                return !prefix.isEmpty && target.hasPrefix(prefix)
+            }
+            return target == rule
+        }
     }
 
     /// Resolves final text delivery after attempting an atomic IME commit:
@@ -69,8 +87,8 @@ final class LiveDraftSession {
         return .fallbackToClipboard
     }
 
-    init?(context: CapturedContext) {
-        guard Self.supportsLiveCursorDraft(for: context),
+    init?(context: CapturedContext, excludedBundleIDs: [String] = []) {
+        guard Self.supportsLiveCursorDraft(for: context, excludedBundleIDs: excludedBundleIDs),
               let app = NSWorkspace.shared.frontmostApplication else {
             return nil
         }

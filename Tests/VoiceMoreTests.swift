@@ -365,8 +365,9 @@ final class VoiceMoreTests: XCTestCase {
 
     @MainActor
     func testFloatingOverlayDetectionAndLiveDraftExclusion() {
-        // Known launchers (including versioned Alfred bundle IDs)
+        // Known launchers (including macOS 27+ Spotlight host com.apple.campo and versioned Alfred bundle IDs)
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Spotlight"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.campo"))
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.raycast.macos"))
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.runningwithcrayons.Alfred-5"))
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "at.obdev.LaunchBar"))
@@ -419,6 +420,75 @@ final class VoiceMoreTests: XCTestCase {
             isFloatingOverlay: false
         )
         XCTAssertTrue(LiveDraftSession.supportsLiveCursorDraft(for: regularCtx))
+
+        // User-configurable IME exclusion list (exact match + trailing wildcard prefix)
+        let customExcluded = ["com.microsoft.rdc.macos", "com.jetbrains.*"]
+        XCTAssertTrue(LiveDraftSession.supportsLiveCursorDraft(for: regularCtx, excludedBundleIDs: customExcluded))
+
+        let rdpCtx = CapturedContext(
+            bundleID: "com.microsoft.rdc.macos",
+            appName: "Windows App",
+            windowTitle: "",
+            scene: .general,
+            customInstruction: "",
+            selectedText: ""
+        )
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: rdpCtx, excludedBundleIDs: customExcluded))
+
+        let ideaCtx = CapturedContext(
+            bundleID: "com.jetbrains.intellij",
+            appName: "IntelliJ IDEA",
+            windowTitle: "",
+            scene: .code,
+            customInstruction: "",
+            selectedText: ""
+        )
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: ideaCtx, excludedBundleIDs: customExcluded))
+        XCTAssertFalse(LiveDraftSession.isBundleExcluded("com.apple.Notes", excludedBundleIDs: ["", "*", "  "]))
+    }
+
+    @MainActor
+    func testTextInjectorPasteKeyCodeAndBoundedClipboardSnapshot() throws {
+        // Active ASCII keyboard layout resolves a valid virtual keycode for 'v'
+        let pasteCode = TextInjector.resolvePasteKeyCode()
+        XCTAssertLessThan(pasteCode, 128)
+        XCTAssertNil(TextInjector.resolveVirtualKeyCode(forLowercaseASCII: "v", in: Data()))
+
+        // Promised-file and transient pasteboard markers are skipped; lightweight text types come first
+        let promised = NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")
+        let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+        let ordered = TextInjector.orderedSnapshotTypes(from: [
+            .tiff,
+            promised,
+            transient,
+            .png,
+            .string,
+            .rtf
+        ])
+        XCTAssertEqual(ordered, [.string, .rtf, .tiff, .png])
+
+        // Snapshot enforces maxBytes budget while keeping prioritized lightweight text representation
+        let testPB = NSPasteboard(name: NSPasteboard.Name("com.voicemore.test.\(UUID().uuidString)"))
+        testPB.clearContents()
+        let item = NSPasteboardItem()
+        item.setString("keep me", forType: .string)
+        item.setData(Data(repeating: 0xAA, count: 1024), forType: .tiff)
+        item.setData(Data(repeating: 0xBB, count: 32), forType: promised)
+        testPB.writeObjects([item])
+
+        let snapshot = TextInjector.captureSnapshot(from: testPB, maxBytes: 128)
+        XCTAssertEqual(snapshot.items.count, 1)
+        XCTAssertEqual(String(data: try XCTUnwrap(snapshot.items[0][.string]), encoding: .utf8), "keep me")
+        XCTAssertNil(snapshot.items[0][.tiff], "Oversized binary representation should be omitted under budget")
+        XCTAssertNil(snapshot.items[0][promised], "Promised-file representation should never be snapshotted")
+
+        // AppSettings persists imeExcludedBundleIDs cleanly
+        var settings = AppSettings()
+        XCTAssertTrue(settings.imeExcludedBundleIDs.isEmpty)
+        settings.imeExcludedBundleIDs = ["com.microsoft.rdc.macos", "com.jetbrains.*"]
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertEqual(decoded.imeExcludedBundleIDs, ["com.microsoft.rdc.macos", "com.jetbrains.*"])
     }
 
     func testEvaluateTargetStillFocusedGuardsOverlaysAndSelectionEdit() {
@@ -568,6 +638,14 @@ final class VoiceMoreTests: XCTestCase {
                 table: "Localizable"
             ),
             "实时输入草稿并原地润色"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(
+                forKey: "Skip IME Live Draft in Apps",
+                value: nil,
+                table: "Localizable"
+            ),
+            "不使用输入法预上屏的应用"
         )
 
         // Verify single- and multi-placeholder format strings match runtime lookup keys

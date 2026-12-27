@@ -120,6 +120,7 @@ enum SceneClassifier {
 enum ContextCapture {
     nonisolated static let launcherBundles: Set<String> = [
         "com.apple.Spotlight",
+        "com.apple.campo", // macOS 27+ Spotlight / Siri AI overlay host
         "com.raycast.macos",
         "com.runningwithcrayons.Alfred",
         "com.runningwithcrayons.Alfred-3",

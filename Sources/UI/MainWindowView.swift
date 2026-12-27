@@ -1144,6 +1144,7 @@ private struct SettingsTabView: View {
     let appState: AppState
     @State private var showClearUnusedAlert = false
     @State private var modelPendingDeletion: CachedModelInfo?
+    @State private var newIMEExcludedBundleID = ""
 
     private var unusedManagedModels: [CachedModelInfo] {
         let active = appState.configuredModelIDs
@@ -1560,6 +1561,73 @@ private struct SettingsTabView: View {
                     }
                 }
 
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Skip IME Live Draft in Apps")
+                            .font(.subheadline)
+                        Text("Use clipboard paste (⌘V) directly instead of switching to VoiceMoreIME. Terminals, launchers, and floating overlays are already skipped automatically.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 8) {
+                        Menu("Pick from Running Apps") {
+                            ForEach(runningAppsForIMEExclusion, id: \.processIdentifier) { app in
+                                if let bid = app.bundleIdentifier {
+                                    Button(app.localizedName ?? bid) {
+                                        appState.addIMEExcludedApp(bundleID: bid)
+                                    }
+                                }
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(runningAppsForIMEExclusion.isEmpty)
+
+                        TextField("Bundle ID or prefix (e.g. com.jetbrains.*)", text: $newIMEExcludedBundleID)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
+                                addCustomIMEExcludedBundleID()
+                            }
+
+                        Button("Add") {
+                            addCustomIMEExcludedBundleID()
+                        }
+                        .controlSize(.small)
+                        .disabled(newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if !appState.settings.imeExcludedBundleIDs.isEmpty {
+                        VStack(spacing: 4) {
+                            ForEach(appState.settings.imeExcludedBundleIDs, id: \.self) { bundleID in
+                                HStack(spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        if let appName = displayNameForBundleID(bundleID), appName != bundleID {
+                                            Text(verbatim: appName)
+                                                .font(.caption.weight(.medium))
+                                            Text(verbatim: bundleID)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        } else {
+                                            Text(verbatim: bundleID)
+                                                .font(.caption.weight(.medium))
+                                        }
+                                    }
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        appState.removeIMEExcludedApp(bundleID: bundleID)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                .padding(.vertical, 3)
+                                .padding(.horizontal, 8)
+                                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                    }
+                }
+
                 Toggle("Live Streaming via SileroVAD (Long Speech)", isOn: Binding(
                     get: { appState.settings.enableStreamingVAD },
                     set: { val in appState.updateSettings { $0.enableStreamingVAD = val } }
@@ -1758,6 +1826,43 @@ private struct SettingsTabView: View {
             return String(localized: "\(device.name) (Default)")
         }
         return device.name
+    }
+
+    private var runningAppsForIMEExclusion: [NSRunningApplication] {
+        let existing = Set(appState.settings.imeExcludedBundleIDs)
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { app in
+                guard app.activationPolicy == .regular,
+                      let bid = app.bundleIdentifier,
+                      bid != IMEBridge.hostBundleID,
+                      !existing.contains(bid),
+                      seen.insert(bid).inserted else {
+                    return false
+                }
+                return true
+            }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    private func addCustomIMEExcludedBundleID() {
+        let clean = newIMEExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        appState.addIMEExcludedApp(bundleID: clean)
+        newIMEExcludedBundleID = ""
+    }
+
+    private func displayNameForBundleID(_ bundleID: String) -> String? {
+        guard !bundleID.hasSuffix("*") else { return nil }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+           let name = running.localizedName, !name.isEmpty {
+            return name
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: url.path)
+                .replacingOccurrences(of: ".app", with: "")
+        }
+        return nil
     }
 
     private var imeStatusDescription: String {

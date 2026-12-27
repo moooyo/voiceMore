@@ -387,6 +387,21 @@ final class AppState {
         }
     }
 
+    func addIMEExcludedApp(bundleID: String) {
+        let clean = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        updateSettings { s in
+            guard !s.imeExcludedBundleIDs.contains(clean) else { return }
+            s.imeExcludedBundleIDs.append(clean)
+        }
+    }
+
+    func removeIMEExcludedApp(bundleID: String) {
+        updateSettings { s in
+            s.imeExcludedBundleIDs.removeAll { $0 == bundleID }
+        }
+    }
+
     func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         let oldActivationMode = settings.hotkeyActivationMode
         let oldDictationShortcuts = settings.dictationShortcuts
@@ -971,7 +986,10 @@ final class AppState {
             capsuleController.show()
 
             if settings.enableLiveCursorDraft,
-               let session = LiveDraftSession(context: captured),
+               let session = LiveDraftSession(
+                   context: captured,
+                   excludedBundleIDs: settings.imeExcludedBundleIDs
+               ),
                session.isIMEAvailable {
                 liveDraftSession = session
             } else {
