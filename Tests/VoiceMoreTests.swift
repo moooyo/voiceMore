@@ -2062,4 +2062,19 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(readInt16(at: 79_998), 32767)
         XCTAssertEqual(readInt16(at: 79_999), -32767)
     }
+
+    func testHotkeyMonitorUserKeyDownObservationDefaultsOffAndTogglesCleanly() {
+        let monitor = HotkeyMonitor(
+            activationMode: .holdAndDoubleTapLock,
+            dictationShortcuts: [.leftFn],
+            translationShortcuts: [.fnLeftShift],
+            onEvent: { _ in },
+            onUserKeyDown: {}
+        )
+        XCTAssertFalse(monitor.isObservingUserKeyDown)
+        monitor.setObserveUserKeyDown(true)
+        XCTAssertTrue(monitor.isObservingUserKeyDown)
+        monitor.setObserveUserKeyDown(false)
+        XCTAssertFalse(monitor.isObservingUserKeyDown)
+    }
 }

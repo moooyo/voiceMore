@@ -258,7 +258,11 @@ final class AppState {
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
     private var liveDraftSession: LiveDraftSession?
-    private var pendingRewriteDraftSession: LiveDraftSession?
+    private var pendingRewriteDraftSession: LiveDraftSession? {
+        didSet {
+            hotkeyMonitor?.setObserveUserKeyDown(pendingRewriteDraftSession != nil)
+        }
+    }
     private var isDashboardVisible: Bool = false
     private var recordingStartedAt: TimeInterval = 0
     private var lastStyleDistillCount: Int = 0
@@ -1220,34 +1224,38 @@ final class AppState {
             return
         }
 
-        let captured: CapturedContext
-        if case .selectionPreview = phase,
-           mode == .dictation,
-           let existing = selectionEditSession {
-            captured = existing.context
-        } else {
-            selectionEditSession = nil
-            let requested: DictationMode? = (mode == .translation) ? .translation : nil
-            let targetLang: TranslationLanguage? = (mode == .translation) ? settings.activeTranslationLanguage : nil
-            captured = ContextCapture.capture(
-                overrides: appStyleRules,
-                readSelection: settings.enableSelectionEdit,
-                requestedMode: requested,
-                translationTargetLanguage: targetLang
-            )
-        }
-        activeContext = captured
         waveformLevels = Array(repeating: 0.08, count: 17)
         liveSegmentCount = 0
         livePreviewText = ""
 
         do {
+            // Start microphone capture BEFORE cross-process Accessibility queries so the user's
+            // opening syllable is already buffered even when a target app responds slowly to AX IPC.
             try audioRecorder.start(config: currentAudioCaptureConfig) { [weak self] level in
                 Task { @MainActor in
                     self?.pushWaveformLevel(level)
                 }
             }
             recordingStartedAt = ProcessInfo.processInfo.systemUptime
+
+            let captured: CapturedContext
+            if case .selectionPreview = phase,
+               mode == .dictation,
+               let existing = selectionEditSession {
+                captured = existing.context
+            } else {
+                selectionEditSession = nil
+                let requested: DictationMode? = (mode == .translation) ? .translation : nil
+                let targetLang: TranslationLanguage? = (mode == .translation) ? settings.activeTranslationLanguage : nil
+                captured = ContextCapture.capture(
+                    overrides: appStyleRules,
+                    readSelection: settings.enableSelectionEdit,
+                    requestedMode: requested,
+                    translationTargetLanguage: targetLang
+                )
+            }
+            activeContext = captured
+
             phase = .recording(locked: locked)
             SoundFeedback.play(locked ? .recordingLocked : .recordingStart, enabled: settings.enableInteractionSounds)
             capsuleController.show()

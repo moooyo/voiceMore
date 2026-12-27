@@ -144,6 +144,9 @@ enum ContextCapture {
         kAXSystemDialogSubrole as String
     ]
 
+    private nonisolated static let axMessagingTimeoutSeconds: Float = 0.15
+    private static var manualAccessibilityEnabledPIDs: Set<pid_t> = []
+
     private static let chromiumOrElectronPrefixes = [
         "com.google.Chrome",
         "com.microsoft.edgemac",
@@ -235,6 +238,7 @@ enum ContextCapture {
         var currentFocusIsOverlay = false
 
         if AXIsProcessTrusted(), let focusedElement = copySystemFocusedElement() {
+            AXUIElementSetMessagingTimeout(focusedElement, axMessagingTimeoutSeconds)
             var pid: pid_t = 0
             if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
                 currentFocusedPID = pid
@@ -244,19 +248,23 @@ enum ContextCapture {
             }
             if context.isFloatingOverlay {
                 let win = copyWindow(of: focusedElement)
+                if let win {
+                    AXUIElementSetMessagingTimeout(win, axMessagingTimeoutSeconds)
+                }
                 let winRole = win.flatMap { copyStringAttribute($0, kAXRoleAttribute as CFString) }
                 let winSubrole = win.flatMap { copyStringAttribute($0, kAXSubroleAttribute as CFString) }
                 let focusedBundle = (currentFocusedPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
                     ?? (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
-                currentFocusIsOverlay = classifyFloatingOverlay(
+                let directOverlay = classifyFloatingOverlay(
                     frontmostPID: currentFrontPID,
                     focusedPID: currentFocusedPID ?? 0,
                     focusedBundleID: focusedBundle,
                     isFocusedProcessXPC: currentFocusedIsXPC,
                     windowRole: winRole,
                     windowSubrole: winSubrole,
-                    hasPopoverAncestor: elementHasPopoverAncestor(focusedElement)
+                    hasPopoverAncestor: false
                 )
+                currentFocusIsOverlay = directOverlay || elementHasPopoverAncestor(focusedElement)
             }
         }
 
@@ -309,14 +317,22 @@ enum ContextCapture {
 
         if AXIsProcessTrusted() {
             let frontAppElement = AXUIElementCreateApplication(frontPID)
+            AXUIElementSetMessagingTimeout(frontAppElement, axMessagingTimeoutSeconds)
 
-            // Enable accessibility tree for Chromium/Electron apps so AXSelectedText works without Cmd+C.
-            if chromiumOrElectronPrefixes.contains(where: { frontBundleID.hasPrefix($0) }) {
-                AXUIElementSetAttributeValue(
+            // Enable accessibility tree once per running Chromium/Electron PID so AXSelectedText
+            // works without Cmd+C and without repeating cross-process IPC on every hotkey press.
+            if chromiumOrElectronPrefixes.contains(where: { frontBundleID.hasPrefix($0) }),
+               !manualAccessibilityEnabledPIDs.contains(frontPID) {
+                if manualAccessibilityEnabledPIDs.count >= 64 {
+                    manualAccessibilityEnabledPIDs.removeAll(keepingCapacity: true)
+                }
+                if AXUIElementSetAttributeValue(
                     frontAppElement,
                     "AXManualAccessibility" as CFString,
                     kCFBooleanTrue
-                )
+                ) == .success {
+                    manualAccessibilityEnabledPIDs.insert(frontPID)
+                }
             }
 
             // Query system-wide focused element first so non-activating overlays (e.g. Spotlight,
@@ -325,6 +341,7 @@ enum ContextCapture {
             let focusedElement = copySystemFocusedElement() ?? copyAppFocusedElement(frontAppElement)
 
             if let focusedElement {
+                AXUIElementSetMessagingTimeout(focusedElement, axMessagingTimeoutSeconds)
                 var pid: pid_t = 0
                 if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
                     focusedPID = pid
@@ -337,20 +354,44 @@ enum ContextCapture {
                     }
                 }
 
-                hasPopoverAncestor = elementHasPopoverAncestor(focusedElement)
-
-                let focusedWindow = copyWindow(of: focusedElement)
-                    ?? copyFocusedWindow(of: AXUIElementCreateApplication(focusedPID))
+                let focusedWindow: AXUIElement?
+                if let directWin = copyWindow(of: focusedElement) {
+                    focusedWindow = directWin
+                } else {
+                    let pidAppElement = (focusedPID == frontPID) ? frontAppElement : {
+                        let el = AXUIElementCreateApplication(focusedPID)
+                        AXUIElementSetMessagingTimeout(el, axMessagingTimeoutSeconds)
+                        return el
+                    }()
+                    focusedWindow = copyFocusedWindow(of: pidAppElement)
+                }
                 if let focusedWindow {
+                    AXUIElementSetMessagingTimeout(focusedWindow, axMessagingTimeoutSeconds)
                     windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
                     windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
                     windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
+                }
+
+                // Skip walking the AX parent chain when bundle/PID/window metadata already classifies
+                // this focus target as a floating overlay.
+                let alreadyOverlay = classifyFloatingOverlay(
+                    frontmostPID: frontPID,
+                    focusedPID: focusedPID,
+                    focusedBundleID: effectiveBundleID,
+                    isFocusedProcessXPC: isFocusedXPC,
+                    windowRole: windowRole,
+                    windowSubrole: windowSubrole,
+                    hasPopoverAncestor: false
+                )
+                if !alreadyOverlay {
+                    hasPopoverAncestor = elementHasPopoverAncestor(focusedElement)
                 }
 
                 if readSelection && requestedMode != .translation {
                     selectedText = readSelectedText(from: focusedElement) ?? ""
                 }
             } else if let focusedWindow = copyFocusedWindow(of: frontAppElement) {
+                AXUIElementSetMessagingTimeout(focusedWindow, axMessagingTimeoutSeconds)
                 windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
                 windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
                 windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
@@ -390,6 +431,7 @@ enum ContextCapture {
 
     private static func copySystemFocusedElement() -> AXUIElement? {
         let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, axMessagingTimeoutSeconds)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             systemWide,
@@ -448,12 +490,13 @@ enum ContextCapture {
 
     private static func elementHasPopoverAncestor(_ element: AXUIElement) -> Bool {
         var current = element
-        for _ in 0..<12 {
+        for _ in 0..<6 {
+            AXUIElementSetMessagingTimeout(current, axMessagingTimeoutSeconds)
             let role = copyStringAttribute(current, kAXRoleAttribute as CFString)
             if role == (kAXPopoverRole as String) {
                 return true
             }
-            if role == (kAXApplicationRole as String) {
+            if role == (kAXWindowRole as String) || role == (kAXApplicationRole as String) {
                 return false
             }
             var parentValue: CFTypeRef?

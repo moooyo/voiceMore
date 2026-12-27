@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+import os
 
 enum HotkeyAction: Equatable, Sendable {
     case startRecording
@@ -418,6 +419,7 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var stateMachine: MultiModeHotkeyStateMachine
     private let onEvent: @Sendable (HotkeyEvent) -> Void
     private let onUserKeyDown: (@Sendable () -> Void)?
+    private let observeUserKeyDown = OSAllocatedUnfairLock(initialState: false)
     private var isSuspended: Bool = false
 
     init(
@@ -456,6 +458,16 @@ final class HotkeyMonitor: @unchecked Sendable {
         if suspended {
             stateMachine.reset()
         }
+    }
+
+    /// Enables or disables forwarding idle user keyDown events (only needed during the brief
+    /// post-release rewrite guard window so everyday typing triggers zero wakeups).
+    func setObserveUserKeyDown(_ enabled: Bool) {
+        observeUserKeyDown.withLock { $0 = enabled }
+    }
+
+    var isObservingUserKeyDown: Bool {
+        observeUserKeyDown.withLock { $0 }
     }
 
     func notifyRecordingEndedExternally() {
@@ -574,7 +586,7 @@ final class HotkeyMonitor: @unchecked Sendable {
             if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
                 onEvent(ev)
                 return Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode)
-            } else if stateMachine.phase == .idle {
+            } else if stateMachine.phase == .idle, observeUserKeyDown.withLock({ $0 }) {
                 onUserKeyDown?()
             }
         }
