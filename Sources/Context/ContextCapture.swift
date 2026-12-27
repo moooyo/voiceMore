@@ -10,6 +10,8 @@ struct CapturedContext: Equatable, Sendable {
     let customInstruction: String
     let selectedText: String
     var targetPID: pid_t = 0
+    var focusedPID: pid_t = 0
+    var isFloatingOverlay: Bool = false
     var requestedMode: DictationMode? = nil
     var translationTargetLanguage: TranslationLanguage? = nil
 
@@ -116,6 +118,21 @@ enum SceneClassifier {
 
 @MainActor
 enum ContextCapture {
+    nonisolated static let launcherBundles: Set<String> = [
+        "com.apple.Spotlight",
+        "com.raycast.macos",
+        "com.runningwithcrayons.Alfred",
+        "com.runningwithcrayons.Alfred-3",
+        "at.obdev.LaunchBar",
+        "com.blacktree.Quicksilver"
+    ]
+
+    private nonisolated static let floatingWindowSubroles: Set<String> = [
+        kAXFloatingWindowSubrole as String,
+        kAXSystemFloatingWindowSubrole as String,
+        kAXSystemDialogSubrole as String
+    ]
+
     private static let chromiumOrElectronPrefixes = [
         "com.google.Chrome",
         "com.microsoft.edgemac",
@@ -129,13 +146,127 @@ enum ContextCapture {
         "com.hnc.Discord"
     ]
 
+    nonisolated static func isLauncherBundle(_ bundleID: String) -> Bool {
+        if launcherBundles.contains(bundleID) {
+            return true
+        }
+        return bundleID.hasPrefix("com.runningwithcrayons.Alfred")
+    }
+
+    /// Classifies whether the focused input belongs to an ephemeral floating overlay
+    /// (Spotlight, Raycast, Alfred, menu-bar popovers, or floating panels) where IME
+    /// activation nudges or re-activation after blur would dismiss the overlay or paste
+    /// into the wrong background window.
+    nonisolated static func classifyFloatingOverlay(
+        frontmostPID: pid_t,
+        focusedPID: pid_t,
+        focusedBundleID: String,
+        isFocusedProcessXPC: Bool = false,
+        windowRole: String? = nil,
+        windowSubrole: String? = nil,
+        hasPopoverAncestor: Bool = false
+    ) -> Bool {
+        if isLauncherBundle(focusedBundleID) {
+            return true
+        }
+        if focusedPID > 0, frontmostPID > 0, focusedPID != frontmostPID, !isFocusedProcessXPC {
+            return true
+        }
+        if hasPopoverAncestor || windowRole == (kAXPopoverRole as String) {
+            return true
+        }
+        if let windowSubrole, floatingWindowSubroles.contains(windowSubrole) {
+            return true
+        }
+        return false
+    }
+
+    /// Pure focus-match policy verifying that the captured target still owns keyboard focus
+    /// before pasting via TextInjector.
+    nonisolated static func evaluateTargetStillFocused(
+        targetPID: pid_t,
+        focusedPID: pid_t,
+        isFloatingOverlay: Bool,
+        isLauncher: Bool = false,
+        currentFrontPID: pid_t,
+        currentFocusedPID: pid_t?,
+        currentFocusIsOverlay: Bool = false
+    ) -> Bool {
+        if targetPID == 0 && focusedPID == 0 {
+            return true
+        }
+        // Non-activating overlay (e.g. Spotlight / menu-bar popover over another frontmost app):
+        // require the overlay's own PID to still hold system focus so dismissing it never pastes
+        // into the underlying frontmost app.
+        if focusedPID > 0, targetPID > 0, focusedPID != targetPID {
+            return currentFocusedPID == focusedPID
+        }
+        guard targetPID == 0 || currentFrontPID == targetPID else {
+            return false
+        }
+        // Abort if a different process took system focus as a non-activating overlay (e.g. Spotlight
+        // opened mid-polish over the original app).
+        if let currentFocusedPID, currentFocusedPID > 0, focusedPID > 0, currentFocusedPID != focusedPID {
+            return false
+        }
+        // For in-app popovers / floating panels (same PID as host app, not a standalone launcher),
+        // require focus to remain inside an overlay so closing the popover never pastes into the main document.
+        if isFloatingOverlay && !isLauncher {
+            return currentFocusIsOverlay
+        }
+        return true
+    }
+
+    static func isTargetStillFocused(for context: CapturedContext) -> Bool {
+        let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        var currentFocusedPID: pid_t?
+        var currentFocusedIsXPC = false
+        var currentFocusIsOverlay = false
+
+        if AXIsProcessTrusted(), let focusedElement = copySystemFocusedElement() {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
+                currentFocusedPID = pid
+                if pid != currentFrontPID, let focusedApp = NSRunningApplication(processIdentifier: pid) {
+                    currentFocusedIsXPC = (focusedApp.bundleURL?.pathExtension == "xpc")
+                }
+            }
+            if context.isFloatingOverlay {
+                let win = copyWindow(of: focusedElement)
+                let winRole = win.flatMap { copyStringAttribute($0, kAXRoleAttribute as CFString) }
+                let winSubrole = win.flatMap { copyStringAttribute($0, kAXSubroleAttribute as CFString) }
+                let focusedBundle = (currentFocusedPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
+                    ?? (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+                currentFocusIsOverlay = classifyFloatingOverlay(
+                    frontmostPID: currentFrontPID,
+                    focusedPID: currentFocusedPID ?? 0,
+                    focusedBundleID: focusedBundle,
+                    isFocusedProcessXPC: currentFocusedIsXPC,
+                    windowRole: winRole,
+                    windowSubrole: winSubrole,
+                    hasPopoverAncestor: elementHasPopoverAncestor(focusedElement)
+                )
+            }
+        }
+
+        return evaluateTargetStillFocused(
+            targetPID: context.targetPID,
+            focusedPID: context.focusedPID,
+            isFloatingOverlay: context.isFloatingOverlay,
+            isLauncher: isLauncherBundle(context.bundleID),
+            currentFrontPID: currentFrontPID,
+            currentFocusedPID: currentFocusedIsXPC ? currentFrontPID : currentFocusedPID,
+            currentFocusIsOverlay: currentFocusIsOverlay
+        )
+    }
+
     static func capture(
         overrides: [AppStyleRule],
         readSelection: Bool,
         requestedMode: DictationMode? = nil,
         translationTargetLanguage: TranslationLanguage? = nil
     ) -> CapturedContext {
-        guard let app = NSWorkspace.shared.frontmostApplication else {
+        guard let frontApp = NSWorkspace.shared.frontmostApplication else {
             return CapturedContext(
                 bundleID: "",
                 appName: "Unknown",
@@ -144,99 +275,194 @@ enum ContextCapture {
                 customInstruction: "",
                 selectedText: "",
                 targetPID: 0,
+                focusedPID: 0,
+                isFloatingOverlay: false,
                 requestedMode: requestedMode,
                 translationTargetLanguage: translationTargetLanguage
             )
         }
 
-        let bundleID = app.bundleIdentifier ?? ""
-        let appName = app.localizedName ?? bundleID
-        let pid = app.processIdentifier
+        let frontBundleID = frontApp.bundleIdentifier ?? ""
+        let frontAppName = frontApp.localizedName ?? frontBundleID
+        let frontPID = frontApp.processIdentifier
 
+        var effectiveBundleID = frontBundleID
+        var effectiveAppName = frontAppName
+        var focusedPID: pid_t = frontPID
+        var isFocusedXPC = false
+        var windowRole: String?
+        var windowSubrole: String?
+        var hasPopoverAncestor = false
         var windowTitle = ""
         var selectedText = ""
 
         if AXIsProcessTrusted() {
-            let appElement = AXUIElementCreateApplication(pid)
+            let frontAppElement = AXUIElementCreateApplication(frontPID)
 
             // Enable accessibility tree for Chromium/Electron apps so AXSelectedText works without Cmd+C.
-            if chromiumOrElectronPrefixes.contains(where: { bundleID.hasPrefix($0) }) {
+            if chromiumOrElectronPrefixes.contains(where: { frontBundleID.hasPrefix($0) }) {
                 AXUIElementSetAttributeValue(
-                    appElement,
+                    frontAppElement,
                     "AXManualAccessibility" as CFString,
                     kCFBooleanTrue
                 )
             }
 
-            windowTitle = readFocusedWindowTitle(appElement: appElement) ?? ""
-            if readSelection && requestedMode != .translation {
-                selectedText = readSelectedText(appElement: appElement) ?? ""
+            // Query system-wide focused element first so non-activating overlays (e.g. Spotlight,
+            // menu-bar popovers) are inspected directly instead of reading stale selection from the
+            // underlying frontmost app.
+            let focusedElement = copySystemFocusedElement() ?? copyAppFocusedElement(frontAppElement)
+
+            if let focusedElement {
+                var pid: pid_t = 0
+                if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
+                    focusedPID = pid
+                    if pid != frontPID, let focusedApp = NSRunningApplication(processIdentifier: pid) {
+                        isFocusedXPC = (focusedApp.bundleURL?.pathExtension == "xpc")
+                        if !isFocusedXPC {
+                            effectiveBundleID = focusedApp.bundleIdentifier ?? frontBundleID
+                            effectiveAppName = focusedApp.localizedName ?? effectiveBundleID
+                        }
+                    }
+                }
+
+                hasPopoverAncestor = elementHasPopoverAncestor(focusedElement)
+
+                let focusedWindow = copyWindow(of: focusedElement)
+                    ?? copyFocusedWindow(of: AXUIElementCreateApplication(focusedPID))
+                if let focusedWindow {
+                    windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
+                    windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
+                    windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
+                }
+
+                if readSelection && requestedMode != .translation {
+                    selectedText = readSelectedText(from: focusedElement) ?? ""
+                }
+            } else if let focusedWindow = copyFocusedWindow(of: frontAppElement) {
+                windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
+                windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
+                windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
             }
         }
 
+        let isFloatingOverlay = classifyFloatingOverlay(
+            frontmostPID: frontPID,
+            focusedPID: focusedPID,
+            focusedBundleID: effectiveBundleID,
+            isFocusedProcessXPC: isFocusedXPC,
+            windowRole: windowRole,
+            windowSubrole: windowSubrole,
+            hasPopoverAncestor: hasPopoverAncestor
+        )
+
         let classified = SceneClassifier.classify(
-            bundleID: bundleID,
+            bundleID: effectiveBundleID,
             windowTitle: windowTitle,
             overrides: overrides
         )
 
         return CapturedContext(
-            bundleID: bundleID,
-            appName: appName,
+            bundleID: effectiveBundleID,
+            appName: effectiveAppName,
             windowTitle: windowTitle,
             scene: classified.scene,
             customInstruction: classified.customInstruction,
             selectedText: selectedText,
-            targetPID: pid,
+            targetPID: frontPID,
+            focusedPID: isFocusedXPC ? frontPID : focusedPID,
+            isFloatingOverlay: isFloatingOverlay,
             requestedMode: requestedMode,
             translationTargetLanguage: translationTargetLanguage
         )
     }
 
-    private static func readFocusedWindowTitle(appElement: AXUIElement) -> String? {
-        var windowValue: CFTypeRef?
+    private static func copySystemFocusedElement() -> AXUIElement? {
+        let systemWide = AXUIElementCreateSystemWide()
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            systemWide,
+            kAXFocusedUIElementAttribute as CFString,
+            &value
+        ) == .success, let value else {
+            return nil
+        }
+        return (value as! AXUIElement)
+    }
+
+    private static func copyAppFocusedElement(_ appElement: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            appElement,
+            kAXFocusedUIElementAttribute as CFString,
+            &value
+        ) == .success, let value else {
+            return nil
+        }
+        return (value as! AXUIElement)
+    }
+
+    private static func copyWindow(of element: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &value) == .success,
+           let value {
+            return (value as! AXUIElement)
+        }
+        let role = copyStringAttribute(element, kAXRoleAttribute as CFString)
+        if role == (kAXWindowRole as String) || role == (kAXPopoverRole as String) {
+            return element
+        }
+        return nil
+    }
+
+    private static func copyFocusedWindow(of appElement: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             appElement,
             kAXFocusedWindowAttribute as CFString,
-            &windowValue
-        ) == .success, let windowValue else {
+            &value
+        ) == .success, let value else {
             return nil
         }
-        let windowElement = windowValue as! AXUIElement
-        var titleValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            windowElement,
-            kAXTitleAttribute as CFString,
-            &titleValue
-        ) == .success else {
-            return nil
-        }
-        return titleValue as? String
+        return (value as! AXUIElement)
     }
 
-    private static func readSelectedText(appElement: AXUIElement) -> String? {
-        var focusedValue: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(
-            appElement,
-            kAXFocusedUIElementAttribute as CFString,
-            &focusedValue
-        )
-        let targetElement: AXUIElement
-        if status == .success, let focusedValue {
-            targetElement = focusedValue as! AXUIElement
-        } else {
-            let systemWide = AXUIElementCreateSystemWide()
-            var sysFocused: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(
-                systemWide,
-                kAXFocusedUIElementAttribute as CFString,
-                &sysFocused
-            ) == .success, let sysFocused else {
-                return nil
-            }
-            targetElement = sysFocused as! AXUIElement
+    private static func copyStringAttribute(_ element: AXUIElement, _ attribute: CFString) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute, &value) == .success else {
+            return nil
         }
+        return value as? String
+    }
 
+    private static func elementHasPopoverAncestor(_ element: AXUIElement) -> Bool {
+        var current = element
+        for _ in 0..<12 {
+            let role = copyStringAttribute(current, kAXRoleAttribute as CFString)
+            if role == (kAXPopoverRole as String) {
+                return true
+            }
+            if role == (kAXApplicationRole as String) {
+                return false
+            }
+            var parentValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(
+                current,
+                kAXParentAttribute as CFString,
+                &parentValue
+            ) == .success, let parentValue else {
+                return false
+            }
+            let parent = (parentValue as! AXUIElement)
+            if CFEqual(parent, current) {
+                return false
+            }
+            current = parent
+        }
+        return false
+    }
+
+    private static func readSelectedText(from targetElement: AXUIElement) -> String? {
         var selectedValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             targetElement,

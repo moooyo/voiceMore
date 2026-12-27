@@ -665,7 +665,15 @@ final class AppState {
             guard let self else { return }
 
             var deliveredByPaste = false
-            if session.targetPID > 0 {
+            if session.context.isFloatingOverlay {
+                // Ephemeral overlays (Spotlight, Raycast, Alfred, popovers) auto-dismiss on blur.
+                // Never call targetApp.activate() — paste only if the overlay still holds focus,
+                // otherwise copy to clipboard to avoid pasting into an underlying document.
+                if ContextCapture.isTargetStillFocused(for: session.context) {
+                    TextInjector.inject(finalText)
+                    deliveredByPaste = true
+                }
+            } else if session.targetPID > 0 {
                 if let targetApp = NSRunningApplication(processIdentifier: session.targetPID),
                    !targetApp.isTerminated {
                     if NSWorkspace.shared.frontmostApplication?.processIdentifier != session.targetPID {
@@ -679,7 +687,7 @@ final class AppState {
                             try? await Task.sleep(for: .milliseconds(30))
                         }
                     }
-                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == session.targetPID {
+                    if ContextCapture.isTargetStillFocused(for: session.context) {
                         TextInjector.inject(finalText)
                         deliveredByPaste = true
                     }
@@ -772,6 +780,8 @@ final class AppState {
                 customInstruction: ctx.customInstruction,
                 selectedText: "",
                 targetPID: ctx.targetPID,
+                focusedPID: ctx.focusedPID,
+                isFloatingOverlay: ctx.isFloatingOverlay,
                 requestedMode: .translation,
                 translationTargetLanguage: settings.activeTranslationLanguage
             )
@@ -1241,12 +1251,11 @@ final class AppState {
 
             if let draftSession {
                 let committedInPlace = await draftSession.commit(finalText: finalText)
-                let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
                 let outcome = LiveDraftSession.resolveCommitOutcome(
                     committedInPlace: committedInPlace,
                     hasUserIntervened: draftSession.hasUserIntervened,
                     hadInsertedDraft: !draftSession.insertedText.isEmpty,
-                    isTargetFrontmost: currentFrontPID == draftSession.targetPID
+                    isTargetFrontmost: ContextCapture.isTargetStillFocused(for: effectiveContext)
                 )
                 switch outcome {
                 case .committedInPlace:
@@ -1263,8 +1272,7 @@ final class AppState {
                     copiedInsteadOfInjected = true
                 }
             } else {
-                let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-                if effectiveContext.targetPID == 0 || currentFrontPID == effectiveContext.targetPID {
+                if ContextCapture.isTargetStillFocused(for: effectiveContext) {
                     TextInjector.inject(finalText)
                     didDeliverFinalText = true
                 } else {
@@ -1289,9 +1297,10 @@ final class AppState {
             )
 
             // Schedule 12-second Accessibility diff check only when finalText was actually delivered
-            // into the target app (prevents reverse-learning when focus switched mid-rewrite).
+            // into a regular app (skips ephemeral floating overlays and aborted deliveries).
             if didDeliverFinalText,
                effectiveContext.effectiveMode == .dictation,
+               !effectiveContext.isFloatingOverlay,
                settingsSnapshot.enableAutoDictionaryLearning,
                !rewriteSkippedByUser {
                 editObserver.scheduleObservation(

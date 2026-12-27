@@ -39,7 +39,9 @@ final class LiveDraftSession {
 
     static func supportsLiveCursorDraft(for context: CapturedContext) -> Bool {
         guard context.effectiveMode == .dictation else { return false }
+        guard !context.isFloatingOverlay else { return false }
         guard !terminalBundles.contains(context.bundleID) else { return false }
+        guard !ContextCapture.isLauncherBundle(context.bundleID) else { return false }
         return true
     }
 

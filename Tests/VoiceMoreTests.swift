@@ -363,6 +363,110 @@ final class VoiceMoreTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testFloatingOverlayDetectionAndLiveDraftExclusion() {
+        // Known launchers (including versioned Alfred bundle IDs)
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Spotlight"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.raycast.macos"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.runningwithcrayons.Alfred-5"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "at.obdev.LaunchBar"))
+
+        // Non-activating overlay: focused PID differs from frontmost app PID
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 200, focusedBundleID: "com.example.MenuBarTool"))
+        // Embedded XPC helper (e.g. WebContent / openAndSavePanelService) is NOT an overlay
+        XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 200, focusedBundleID: "com.apple.Notes", isFocusedProcessXPC: true))
+
+        // Popover & floating window subroles
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Safari", hasPopoverAncestor: true))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Safari", windowRole: "AXPopover"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowSubrole: "AXFloatingWindow"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowSubrole: "AXSystemFloatingWindow"))
+        XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowSubrole: "AXSystemDialog"))
+
+        // Regular app windows and normal dialogs stay eligible for IME live draft
+        XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowRole: "AXWindow", windowSubrole: "AXStandardWindow"))
+        XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowRole: "AXWindow", windowSubrole: "AXDialog"))
+
+        // LiveDraftSession skips launchers and any detected floating overlay
+        let raycastCtx = CapturedContext(
+            bundleID: "com.raycast.macos",
+            appName: "Raycast",
+            windowTitle: "",
+            scene: .general,
+            customInstruction: "",
+            selectedText: ""
+        )
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: raycastCtx))
+
+        let popoverCtx = CapturedContext(
+            bundleID: "com.apple.Safari",
+            appName: "Safari",
+            windowTitle: "",
+            scene: .general,
+            customInstruction: "",
+            selectedText: "",
+            isFloatingOverlay: true
+        )
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: popoverCtx))
+
+        let regularCtx = CapturedContext(
+            bundleID: "com.apple.Notes",
+            appName: "Notes",
+            windowTitle: "",
+            scene: .document,
+            customInstruction: "",
+            selectedText: "",
+            isFloatingOverlay: false
+        )
+        XCTAssertTrue(LiveDraftSession.supportsLiveCursorDraft(for: regularCtx))
+    }
+
+    func testEvaluateTargetStillFocusedGuardsOverlaysAndSelectionEdit() {
+        // Spotlight (PID 200) open over Xcode (PID 100): still focused -> paste; closed -> clipboard
+        XCTAssertTrue(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 100, focusedPID: 200, isFloatingOverlay: true, isLauncher: true,
+            currentFrontPID: 100, currentFocusedPID: 200, currentFocusIsOverlay: true
+        ))
+        XCTAssertFalse(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 100, focusedPID: 200, isFloatingOverlay: true, isLauncher: true,
+            currentFrontPID: 100, currentFocusedPID: 100, currentFocusIsOverlay: false
+        ))
+
+        // Activating launcher (Raycast PID 300): still frontmost -> paste; dismissed -> clipboard
+        XCTAssertTrue(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 300, focusedPID: 300, isFloatingOverlay: true, isLauncher: true,
+            currentFrontPID: 300, currentFocusedPID: 300, currentFocusIsOverlay: true
+        ))
+        XCTAssertFalse(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 300, focusedPID: 300, isFloatingOverlay: true, isLauncher: true,
+            currentFrontPID: 100, currentFocusedPID: 100, currentFocusIsOverlay: false
+        ))
+
+        // In-app popover (Safari PID 150): still in popover -> paste; clicked back to main page -> clipboard
+        XCTAssertTrue(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 150, focusedPID: 150, isFloatingOverlay: true, isLauncher: false,
+            currentFrontPID: 150, currentFocusedPID: 150, currentFocusIsOverlay: true
+        ))
+        XCTAssertFalse(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 150, focusedPID: 150, isFloatingOverlay: true, isLauncher: false,
+            currentFrontPID: 150, currentFocusedPID: 150, currentFocusIsOverlay: false
+        ))
+
+        // Regular app (Notes PID 100): still focused -> paste; Spotlight opened over it -> clipboard
+        XCTAssertTrue(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 100, focusedPID: 100, isFloatingOverlay: false, isLauncher: false,
+            currentFrontPID: 100, currentFocusedPID: 100, currentFocusIsOverlay: false
+        ))
+        XCTAssertTrue(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 100, focusedPID: 100, isFloatingOverlay: false, isLauncher: false,
+            currentFrontPID: 100, currentFocusedPID: nil, currentFocusIsOverlay: false
+        ))
+        XCTAssertFalse(ContextCapture.evaluateTargetStillFocused(
+            targetPID: 100, focusedPID: 100, isFloatingOverlay: false, isLauncher: false,
+            currentFrontPID: 100, currentFocusedPID: 200, currentFocusIsOverlay: true
+        ))
+    }
+
     func testStripUnstableInterimTrailingPunctuation() {
         XCTAssertEqual(
             StreamingVADChunker.stripUnstableInterimTrailingPunctuation("哦，我需要。"),
