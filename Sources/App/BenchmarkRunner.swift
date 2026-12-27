@@ -3,11 +3,29 @@ import Foundation
 import MLX
 
 enum BenchmarkRunner {
-    static func run(arguments: [String] = CommandLine.arguments) async throws {
-        var settings = AppSettings.load()
+    static func resolvedSettings(
+        from base: AppSettings,
+        arguments: [String]
+    ) -> AppSettings {
+        var settings = base
         if arguments.contains("--local") {
             settings.asrBackend = .localMLX
             settings.llmBackend = .localMLX
+        }
+        if arguments.contains("--omlx") {
+            settings.asrBackend = .omlx
+            settings.llmBackend = .omlx
+        }
+        if let rawASRBackend = flagValue("--asr-backend", in: arguments),
+           let parsed = parseBackend(rawASRBackend) {
+            settings.asrBackend = parsed
+        }
+        if let rawLLMBackend = flagValue("--llm-backend", in: arguments),
+           let parsed = parseBackend(rawLLMBackend) {
+            settings.llmBackend = parsed
+        }
+        if let urlOverride = flagValue("--omlx-url", in: arguments), !urlOverride.isEmpty {
+            settings.omlxBaseURL = urlOverride
         }
         if let asrOverride = flagValue("--asr", in: arguments) {
             if settings.asrBackend == .omlx {
@@ -23,6 +41,19 @@ enum BenchmarkRunner {
                 settings.llmModelID = llmOverride
             }
         }
+        return settings
+    }
+
+    private static func parseBackend(_ raw: String) -> InferenceBackend? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "omlx": .omlx
+        case "local", "localmlx", "builtin", "built-in", "mlx": .localMLX
+        default: nil
+        }
+    }
+
+    static func run(arguments: [String] = CommandLine.arguments) async throws {
+        let settings = resolvedSettings(from: AppSettings.load(), arguments: arguments)
         let asrEngine = LocalASREngine()
         let llmEngine = LocalLLMEngine()
 

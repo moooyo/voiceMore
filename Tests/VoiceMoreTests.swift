@@ -1960,4 +1960,33 @@ final class VoiceMoreTests: XCTestCase {
         let narrowFrame = VoiceBarPlacement.panelFrame(barSize: CGSize(width: 480, height: 160), in: narrowPortrait)
         XCTAssertLessThanOrEqual(narrowFrame.width - VoiceBarController.panelInset * 2, narrowPortrait.width)
     }
+
+    func testBenchmarkRunnerCLIFlagsResolveOMLXLocalAndHybridBackends() {
+        var base = AppSettings()
+        base.asrBackend = .localMLX
+        base.llmBackend = .localMLX
+
+        let omlx = BenchmarkRunner.resolvedSettings(
+            from: base,
+            arguments: ["Voice More", "--benchmark", "--omlx", "--omlx-url", "http://127.0.0.1:9000"]
+        )
+        XCTAssertEqual(omlx.asrBackend, .omlx)
+        XCTAssertEqual(omlx.llmBackend, .omlx)
+        XCTAssertEqual(omlx.omlxBaseURL, "http://127.0.0.1:9000")
+
+        let hybrid = BenchmarkRunner.resolvedSettings(
+            from: base,
+            arguments: [
+                "Voice More", "--benchmark",
+                "--asr-backend", "omlx",
+                "--llm-backend", "local",
+                "--asr", "custom-omlx-asr",
+                "--llm", "mlx-community/Qwen3-4B-4bit"
+            ]
+        )
+        XCTAssertEqual(hybrid.asrBackend, .omlx)
+        XCTAssertEqual(hybrid.llmBackend, .localMLX)
+        XCTAssertEqual(hybrid.omlxASRModelID, "custom-omlx-asr")
+        XCTAssertEqual(hybrid.llmModelID, "mlx-community/Qwen3-4B-4bit")
+    }
 }
