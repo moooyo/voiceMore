@@ -154,15 +154,43 @@ struct GeneralSettingsView: View {
                 }
 
                 LabeledContent {
-                    Button("Keyboard Settings…") {
-                        PermissionManager.openKeyboardGlobeSettings()
+                    if !appState.globeKeyUsage.isConflictWithFnShortcut {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("Do Nothing")
+                        }
+                        .foregroundStyle(Color("StatusGreenText"))
+                    } else if appState.hasGlobeKeyConflict {
+                        Button("Keyboard Settings…") {
+                            PermissionManager.openKeyboardGlobeSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Keyboard Settings…") {
+                            PermissionManager.openKeyboardGlobeSettings()
+                        }
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Globe Key")
-                        Text("Set it to “Do Nothing” in Keyboard settings so the emoji panel stays closed")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text("Globe (Fn) Key")
+                            if appState.hasGlobeKeyConflict {
+                                Text(String(localized: "Currently: \(appState.globeKeyUsage.displayName)"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color("StatusOrangeText"))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color("StatusOrangeText").opacity(0.14), in: Capsule())
+                            }
+                        }
+                        Text(
+                            appState.globeKeyUsage.isConflictWithFnShortcut
+                                ? String(localized: "In System Settings → Keyboard, set “Press 🌐 key to” → “Do Nothing” so short presses won’t switch input sources or open Emoji.")
+                                : String(localized: "Short presses and double-taps won’t switch input sources or open Emoji")
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -406,6 +434,28 @@ struct ShortcutsSettingsView: View {
                     }
                 }
 
+                if appState.hasGlobeKeyConflict {
+                    LabeledContent {
+                        Button("Keyboard Settings…") {
+                            PermissionManager.openKeyboardGlobeSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Color("StatusOrangeText"))
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(String(localized: "Globe (Fn) key is set to “\(appState.globeKeyUsage.displayName)”"))
+                                Text("Short-pressing or double-tapping Fn may switch input sources. Set “Press 🌐 key to” → “Do Nothing” in Keyboard Settings.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 HStack {
                     Text("Add as many as you like, including keys on external keyboards")
                         .font(.callout)
@@ -503,6 +553,9 @@ struct ShortcutsSettingsView: View {
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(DashboardTab.hotkeys.title)
+        .onAppear {
+            appState.refreshPermissions()
+        }
     }
 
     private func radioIndicator(selected: Bool) -> some View {

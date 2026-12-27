@@ -46,6 +46,7 @@ struct OverviewView: View {
     private enum ActiveNotice {
         case permission(title: String, detail: String, action: () -> Void)
         case omlxOffline
+        case globeKeyConflict
         case imeNotInstalled
     }
 
@@ -78,6 +79,9 @@ struct OverviewView: View {
         }
         if !appState.omlxConnected && !appState.isCheckingOMLX && appState.hasCompletedInitialOMLXCheck {
             return .omlxOffline
+        }
+        if appState.hasGlobeKeyConflict && !appState.settings.hideGlobeKeyNotice {
+            return .globeKeyConflict
         }
         if appState.settings.enableLiveCursorDraft
             && appState.imeStatus == .notInstalled
@@ -168,6 +172,34 @@ struct OverviewView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(appState.isCheckingOMLX)
+
+                case .globeKeyConflict:
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color("StatusOrangeText"))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(localized: "Globe (Fn) key is set to “\(appState.globeKeyUsage.displayName)”"))
+                            .font(.body.weight(.semibold))
+                        Text("Short-pressing or double-tapping Fn may switch input sources. Set “Press 🌐 key to” → “Do Nothing” in Keyboard Settings.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Keyboard Settings…") {
+                        PermissionManager.openKeyboardGlobeSettings()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button {
+                        appState.updateSettings { $0.hideGlobeKeyNotice = true }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(String(localized: "Don’t show again"))
+                    .help(String(localized: "Don’t show again"))
 
                 case .imeNotInstalled:
                     Image(systemName: "character.cursor.ibeam")

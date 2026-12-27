@@ -1,6 +1,31 @@
 import AppKit
+import Carbon
 import Foundation
 import ServiceManagement
+
+enum GlobeKeyUsage: Int, Equatable, Sendable {
+    case doNothing = 0
+    case changeInputSource = 1
+    case showEmojiAndSymbols = 2
+    case startDictation = 3
+
+    var isConflictWithFnShortcut: Bool {
+        self != .doNothing
+    }
+
+    var displayName: String {
+        switch self {
+        case .doNothing:
+            String(localized: "Do Nothing")
+        case .changeInputSource:
+            String(localized: "Change Input Source")
+        case .showEmojiAndSymbols:
+            String(localized: "Show Emoji & Symbols")
+        case .startDictation:
+            String(localized: "Start Dictation")
+        }
+    }
+}
 
 enum AppAppearance: String, CaseIterable, Codable, Identifiable, Sendable {
     case system
@@ -44,6 +69,54 @@ enum LaunchAtLoginStatus: Equatable, Sendable {
 
 enum DesktopPreferences {
     private static let languageIndicatorKey = "TSMLanguageIndicatorEnabled"
+    private static let hitoolboxDomain = "com.apple.HIToolbox"
+    private static let fnUsageKey = "AppleFnUsageType"
+
+    static func globeKeyUsage(
+        domain: CFString = hitoolboxDomain as CFString,
+        hasMultipleKeyboardInputSources: Bool? = nil
+    ) -> GlobeKeyUsage {
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        if let raw = CFPreferencesCopyValue(
+            fnUsageKey as CFString,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) {
+            let intValue: Int? = (raw as? Int) ?? (raw as? NSNumber)?.intValue
+            if let intValue, let parsed = GlobeKeyUsage(rawValue: intValue) {
+                return parsed
+            }
+        }
+        // When AppleFnUsageType is unset, macOS defaults the Globe/Fn key to "Change Input Source"
+        // whenever multiple keyboard input sources are enabled, and "Show Emoji & Symbols" otherwise.
+        let multiple = hasMultipleKeyboardInputSources ?? hasMultipleEnabledKeyboardInputSources()
+        return multiple ? .changeInputSource : .showEmojiAndSymbols
+    }
+
+    private static func hasMultipleEnabledKeyboardInputSources() -> Bool {
+        let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] else {
+            return false
+        }
+        var count = 0
+        for source in list {
+            guard let selPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsSelectCapable),
+                  Unmanaged<CFBoolean>.fromOpaque(selPtr).takeUnretainedValue() == kCFBooleanTrue,
+                  let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+                continue
+            }
+            let id = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+            if id == IMEBridge.imeInputSourceID || id == IMEBridge.imeBundleID {
+                continue
+            }
+            count += 1
+            if count >= 2 {
+                return true
+            }
+        }
+        return false
+    }
 
     static func launchAtLoginStatus() -> LaunchAtLoginStatus {
         switch SMAppService.mainApp.status {

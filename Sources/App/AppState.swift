@@ -176,6 +176,16 @@ final class AppState {
 
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
     var isCursorInputIndicatorHidden: Bool = false
+    var globeKeyUsage: GlobeKeyUsage = .doNothing
+
+    var usesFnShortcut: Bool {
+        settings.dictationShortcuts.contains(where: \.usesFnKey)
+            || settings.translationShortcuts.contains(where: \.usesFnKey)
+    }
+
+    var hasGlobeKeyConflict: Bool {
+        usesFnShortcut && globeKeyUsage.isConflictWithFnShortcut
+    }
 
     var omlxAvailableModels: [OMLXModelInfo] = []
     var omlxConnected: Bool = false
@@ -310,6 +320,7 @@ final class AppState {
             refreshAudioArchiveSize()
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
             isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
+            globeKeyUsage = DesktopPreferences.globeKeyUsage()
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones()
             deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
@@ -482,6 +493,7 @@ final class AppState {
         permissionsGranted: Bool,
         isHotkeyActive: Bool,
         imeNeedsMonitoring: Bool,
+        globeKeyNeedsMonitoring: Bool = false,
         isDashboardVisible: Bool,
         isOnboardingVisible: Bool
     ) -> Bool {
@@ -491,7 +503,7 @@ final class AppState {
         if isOnboardingVisible {
             return true
         }
-        if isDashboardVisible && imeNeedsMonitoring {
+        if isDashboardVisible && (imeNeedsMonitoring || globeKeyNeedsMonitoring) {
             return true
         }
         return false
@@ -505,6 +517,7 @@ final class AppState {
         imeStatus = InputSourceSwitcher.status()
         launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
         isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
+        globeKeyUsage = DesktopPreferences.globeKeyUsage()
 
         if micBecameReady && !phase.isBusy {
             audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
@@ -604,6 +617,7 @@ final class AppState {
             permissionsGranted: permissions.allGranted,
             isHotkeyActive: isHotkeyActive,
             imeNeedsMonitoring: imeNeedsMonitoring,
+            globeKeyNeedsMonitoring: hasGlobeKeyConflict,
             isDashboardVisible: isDashboardVisible,
             isOnboardingVisible: showOnboardingWizard
         )
@@ -790,6 +804,7 @@ final class AppState {
                 dictationShortcuts: settings.dictationShortcuts,
                 translationShortcuts: settings.translationShortcuts
             )
+            updatePermissionPollingState()
         }
         let asrConfigChanged = settings.omlxASRModelID != oldOMLXASR
             || settings.omlxBaseURL != oldOMLXBaseURL

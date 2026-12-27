@@ -124,6 +124,11 @@ struct ShortcutBinding: Identifiable, Hashable, Codable, Sendable {
         isModifierOnly && modifierCount == 1
     }
 
+    /// True when the shortcut uses the Globe / Fn key (standalone or as a modifier).
+    var usesFnKey: Bool {
+        keyCode == 63 || requiredFlags.contains(.maskSecondaryFn)
+    }
+
     /// Logical identity ignoring random UUID so duplicate shortcuts are cleanly detected.
     func isEquivalent(to other: ShortcutBinding) -> Bool {
         keyCode == other.keyCode && modifierMask == other.modifierMask && isModifierOnly == other.isModifierOnly

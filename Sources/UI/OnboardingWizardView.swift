@@ -539,20 +539,45 @@ struct OnboardingWizardView: View {
 
             GroupedCard {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Globe Key")
-                            .font(.body.weight(.medium))
-                        Text("Set it to “Do Nothing” in Keyboard settings so the emoji panel stays closed")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("Globe (Fn) Key")
+                                .font(.body.weight(.medium))
+                            if appState.hasGlobeKeyConflict {
+                                Text(String(localized: "Currently: \(appState.globeKeyUsage.displayName)"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color("StatusOrangeText"))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color("StatusOrangeText").opacity(0.14), in: Capsule())
+                            }
+                        }
+                        Text(
+                            appState.hasGlobeKeyConflict
+                                ? String(localized: "In System Settings → Keyboard, set “Press 🌐 key to” → “Do Nothing” so short presses won’t switch input sources or open Emoji.")
+                                : String(localized: "Short presses and double-taps won’t switch input sources or open Emoji")
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Keyboard Settings…") {
-                        PermissionManager.openKeyboardGlobeSettings()
+                    if appState.hasGlobeKeyConflict {
+                        Button("Keyboard Settings…") {
+                            PermissionManager.openKeyboardGlobeSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("Do Nothing")
+                        }
+                        .foregroundStyle(Color("StatusGreenText"))
                     }
                 }
                 .padding(.horizontal, 14)
-                .frame(minHeight: 52)
+                .padding(.vertical, 10)
+                .frame(minHeight: 56)
             }
         }
     }

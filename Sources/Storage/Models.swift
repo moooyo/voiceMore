@@ -314,6 +314,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     // Onboarding & Notices
     var hasCompletedOnboarding: Bool = false
     var hideIMENotice: Bool = false
+    var hideGlobeKeyNotice: Bool = false
 
     var shouldSaveHistory: Bool {
         !incognitoMode && historyRetention != .never
@@ -358,6 +359,7 @@ struct AppSettings: Codable, Equatable, Sendable {
             ?? TranslationCatalog.defaultActiveCode
         hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         hideIMENotice = try c.decodeIfPresent(Bool.self, forKey: .hideIMENotice) ?? false
+        hideGlobeKeyNotice = try c.decodeIfPresent(Bool.self, forKey: .hideGlobeKeyNotice) ?? false
         omlxBaseURL = try c.decodeIfPresent(String.self, forKey: .omlxBaseURL) ?? ModelCatalog.defaultOMLXBaseURL
         omlxASRModelID = try c.decodeIfPresent(String.self, forKey: .omlxASRModelID) ?? ModelCatalog.defaultOMLXASRID
         omlxLLMModelID = try c.decodeIfPresent(String.self, forKey: .omlxLLMModelID) ?? ModelCatalog.defaultOMLXLLMID

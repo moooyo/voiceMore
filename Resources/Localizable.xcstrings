@@ -1777,6 +1777,22 @@
         }
       }
     },
+    "Change Input Source": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Input Source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改输入法"
+          }
+        }
+      }
+    },
     "Change scene": {
       "localizations": {
         "en": {
@@ -2449,6 +2465,22 @@
         }
       }
     },
+    "Currently: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前：%@"
+          }
+        }
+      }
+    },
     "Custom App Rules": {
       "localizations": {
         "en": {
@@ -2829,6 +2861,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已断开的麦克风"
+          }
+        }
+      }
+    },
+    "Do Nothing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do Nothing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无操作"
           }
         }
       }
@@ -3761,6 +3809,38 @@
         }
       }
     },
+    "Globe (Fn) Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globe (Fn) Key"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地球仪（Fn）键"
+          }
+        }
+      }
+    },
+    "Globe (Fn) key is set to “%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globe (Fn) key is set to “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地球仪（Fn）键当前设为「%@」"
+          }
+        }
+      }
+    },
     "Globe Key": {
       "localizations": {
         "en": {
@@ -4173,6 +4253,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在“系统设置 → 键盘”中将“按下 🌐 键时”设为“不执行任何操作”，避免 macOS 表情选择器打断听写。"
+          }
+        }
+      }
+    },
+    "In System Settings → Keyboard, set “Press 🌐 key to” → “Do Nothing” so short presses won’t switch input sources or open Emoji.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings → Keyboard, set “Press 🌐 key to” → “Do Nothing” so short presses won’t switch input sources or open Emoji."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在「系统设置 → 键盘」中将「按下 🌐 键以」设为「无操作」，避免短按或双击 Fn 时误切输入法或弹出表情面板。"
           }
         }
       }
@@ -8113,6 +8209,38 @@
         }
       }
     },
+    "Short presses and double-taps won’t switch input sources or open Emoji": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short presses and double-taps won’t switch input sources or open Emoji"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按或双击 Fn 时不会误切输入法或弹出表情面板"
+          }
+        }
+      }
+    },
+    "Short-pressing or double-tapping Fn may switch input sources. Set “Press 🌐 key to” → “Do Nothing” in Keyboard Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short-pressing or double-tapping Fn may switch input sources. Set “Press 🌐 key to” → “Do Nothing” in Keyboard Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按或双击 Fn 可能会误切输入法。请在「系统设置 → 键盘」中将「按下 🌐 键以」设为「无操作」。"
+          }
+        }
+      }
+    },
     "Shortcuts": {
       "localizations": {
         "en": {
@@ -8157,6 +8285,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "在程序坞中显示"
+          }
+        }
+      }
+    },
+    "Show Emoji & Symbols": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Emoji & Symbols"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示表情与符号"
           }
         }
       }
@@ -8461,6 +8605,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别语言"
+          }
+        }
+      }
+    },
+    "Start Dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Dictation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始听写"
           }
         }
       }
