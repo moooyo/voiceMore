@@ -106,7 +106,11 @@ import Foundation
 let id = "com.voicemore.inputmethod.VoiceMore"
 let filter = [kTISPropertyInputSourceID: id] as CFDictionary
 let enabledList = (TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource]) ?? []
-print("    VoiceMoreIME enabled in fresh TIS check: \(!enabledList.isEmpty)")
+let sourceType: String = enabledList.first.flatMap { source in
+    guard let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return nil }
+    return Unmanaged<CFString>.fromOpaque(ptr).takeUnretainedValue() as String
+} ?? "<none>"
+print("    VoiceMoreIME enabled in fresh TIS check: \(!enabledList.isEmpty) (type=\(sourceType))")
 SWIFT
 
 echo "==> Installed: $INSTALL_APP"

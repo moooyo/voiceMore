@@ -95,11 +95,11 @@ final class LiveDraftSession {
         self.targetPID = app.processIdentifier
         self.targetBundleID = context.bundleID
 
-        let bridge = IMELiveBridge(targetPID: app.processIdentifier) { [weak self] in
+        let bridge = IMELiveBridge { [weak self] in
             self?.markUserIntervened()
         }
         self.imeBridge = bridge
-        bridge.beginActivation(delayMs: 140)
+        bridge.beginActivation(delayMs: 120)
     }
 
     deinit {
@@ -127,11 +127,7 @@ final class LiveDraftSession {
     func markUserIntervened() {
         guard !isClosed else { return }
         hasUserIntervened = true
-        if let imeBridge {
-            Task { @MainActor in
-                await imeBridge.close()
-            }
-        }
+        imeBridge?.closeImmediately()
     }
 
     /// Incrementally updates the underlined IME marked text at the cursor to match `targetText`.
@@ -142,8 +138,6 @@ final class LiveDraftSession {
             return false
         }
 
-        // Wait for any in-flight IME activation (including the brief 15ms zero-window nudge)
-        // before verifying the frontmost PID.
         if imeBridge.state == .activating {
             _ = await imeBridge.ensureActive()
             guard !isClosed, !hasUserIntervened else { return false }
@@ -236,9 +230,7 @@ final class LiveDraftSession {
         }
 
         if let imeBridge, imeBridge.state != .closed {
-            Task { @MainActor in
-                await imeBridge.close()
-            }
+            imeBridge.closeImmediately()
         }
     }
 }

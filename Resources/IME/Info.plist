@@ -20,14 +20,18 @@
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>ComponentInvisibleInSystemUI</key>
+	<true/>
 	<key>InputMethodConnectionName</key>
 	<string>com.voicemore.inputmethod.VoiceMore_Connection</string>
 	<key>InputMethodServerControllerClass</key>
 	<string>VoiceMoreIMKController</string>
+	<key>InputMethodType</key>
+	<string>palette</string>
+	<key>LSBackgroundOnly</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<key>LSUIElement</key>
-	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>

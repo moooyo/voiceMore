@@ -1,6 +1,7 @@
 import Foundation
 
-/// Shared IPC contract between Voice More (host app) and VoiceMoreIME (InputMethodKit companion).
+/// Shared IPC contract between Voice More (host app) and VoiceMoreIME
+/// (non-keyboard palette InputMethodKit companion).
 /// Uses DistributedNotificationCenter with immediate delivery for sub-5ms cross-process messaging.
 enum IMEBridge {
     static let hostBundleID = "com.voicemore.app"
@@ -24,7 +25,6 @@ enum IMEBridge {
         static let cancel = Notification.Name("com.voicemore.ime.cancel")
         static let ack = Notification.Name("com.voicemore.ime.ack")
         static let userInterrupted = Notification.Name("com.voicemore.ime.userInterrupted")
-        static let nudge = Notification.Name("com.voicemore.ime.nudge")
     }
 
     enum Key {
@@ -35,8 +35,6 @@ enum IMEBridge {
         static let ok = "ok"
         static let hasClient = "hasClient"
         static let clientBundleID = "clientBundleID"
-        static let targetPID = "targetPID"
         static let hostPID = "hostPID"
-        static let restoreInputSourceID = "restoreInputSourceID"
     }
 }

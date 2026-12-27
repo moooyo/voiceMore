@@ -6,19 +6,19 @@ import OSLog
 private let imeLogger = Logger(subsystem: "com.voicemore.inputmethod", category: "IMK")
 
 /// Coordinates active IMKTextInput client state and cross-process commands from Voice More.app.
+/// Runs as a non-keyboard palette input method (TISTypeCharacterPalette) so live underlined
+/// marked text and atomic commits never switch the user's keyboard input source or steal focus.
 @MainActor
 final class IMEBridgeCoordinator {
     static let shared = IMEBridgeCoordinator()
 
     private weak var activeController: VoiceMoreIMKController?
     private var activeSessionID: String?
-    private var lastKnownRestoreInputSourceID: String?
     private var watchedHostPID: pid_t = 0
     private var hostExitSource: DispatchSourceProcess?
     private var currentMarkedText: String = ""
     private var lastAppliedSeq: Int = -1
     private var started = false
-    private var pendingNudgeRestore: DispatchWorkItem?
 
     private init() {}
 
@@ -55,23 +55,16 @@ final class IMEBridgeCoordinator {
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
-        center.addObserver(
-            self,
-            selector: #selector(handleNudge(_:)),
-            name: IMEBridge.NotificationName.nudge,
-            object: nil,
-            suspensionBehavior: .deliverImmediately
-        )
 
-        // Watchdog: if the host app crashes or is force-quit while VoiceMoreIME is selected,
-        // automatically restore the user's previous input source so they are never stuck on VoiceMoreIME.
+        // Watchdog: if the host app crashes or is force-quit while VoiceMoreIME is active,
+        // clear any unfinished marked text and deselect the palette cleanly.
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(handleAppTerminated(_:)),
             name: NSWorkspace.didTerminateApplicationNotification,
             object: nil
         )
-        imeLogger.notice("IMEBridgeCoordinator started")
+        imeLogger.notice("IMEBridgeCoordinator started (palette mode)")
     }
 
     func registerActive(controller: VoiceMoreIMKController) {
@@ -135,7 +128,9 @@ final class IMEBridgeCoordinator {
         handleHostExited(pid: app.processIdentifier)
     }
 
-    private func watchHostProcessIfNeeded(_ hostPID: pid_t) {
+    private func watchHostProcessIfNeeded(from userInfo: [AnyHashable: Any]?) {
+        guard let pidNum = userInfo?[IMEBridge.Key.hostPID] as? NSNumber else { return }
+        let hostPID = pid_t(pidNum.int32Value)
         guard hostPID > 0, hostPID != watchedHostPID else { return }
         hostExitSource?.cancel()
         hostExitSource = nil
@@ -162,70 +157,23 @@ final class IMEBridgeCoordinator {
         guard !otherLiveHost else { return }
 
         clearCurrentMarkedText()
-
-        guard let cur = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let idPtr = TISGetInputSourceProperty(cur, kTISPropertyInputSourceID) else {
-            return
-        }
-        let curID = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
-        guard curID == IMEBridge.imeInputSourceID || curID == IMEBridge.imeBundleID else {
-            return
-        }
-
-        if let restoreID = lastKnownRestoreInputSourceID, selectEnabledInputSource(id: restoreID) {
-            imeLogger.notice("Host pid=\(exitedPID) exited while VoiceMoreIME active; restored \(restoreID, privacy: .public)")
-            return
-        }
-        if let fallbackID = firstNonVoiceMoreInputSourceID(), selectEnabledInputSource(id: fallbackID) {
-            imeLogger.notice("Host pid=\(exitedPID) exited while VoiceMoreIME active; restored fallback \(fallbackID, privacy: .public)")
-        }
+        deselectSelfPalette()
+        imeLogger.notice("Host pid=\(exitedPID) exited while VoiceMoreIME palette active; cleared and deselected")
     }
 
-    private func recordRestoreInputSource(from userInfo: [AnyHashable: Any]?) {
-        if let pidNum = userInfo?[IMEBridge.Key.hostPID] as? NSNumber {
-            watchHostProcessIfNeeded(pid_t(pidNum.int32Value))
-        }
-        guard let id = userInfo?[IMEBridge.Key.restoreInputSourceID] as? String,
-              !id.isEmpty,
-              id != IMEBridge.imeInputSourceID,
-              id != IMEBridge.imeBundleID else {
-            return
-        }
-        lastKnownRestoreInputSourceID = id
-    }
-
-    private func selectEnabledInputSource(id: String) -> Bool {
-        let filter = [kTISPropertyInputSourceID: id] as CFDictionary
+    private func deselectSelfPalette() {
+        let filter = [kTISPropertyInputSourceID: IMEBridge.imeInputSourceID] as CFDictionary
         guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
               let source = list.first else {
-            return false
+            return
         }
-        return TISSelectInputSource(source) == noErr
-    }
-
-    private func firstNonVoiceMoreInputSourceID() -> String? {
-        let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource] as CFDictionary
-        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] else {
-            return nil
-        }
-        for source in list {
-            guard let selPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsSelectCapable),
-                  Unmanaged<CFBoolean>.fromOpaque(selPtr).takeUnretainedValue() == kCFBooleanTrue,
-                  let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
-                continue
-            }
-            let id = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
-            if id != IMEBridge.imeInputSourceID && id != IMEBridge.imeBundleID {
-                return id
-            }
-        }
-        return nil
+        _ = TISDeselectInputSource(source)
     }
 
     // MARK: - Distributed Notification Handlers
 
     @objc private func handlePing(_ notification: Notification) {
-        recordRestoreInputSource(from: notification.userInfo)
+        watchHostProcessIfNeeded(from: notification.userInfo)
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
         let client = activeController?.client()
         let bundleID = client?.bundleIdentifier() ?? ""
@@ -246,7 +194,7 @@ final class IMEBridgeCoordinator {
               let text = info[IMEBridge.Key.text] as? String else {
             return
         }
-        recordRestoreInputSource(from: info)
+        watchHostProcessIfNeeded(from: info)
         let seq = info[IMEBridge.Key.seq] as? Int ?? 0
         if activeSessionID != sessionID {
             activeSessionID = sessionID
@@ -341,48 +289,6 @@ final class IMEBridgeCoordinator {
         lastAppliedSeq = -1
     }
 
-    @objc private func handleNudge(_ notification: Notification) {
-        let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String
-        guard let pidNum = notification.userInfo?[IMEBridge.Key.targetPID] as? NSNumber else {
-            if let sessionID, !sessionID.isEmpty {
-                postAck(sessionID: sessionID, kind: "nudge", ok: false)
-            }
-            return
-        }
-        let targetPID = pid_t(pidNum.int32Value)
-        guard targetPID > 0,
-              targetPID != ProcessInfo.processInfo.processIdentifier,
-              let target = NSRunningApplication(processIdentifier: targetPID),
-              !target.isTerminated else {
-            if let sessionID, !sessionID.isEmpty {
-                postAck(sessionID: sessionID, kind: "nudge", ok: false)
-            }
-            return
-        }
-
-        // Work around macOS 14-27 HIToolbox CJK-to-CJK TISSelectInputSource bug (FB13405764):
-        // briefly activating this zero-window LSUIElement helper (~15ms) and cooperatively yielding
-        // activation back to the target app forces TSM/IMK to commit the newly selected input method
-        // without ever flashing Voice More's dashboard window.
-        pendingNudgeRestore?.cancel()
-        NSApp.activate(ignoringOtherApps: true)
-        let work = DispatchWorkItem { [weak self] in
-            self?.pendingNudgeRestore = nil
-            var ok = false
-            if let liveTarget = NSRunningApplication(processIdentifier: targetPID),
-               !liveTarget.isTerminated {
-                NSApp.yieldActivation(to: liveTarget)
-                liveTarget.activate()
-                ok = true
-            }
-            if let sessionID, !sessionID.isEmpty {
-                self?.postAck(sessionID: sessionID, kind: "nudge", ok: ok)
-            }
-        }
-        pendingNudgeRestore = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(15), execute: work)
-    }
-
     private func postAck(sessionID: String, kind: String, ok: Bool) {
         post(
             IMEBridge.NotificationName.ack,
@@ -436,9 +342,6 @@ final class VoiceMoreIMKController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        // Transparent pass-through: if the user presses a real typing key while VoiceMoreIME is active,
-        // commit any pending marked text and let the event flow normally so typing is never blocked.
-        // Escape (keyCode 53) cancels dictation instead of committing unfinished marked text.
         if event?.type == .keyDown {
             let keyCode = event?.keyCode ?? 0
             nonisolated(unsafe) let controller = self

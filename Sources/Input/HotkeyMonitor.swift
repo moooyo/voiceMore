@@ -586,7 +586,7 @@ final class HotkeyMonitor: @unchecked Sendable {
             if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
                 onEvent(ev)
                 return Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode)
-            } else if stateMachine.phase == .idle, observeUserKeyDown.withLock({ $0 }) {
+            } else if observeUserKeyDown.withLock({ $0 }) {
                 onUserKeyDown?()
             }
         }

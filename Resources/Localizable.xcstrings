@@ -4481,6 +4481,22 @@
         }
       }
     },
+    "Installed. Click Turn On to enable live cursor drafts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed. Click Turn On to enable live cursor drafts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装，点击「开启」即可启用光标处实时草稿"
+          }
+        }
+      }
+    },
     "Installed. Turn it on in Keyboard settings": {
       "localizations": {
         "en": {
@@ -9425,6 +9441,22 @@
         }
       }
     },
+    "Turn On": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn On"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启"
+          }
+        }
+      }
+    },
     "Turn On…": {
       "localizations": {
         "en": {
@@ -9501,6 +9533,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "把文字写到光标处"
+          }
+        }
+      }
+    },
+    "Types live drafts at your cursor without switching your keyboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Types live drafts at your cursor without switching your keyboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在光标处实时输入草稿，不会切换你的键盘输入法"
           }
         }
       }

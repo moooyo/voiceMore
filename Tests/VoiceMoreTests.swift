@@ -2252,6 +2252,58 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(state.hasGlobeKeyConflict)
     }
 
+    func testEnsurePaletteEnabledInPreferencesUpsertsCanonicalEntryAndPreservesOthers() {
+        let domain = "com.voicemore.tests.inputsources.\(UUID().uuidString)" as CFString
+        let key = "AppleEnabledThirdPartyInputSources" as CFString
+        defer {
+            CFPreferencesSetValue(key, nil, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+
+        // Seed with another third-party palette + stale keyboard/mode entries for VoiceMoreIME.
+        let seeded: [[String: Any]] = [
+            [
+                "Bundle ID": "com.example.other.Palette",
+                "InputSourceKind": "Non Keyboard Input Method"
+            ],
+            [
+                "Bundle ID": IMEBridge.imeBundleID,
+                "InputSourceKind": "Keyboard Input Method"
+            ],
+            [
+                "Bundle ID": IMEBridge.imeBundleID,
+                "Input Mode": "\(IMEBridge.imeBundleID).dictation",
+                "InputSourceKind": "Input Mode"
+            ]
+        ]
+        CFPreferencesSetValue(key, seeded as CFArray, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+
+        InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+
+        let result = CFPreferencesCopyValue(
+            key,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) as? [[String: Any]]
+        XCTAssertEqual(result?.count, 2)
+        XCTAssertEqual(result?[0]["Bundle ID"] as? String, "com.example.other.Palette")
+        XCTAssertEqual(result?[1]["Bundle ID"] as? String, IMEBridge.imeBundleID)
+        XCTAssertEqual(result?[1]["InputSourceKind"] as? String, "Non Keyboard Input Method")
+        XCTAssertNil(result?[1]["Input Mode"])
+
+        // Calling a second time is idempotent.
+        InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+        let second = CFPreferencesCopyValue(
+            key,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) as? [[String: Any]]
+        XCTAssertEqual(second?.count, 2)
+    }
+
     @MainActor
     func testMenuBarIconMapsAllPhasesAndProducesRetinaTemplateImages() {
         XCTAssertEqual(MenuBarIcon.State.from(phase: .idle), .idle)

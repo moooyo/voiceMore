@@ -277,10 +277,28 @@ final class AppState {
     private var activeStreamingSessionID: UUID?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
-    private var liveDraftSession: LiveDraftSession?
+    private var liveDraftSession: LiveDraftSession? {
+        didSet {
+            updateUserKeyDownObservation()
+        }
+    }
     private var pendingRewriteDraftSession: LiveDraftSession? {
         didSet {
-            hotkeyMonitor?.setObserveUserKeyDown(pendingRewriteDraftSession != nil)
+            updateUserKeyDownObservation()
+        }
+    }
+
+    private func updateUserKeyDownObservation() {
+        hotkeyMonitor?.setObserveUserKeyDown(liveDraftSession != nil || pendingRewriteDraftSession != nil)
+    }
+
+    private func handleUserTypedDuringDraft() {
+        if let pending = pendingRewriteDraftSession {
+            pending.markUserIntervened()
+        }
+        if let active = liveDraftSession, !active.hasUserIntervened {
+            active.markUserIntervened()
+            isLiveCursorDraftActive = false
         }
     }
     private var isDashboardVisible: Bool = false
@@ -646,7 +664,7 @@ final class AppState {
             },
             onUserKeyDown: { [weak self] in
                 Task { @MainActor in
-                    self?.pendingRewriteDraftSession?.markUserIntervened()
+                    self?.handleUserTypedDuringDraft()
                 }
             }
         )

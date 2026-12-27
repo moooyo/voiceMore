@@ -596,9 +596,9 @@ struct InputSettingsView: View {
     private var imeStatusSubtitle: String {
         switch appState.imeStatus {
         case .enabled:
-            String(localized: "Active only while you speak, then switches back")
+            String(localized: "Types live drafts at your cursor without switching your keyboard")
         case .installedDisabled:
-            String(localized: "Installed. Turn it on in Keyboard settings")
+            String(localized: "Installed. Click Turn On to enable live cursor drafts")
         case .notInstalled:
             String(localized: "Needed to type as you speak")
         }
@@ -657,13 +657,13 @@ struct InputSettingsView: View {
                         }
                     } else {
                         if appState.settings.enableLiveCursorDraft {
-                            Button("Open Keyboard Settings…") {
-                                InputSourceSwitcher.openInputSourcesSettings()
+                            Button("Turn On") {
+                                appState.installAndEnableIME()
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
-                            Button("Open Keyboard Settings…") {
-                                InputSourceSwitcher.openInputSourcesSettings()
+                            Button("Turn On") {
+                                appState.installAndEnableIME()
                             }
                         }
                     }

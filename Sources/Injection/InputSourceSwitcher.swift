@@ -17,15 +17,14 @@ enum IMEInstallStatus: Equatable, Sendable {
 
 @MainActor
 enum InputSourceSwitcher {
-    private static let pendingRestoreDefaultsKey = "VoiceMore.PendingRestoreInputSourceID"
-    private static var pendingRestoreID: String?
+    private nonisolated static let thirdPartyInputSourcesDomain = "com.apple.inputsources"
+    private nonisolated static let thirdPartyInputSourcesKey = "AppleEnabledThirdPartyInputSources"
+    private nonisolated static let nonKeyboardKind = "Non Keyboard Input Method"
 
-    /// Refreshes HIToolbox's on-disk IntlDataCache in a short-lived child process before the
-    /// host app makes its first TIS call. Calling TISRegisterInputSource in-process against a
-    /// stale/invalidated IntlDataCache triggers InitTSMFirstEventTime() first, freezing this
-    /// process's enabled input source list without VoiceMoreIME even after the disk cache is
-    /// rebuilt.
-    static func prewarmRegistrationOutOfProcessIfInstalled() {
+    /// Refreshes com.apple.inputsources and HIToolbox's on-disk IntlDataCache in a short-lived
+    /// child process before the host app makes its first TIS call. Calling TISRegisterInputSource
+    /// in-process against a stale IntlDataCache freezes this process's enabled input source list.
+    nonisolated static func prewarmRegistrationOutOfProcessIfInstalled() {
         let imeURL = IMEBridge.installedIMEURL
         guard FileManager.default.fileExists(atPath: imeURL.path),
               let executableURL = Bundle.main.executableURL else {
@@ -45,49 +44,40 @@ enum InputSourceSwitcher {
         }
     }
 
-    static func currentInputSourceID() -> String? {
-        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else {
-            return nil
-        }
-        return stringProperty(source, kTISPropertyInputSourceID)
-    }
+    /// Ensures VoiceMoreIME is enabled as a Non-Keyboard Palette Input Method in
+    /// `com.apple.inputsources` (`AppleEnabledThirdPartyInputSources`), removing any stale
+    /// keyboard/mode entries for our bundle ID while preserving all other third-party input sources.
+    nonisolated static func ensurePaletteEnabledInPreferences(
+        domain: CFString = thirdPartyInputSourcesDomain as CFString
+    ) {
+        let key = thirdPartyInputSourcesKey as CFString
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        let existing = (CFPreferencesCopyValue(
+            key,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) as? [[String: Any]]) ?? []
 
-    static func recordRestoreTargetIfNeeded(_ id: String?) {
-        guard let id, id != IMEBridge.imeInputSourceID, id != IMEBridge.imeBundleID else {
-            return
-        }
-        pendingRestoreID = id
-        UserDefaults.standard.set(id, forKey: pendingRestoreDefaultsKey)
-    }
+        let ownEntries = existing.filter { ($0["Bundle ID"] as? String) == IMEBridge.imeBundleID }
+        let alreadyCanonical = ownEntries.count == 1
+            && (ownEntries[0]["InputSourceKind"] as? String) == nonKeyboardKind
+            && ownEntries[0]["Input Mode"] == nil
+        guard !alreadyCanonical else { return }
 
-    static func clearRestoreTarget() {
-        pendingRestoreID = nil
-        UserDefaults.standard.removeObject(forKey: pendingRestoreDefaultsKey)
-    }
-
-    static func restoreIfNeededSynchronously() {
-        let id = pendingRestoreID ?? UserDefaults.standard.string(forKey: pendingRestoreDefaultsKey)
-        guard let id else { return }
-        clearRestoreTarget()
-        selectInputSourceSynchronously(id: id)
-    }
-
-    /// Returns the first enabled selectable keyboard input source other than VoiceMoreIME.
-    static func fallbackNonVoiceMoreInputSourceID() -> String? {
-        let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource] as CFDictionary
-        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] else {
-            return nil
-        }
-        for source in list {
-            guard boolProperty(source, kTISPropertyInputSourceIsSelectCapable),
-                  let id = stringProperty(source, kTISPropertyInputSourceID),
-                  id != IMEBridge.imeInputSourceID,
-                  id != IMEBridge.imeBundleID else {
-                continue
-            }
-            return id
-        }
-        return nil
+        var updated = existing.filter { ($0["Bundle ID"] as? String) != IMEBridge.imeBundleID }
+        updated.append([
+            "Bundle ID": IMEBridge.imeBundleID,
+            "InputSourceKind": nonKeyboardKind
+        ])
+        CFPreferencesSetValue(
+            key,
+            updated as CFArray,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
 
     static func isSecureInputActive() -> Bool {
@@ -98,30 +88,30 @@ enum InputSourceSwitcher {
         guard FileManager.default.fileExists(atPath: IMEBridge.installedIMEURL.path) else {
             return .notInstalled
         }
-        return isInputSourceEnabled(id: IMEBridge.imeInputSourceID) ? .enabled : .installedDisabled
+        return isPaletteInputSourceEnabled() ? .enabled : .installedDisabled
     }
 
-    /// Ensures VoiceMoreIME is registered (without calling TISEnableInputSource, which on macOS 27+
-    /// launches System Settings -> Keyboard for third-party input methods) and running in the background.
+    static func isPaletteInputSourceEnabled() -> Bool {
+        guard let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: false) else {
+            return false
+        }
+        return boolProperty(source, kTISPropertyInputSourceIsEnabled)
+            && boolProperty(source, kTISPropertyInputSourceIsSelectCapable)
+            && stringProperty(source, kTISPropertyInputSourceType) == (kTISTypeCharacterPalette as String)
+    }
+
+    /// Ensures VoiceMoreIME is deselected from any prior crashed session and running in the background.
     static func warmUpIMEIfInstalled() {
         let currentStatus = status()
         if !currentStatus.isReady {
             let enabledIDs = allEnabledInputSourceIDs().joined(separator: ", ")
-            tisLogger.notice("VoiceMoreIME status at startup: \(String(describing: currentStatus), privacy: .public); enabled=[\(enabledIDs, privacy: .public)]")
+            tisLogger.notice("VoiceMoreIME palette status at startup: \(String(describing: currentStatus), privacy: .public); enabled=[\(enabledIDs, privacy: .public)]")
             return
         }
-        tisLogger.notice("VoiceMoreIME enabled in TIS at startup")
+        tisLogger.notice("VoiceMoreIME palette enabled in TIS at startup")
 
-        // Recover gracefully if Voice More previously crashed or was force-quit while VoiceMoreIME was active.
-        if currentInputSourceID() == IMEBridge.imeInputSourceID {
-            let restoreID = UserDefaults.standard.string(forKey: pendingRestoreDefaultsKey)
-                ?? fallbackNonVoiceMoreInputSourceID()
-            clearRestoreTarget()
-            if let restoreID {
-                tisLogger.notice("Recovering stuck VoiceMoreIME at startup -> \(restoreID, privacy: .public)")
-                selectInputSourceSynchronously(id: restoreID)
-            }
-        }
+        // Ensure palette is not left selected if Voice More previously crashed mid-dictation.
+        deselectPaletteInputSource()
 
         guard NSRunningApplication.runningApplications(withBundleIdentifier: IMEBridge.imeBundleID).isEmpty else {
             return
@@ -131,14 +121,6 @@ enum InputSourceSwitcher {
         config.activates = false
         config.hides = true
         NSWorkspace.shared.openApplication(at: imeURL, configuration: config) { _, _ in }
-    }
-
-    static func isInputSourceEnabled(id: String) -> Bool {
-        guard let source = findInputSource(id: id, includeAllInstalled: false) else {
-            return false
-        }
-        return boolProperty(source, kTISPropertyInputSourceIsEnabled)
-            && boolProperty(source, kTISPropertyInputSourceIsSelectCapable)
     }
 
     /// Stages a bundle outside the destination folder (on the same volume) and swaps it into
@@ -172,8 +154,8 @@ enum InputSourceSwitcher {
         }
     }
 
-    /// Copies the bundled VoiceMoreIME.app into ~/Library/Input Methods/, registers it with TIS,
-    /// and attempts to enable it immediately.
+    /// Copies the bundled VoiceMoreIME.app into ~/Library/Input Methods/, enables it as a
+    /// non-keyboard palette input source, and registers it with TIS.
     @discardableResult
     static func installAndEnableBundledIME() -> IMEInstallStatus {
         let destURL = IMEBridge.installedIMEURL
@@ -192,79 +174,54 @@ enum InputSourceSwitcher {
             return .notInstalled
         }
 
+        ensurePaletteEnabledInPreferences()
         prewarmRegistrationOutOfProcessIfInstalled()
 
-        if !isInputSourceEnabled(id: IMEBridge.imeInputSourceID) {
-            var source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true)
-            if source == nil {
-                let regStatus = TISRegisterInputSource(destURL as CFURL)
-                if regStatus != noErr {
-                    tisLogger.warning("TISRegisterInputSource returned \(regStatus)")
-                }
-                source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true)
+        if !isPaletteInputSourceEnabled() {
+            let regStatus = TISRegisterInputSource(destURL as CFURL)
+            if regStatus != noErr {
+                tisLogger.warning("TISRegisterInputSource returned \(regStatus)")
             }
-            if let source {
+            if let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: true) {
                 let enableStatus = TISEnableInputSource(source)
                 tisLogger.info("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
             }
         }
 
-        return status()
+        let updated = status()
+        if updated.isReady {
+            warmUpIMEIfInstalled()
+        }
+        return updated
     }
 
-    /// Selects a keyboard input source by ID, retrying briefly for CJK input methods that switch asynchronously.
+    /// Selects VoiceMoreIME as a non-keyboard palette without changing the user's keyboard input source.
     @discardableResult
-    static func selectInputSource(id: String) async -> Bool {
-        if currentInputSourceID() == id {
-            return true
-        }
-
-        var source = findInputSource(id: id, includeAllInstalled: false)
-        if source == nil && id == IMEBridge.imeInputSourceID {
+    static func selectPaletteInputSource() -> Bool {
+        var source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: false)
+        if source == nil {
             _ = TISRegisterInputSource(IMEBridge.installedIMEURL as CFURL)
-            source = findInputSource(id: id, includeAllInstalled: false)
+            source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: false)
         }
-        guard let source else {
-            tisLogger.notice("Input source not found or not enabled: \(id, privacy: .public)")
+        guard let source,
+              stringProperty(source, kTISPropertyInputSourceType) == (kTISTypeCharacterPalette as String) else {
+            tisLogger.notice("VoiceMoreIME palette not found or not enabled")
             return false
         }
-
-        for attempt in 0..<3 {
-            let err = TISSelectInputSource(source)
-            if err != noErr {
-                tisLogger.notice("TISSelectInputSource(\(id, privacy: .public)) attempt \(attempt) returned \(err)")
-            }
-            if currentInputSourceID() == id {
-                return true
-            }
-            let delayMs = attempt == 0 ? 45 : 75
-            try? await Task.sleep(for: .milliseconds(delayMs))
-            if currentInputSourceID() == id {
-                return true
-            }
+        let err = TISSelectInputSource(source)
+        if err != noErr {
+            tisLogger.notice("TISSelectInputSource(palette) returned \(err)")
+            return false
         }
-        let finalID = currentInputSourceID() ?? "<nil>"
-        tisLogger.notice("Input source switch check mismatch: wanted=\(id, privacy: .public) got=\(finalID, privacy: .public)")
-        return finalID == id
+        return true
     }
 
-    /// Synchronous best-effort restore used on app termination.
-    static func selectInputSourceSynchronously(id: String) {
-        guard currentInputSourceID() != id,
-              let source = findInputSource(id: id, includeAllInstalled: false) else {
+    /// Deselects the VoiceMoreIME palette cleanly, leaving the active keyboard input source untouched.
+    static func deselectPaletteInputSource() {
+        guard let source = findInputSource(id: IMEBridge.imeInputSourceID, includeAllInstalled: false) else {
             return
         }
-        _ = TISSelectInputSource(source)
-    }
-
-    /// Returns true if the given input source ID represents an IMK input method or input mode
-    /// (rather than a plain keyboard layout such as U.S. / ABC).
-    static func isInputMethod(id: String) -> Bool {
-        guard let source = findInputSource(id: id, includeAllInstalled: false),
-              let sourceType = stringProperty(source, kTISPropertyInputSourceType) else {
-            return false
-        }
-        return sourceType != (kTISTypeKeyboardLayout as String)
+        _ = TISDeselectInputSource(source)
     }
 
     static func openInputSourcesSettings() {

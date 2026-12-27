@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         onWillTerminate?()
-        InputSourceSwitcher.restoreIfNeededSynchronously()
+        InputSourceSwitcher.deselectPaletteInputSource()
     }
 }
 
