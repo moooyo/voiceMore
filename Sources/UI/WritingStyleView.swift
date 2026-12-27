@@ -24,11 +24,6 @@ private struct ResolvedSceneApp: Identifiable {
     var id: String { bundleID }
 }
 
-private struct InstalledSceneApp: Sendable {
-    let bundleID: String
-    let appName: String
-}
-
 struct WritingStyleView: View {
     @Environment(\.colorScheme) private var colorScheme
     let appState: AppState
@@ -37,7 +32,6 @@ struct WritingStyleView: View {
     @State private var selectedScene: WritingScene = .chat
     @State private var showResetAlert = false
     @State private var draftInstructions: [String: String] = [:]
-    @State private var installedBuiltInByScene: [WritingScene: [InstalledSceneApp]] = [:]
     @State private var pendingSaveTasks: [String: Task<Void, Never>] = [:]
     @State private var pendingRules: [String: AppStyleRule] = [:]
 
@@ -76,46 +70,12 @@ struct WritingStyleView: View {
         } message: {
             Text("What Voice More has learned will be cleared and rebuilt over time.")
         }
-        .task {
-            if installedBuiltInByScene.isEmpty {
-                installedBuiltInByScene = await loadInstalledBuiltInApps()
-            }
+        .onAppear {
+            appState.ensureInstalledSceneAppsLoaded()
         }
         .onDisappear {
             flushPendingRuleSaves()
         }
-    }
-
-    private func loadInstalledBuiltInApps() async -> [WritingScene: [InstalledSceneApp]] {
-        let runningNames: [String: String] = Dictionary(
-            NSWorkspace.shared.runningApplications.compactMap { app in
-                guard let bid = app.bundleIdentifier, let name = app.localizedName, !name.isEmpty else {
-                    return nil
-                }
-                return (bid, name)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-
-        return await Task.detached(priority: .utility) {
-            var map: [WritingScene: [InstalledSceneApp]] = [:]
-            let workspace = NSWorkspace.shared
-            let fm = FileManager.default
-            for scene in WritingScene.allCases {
-                var list: [InstalledSceneApp] = []
-                for bundleID in SceneClassifier.builtInBundleIDs(for: scene) {
-                    if let name = runningNames[bundleID] {
-                        list.append(InstalledSceneApp(bundleID: bundleID, appName: name))
-                    } else if let url = workspace.urlForApplication(withBundleIdentifier: bundleID) {
-                        let name = fm.displayName(atPath: url.path)
-                            .replacingOccurrences(of: ".app", with: "")
-                        list.append(InstalledSceneApp(bundleID: bundleID, appName: name.isEmpty ? bundleID : name))
-                    }
-                }
-                map[scene] = list
-            }
-            return map
-        }.value
     }
 
     private func scheduleDebouncedSave(_ rule: AppStyleRule) {
@@ -268,7 +228,7 @@ struct WritingStyleView: View {
         }
 
         // 2. Cached installed built-in apps for this scene that aren't overridden elsewhere.
-        for installed in installedBuiltInByScene[scene] ?? [] {
+        for installed in appState.installedSceneApps[scene] ?? [] {
             guard !seen.contains(installed.bundleID), overridesByID[installed.bundleID] == nil else { continue }
             seen.insert(installed.bundleID)
             results.append(ResolvedSceneApp(

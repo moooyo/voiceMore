@@ -105,6 +105,11 @@ struct AppToast: Identifiable {
     let undo: (() -> Void)?
 }
 
+struct InstalledSceneApp: Hashable, Sendable {
+    let bundleID: String
+    let appName: String
+}
+
 enum OnboardingModelState: Equatable, Sendable {
     case checking
     case foundOMLX
@@ -174,6 +179,10 @@ final class AppState {
     var omlxAvailableModels: [OMLXModelInfo] = []
     var omlxConnected: Bool = false
     var isCheckingOMLX: Bool = false
+    var hasCompletedInitialOMLXCheck: Bool = false
+    var hasLoadedOMLXModelList: Bool = false
+    var installedSceneApps: [WritingScene: [InstalledSceneApp]] = [:]
+    private var hasLoadedInstalledSceneApps: Bool = false
 
     var styleProfile: PersonalStyleProfile = PersonalStyleProfile.load()
     var isDistillingStyle: Bool = false
@@ -214,7 +223,7 @@ final class AppState {
                 text: String(localized: "Permission needed")
             )
         }
-        if isCheckingOMLX && !omlxConnected {
+        if !omlxConnected && (isCheckingOMLX || !hasCompletedInitialOMLXCheck) {
             return AppSystemStatus(
                 tone: .neutral,
                 text: String(localized: "Connecting to oMLX")
@@ -324,6 +333,7 @@ final class AppState {
             updatePermissionPollingState()
 
             refreshOMLXModels()
+            ensureInstalledSceneAppsLoaded()
             if settings.enableAutoPreload && settings.hasCompletedOnboarding {
                 startPreloadModels()
             }
@@ -791,6 +801,7 @@ final class AppState {
             Task { await llmEngine.unload() }
         }
         if settings.omlxBaseURL != oldOMLXBaseURL {
+            hasLoadedOMLXModelList = false
             refreshOMLXModels()
         }
         if settings.appearance != oldAppearance {
@@ -816,23 +827,64 @@ final class AppState {
         let baseURL = settings.omlxBaseURL
         let client = omlxClient
         Task { [weak self] in
-            defer {
-                Task { @MainActor in
-                    self?.isCheckingOMLX = false
-                }
-            }
             do {
                 let models = try await client.listModels(baseURL: baseURL)
                 await MainActor.run {
-                    self?.omlxAvailableModels = models
-                    self?.omlxConnected = true
+                    guard let self else { return }
+                    self.omlxAvailableModels = models
+                    self.omlxConnected = true
+                    self.hasLoadedOMLXModelList = true
+                    self.hasCompletedInitialOMLXCheck = true
+                    self.isCheckingOMLX = false
                     onConnected?()
                 }
             } catch {
                 await MainActor.run {
-                    self?.omlxAvailableModels = []
-                    self?.omlxConnected = false
+                    guard let self else { return }
+                    self.omlxAvailableModels = []
+                    self.omlxConnected = false
+                    self.hasLoadedOMLXModelList = false
+                    self.hasCompletedInitialOMLXCheck = true
+                    self.isCheckingOMLX = false
                 }
+            }
+        }
+    }
+
+    func ensureInstalledSceneAppsLoaded() {
+        guard !hasLoadedInstalledSceneApps else { return }
+        hasLoadedInstalledSceneApps = true
+
+        let runningNames: [String: String] = Dictionary(
+            NSWorkspace.shared.runningApplications.compactMap { app in
+                guard let bid = app.bundleIdentifier, let name = app.localizedName, !name.isEmpty else {
+                    return nil
+                }
+                return (bid, name)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        Task.detached(priority: .utility) { [weak self] in
+            var map: [WritingScene: [InstalledSceneApp]] = [:]
+            let workspace = NSWorkspace.shared
+            let fm = FileManager.default
+            for scene in WritingScene.allCases {
+                var list: [InstalledSceneApp] = []
+                for bundleID in SceneClassifier.builtInBundleIDs(for: scene) {
+                    if let name = runningNames[bundleID] {
+                        list.append(InstalledSceneApp(bundleID: bundleID, appName: name))
+                    } else if let url = workspace.urlForApplication(withBundleIdentifier: bundleID) {
+                        let name = fm.displayName(atPath: url.path)
+                            .replacingOccurrences(of: ".app", with: "")
+                        list.append(InstalledSceneApp(bundleID: bundleID, appName: name.isEmpty ? bundleID : name))
+                    }
+                }
+                map[scene] = list
+            }
+            let finalized = map
+            await MainActor.run { [weak self] in
+                self?.installedSceneApps = finalized
             }
         }
     }

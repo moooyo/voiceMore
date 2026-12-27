@@ -195,6 +195,8 @@ final class VoiceBarController {
     private var anchoredDisplayID: UInt32?
     private var cachedPlacementArea: CGRect?
     private var isPanelVisible = false
+    private var awaitingInitialSizeSnap = false
+    private var sessionShownAt: TimeInterval = 0
     private var resizeGeneration: UInt64 = 0
     private var screenObserver: NSObjectProtocol?
 
@@ -273,6 +275,7 @@ final class VoiceBarController {
         }
 
         let measuredFit: CGSize? = hostingView.flatMap { view in
+            view.invalidateIntrinsicContentSize()
             view.layoutSubtreeIfNeeded()
             let fit = view.fittingSize
             return (fit.width > 40 && fit.height >= 50) ? clampedBarSize(fit) : nil
@@ -289,6 +292,8 @@ final class VoiceBarController {
             resizeGeneration &+= 1
             positionPanel(barSize: currentBarSize)
             isPanelVisible = true
+            awaitingInitialSizeSnap = true
+            sessionShownAt = ProcessInfo.processInfo.systemUptime
         }
         panel?.orderFrontRegardless()
     }
@@ -296,6 +301,7 @@ final class VoiceBarController {
     func hide() {
         resizeGeneration &+= 1
         isPanelVisible = false
+        awaitingInitialSizeSnap = false
         anchoredDisplayID = nil
         cachedPlacementArea = nil
         panel?.orderOut(nil)
@@ -310,6 +316,10 @@ final class VoiceBarController {
 
     private func applyBarSize(_ rawSize: CGSize, animated: Bool) {
         let clamped = clampedBarSize(rawSize)
+        let isInitialSnapWindow = awaitingInitialSizeSnap
+            && (ProcessInfo.processInfo.systemUptime - sessionShownAt) < 0.08
+        awaitingInitialSizeSnap = false
+
         let changed = abs(clamped.width - currentBarSize.width) > 0.5
             || abs(clamped.height - currentBarSize.height) > 0.5
         guard changed else { return }
@@ -317,7 +327,9 @@ final class VoiceBarController {
         currentBarSize = clamped
         guard isPanelVisible else { return }
 
-        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let shouldAnimate = animated
+            && !isInitialSnapWindow
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if shouldAnimate {
             animatePanel(to: clamped)
         } else {

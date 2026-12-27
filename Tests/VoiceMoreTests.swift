@@ -2077,4 +2077,24 @@ final class VoiceMoreTests: XCTestCase {
         monitor.setObserveUserKeyDown(false)
         XCTAssertFalse(monitor.isObservingUserKeyDown)
     }
+
+    @MainActor
+    func testAppStatusStaysNeutralUntilInitialOMLXCheckCompletes() {
+        let state = AppState()
+        state.permissions = PermissionStatus(microphone: true, accessibility: true, inputMonitoring: true)
+        state.omlxConnected = false
+        state.isCheckingOMLX = false
+        state.hasCompletedInitialOMLXCheck = false
+
+        // Before initial check finishes, stay in neutral Connecting state so UI never flashes offline banner.
+        XCTAssertEqual(state.appStatus.tone, .neutral)
+
+        // Once initial check finishes offline, show warning tone.
+        state.hasCompletedInitialOMLXCheck = true
+        XCTAssertEqual(state.appStatus.tone, .warning)
+
+        // Once connected, show ready tone.
+        state.omlxConnected = true
+        XCTAssertEqual(state.appStatus.tone, .ready)
+    }
 }

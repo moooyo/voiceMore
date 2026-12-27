@@ -805,14 +805,14 @@ struct ModelsSettingsView: View {
     // MARK: - oMLX Server Section
 
     private var omlxServerSection: some View {
-        let statusColor: Color = if appState.isCheckingOMLX {
+        let statusColor: Color = if appState.isCheckingOMLX || (!appState.omlxConnected && !appState.hasCompletedInitialOMLXCheck) {
             .secondary
         } else if appState.omlxConnected {
             .green
         } else {
             .orange
         }
-        let statusLabel: String = if appState.isCheckingOMLX {
+        let statusLabel: String = if appState.isCheckingOMLX || (!appState.omlxConnected && !appState.hasCompletedInitialOMLXCheck) {
             String(localized: "Connecting…")
         } else if appState.omlxConnected {
             String(localized: "Connected")
@@ -850,7 +850,7 @@ struct ModelsSettingsView: View {
                 .disabled(appState.isCheckingOMLX)
             }
 
-            if !appState.omlxConnected && !appState.isCheckingOMLX {
+            if !appState.omlxConnected && !appState.isCheckingOMLX && appState.hasCompletedInitialOMLXCheck {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(Color("StatusOrangeText"))
@@ -885,7 +885,7 @@ struct ModelsSettingsView: View {
 
     private var transcriptionSection: some View {
         let currentOMLXID = appState.settings.omlxASRModelID
-        let omlxMissing = appState.omlxConnected && !currentOMLXID.isEmpty && !omlxASRCandidates.contains(currentOMLXID)
+        let omlxMissing = appState.omlxConnected && appState.hasLoadedOMLXModelList && !currentOMLXID.isEmpty && !omlxASRCandidates.contains(currentOMLXID)
         let customTag = "__custom_omlx_asr__"
         let allOptions: [String] = {
             var list = omlxASRCandidates
@@ -957,7 +957,7 @@ struct ModelsSettingsView: View {
 
     private var polishingSection: some View {
         let currentOMLXID = appState.settings.omlxLLMModelID
-        let omlxMissing = appState.omlxConnected && !currentOMLXID.isEmpty && !omlxLLMCandidates.contains(currentOMLXID)
+        let omlxMissing = appState.omlxConnected && appState.hasLoadedOMLXModelList && !currentOMLXID.isEmpty && !omlxLLMCandidates.contains(currentOMLXID)
         let customTag = "__custom_omlx_llm__"
         let allOptions: [String] = {
             var list = omlxLLMCandidates

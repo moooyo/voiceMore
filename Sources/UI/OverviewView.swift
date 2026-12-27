@@ -76,7 +76,7 @@ struct OverviewView: View {
                 action: { PermissionManager.requestInputMonitoring() }
             )
         }
-        if !appState.omlxConnected {
+        if !appState.omlxConnected && !appState.isCheckingOMLX && appState.hasCompletedInitialOMLXCheck {
             return .omlxOffline
         }
         if appState.settings.enableLiveCursorDraft
