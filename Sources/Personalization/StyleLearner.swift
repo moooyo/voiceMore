@@ -220,7 +220,8 @@ enum StyleLearner {
         let system = """
         You analyze abstract writing style patterns from a user's recent dictated texts.
         Privacy rule: NEVER include names, projects, dates, personal facts, or verbatim quotes from the samples.
-        Extract ONLY general writing preferences (formality, conciseness, punctuation habits, tone, code-switching preference).
+        Quality rule: NEVER recommend filler words, vocal stutters, repetitions, or fragmented speech artifacts in the summary or traits.
+        Extract ONLY clean written preferences (formality, conciseness, punctuation habits, tone, code-switching preference).
         Respond with strict JSON only:
         {"formality": 0.0-1.0, "conciseness": 0.0-1.0, "summary": "one short English style directive under 30 words", "summary_ui": "one concise user-facing sentence in \(uiLanguageName)", "traits": ["3 short trait labels"]}
         """

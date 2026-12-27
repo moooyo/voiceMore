@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 private final class NonActivatingVoiceBarPanel: NSPanel {
@@ -91,6 +92,74 @@ enum VoiceBarPlacement {
         return false
     }
 
+    /// Geometry for an animated Voice Bar size transition that expands the panel first (preventing
+    /// shadow/overshoot clipping) and keeps the bar's screen coordinates continuous before and after.
+    struct ResizeTransitionGeometry: Equatable, Sendable {
+        let unionPanelFrame: CGRect
+        let targetPanelFrame: CGRect
+        let startGlassFrameInUnion: CGRect
+        let endGlassFrameInUnion: CGRect
+        let finalGlassFrameInTarget: CGRect
+    }
+
+    static func transitionGeometry(
+        fromPanelFrame oldPanelFrame: CGRect,
+        currentGlassFrameInOldPanel: CGRect,
+        toBarSize newBarSize: CGSize,
+        in visibleFrame: CGRect,
+        bottomMargin: CGFloat = VoiceBarController.bottomMargin,
+        panelInset: CGFloat = VoiceBarController.panelInset
+    ) -> ResizeTransitionGeometry {
+        let targetPanelFrame = panelFrame(
+            barSize: newBarSize,
+            in: visibleFrame,
+            bottomMargin: bottomMargin,
+            panelInset: panelInset
+        )
+        let effectiveNewBarSize = CGSize(
+            width: max(110, targetPanelFrame.width - panelInset * 2),
+            height: max(52, targetPanelFrame.height - panelInset * 2)
+        )
+
+        let unionMinX = min(oldPanelFrame.minX, targetPanelFrame.minX)
+        let unionMaxX = max(oldPanelFrame.maxX, targetPanelFrame.maxX)
+        let unionHeight = max(oldPanelFrame.height, targetPanelFrame.height)
+        let unionPanelFrame = CGRect(
+            x: unionMinX,
+            y: targetPanelFrame.minY,
+            width: unionMaxX - unionMinX,
+            height: unionHeight
+        )
+
+        let startGlassScreenX = oldPanelFrame.minX + currentGlassFrameInOldPanel.minX
+        let startGlassFrameInUnion = CGRect(
+            x: startGlassScreenX - unionPanelFrame.minX,
+            y: panelInset,
+            width: currentGlassFrameInOldPanel.width,
+            height: currentGlassFrameInOldPanel.height
+        )
+        let endGlassFrameInUnion = CGRect(
+            x: (targetPanelFrame.minX + panelInset) - unionPanelFrame.minX,
+            y: panelInset,
+            width: effectiveNewBarSize.width,
+            height: effectiveNewBarSize.height
+        )
+        let finalGlassFrameInTarget = CGRect(
+            x: panelInset,
+            y: panelInset,
+            width: effectiveNewBarSize.width,
+            height: effectiveNewBarSize.height
+        )
+
+        return ResizeTransitionGeometry(
+            unionPanelFrame: unionPanelFrame,
+            targetPanelFrame: targetPanelFrame,
+            startGlassFrameInUnion: startGlassFrameInUnion,
+            endGlassFrameInUnion: endGlassFrameInUnion,
+            finalGlassFrameInTarget: finalGlassFrameInTarget
+        )
+    }
+
     private static func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
         let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
         let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
@@ -125,6 +194,7 @@ final class VoiceBarController {
     private var currentBarSize = CGSize(width: 232, height: 52)
     private var anchoredDisplayID: UInt32?
     private var isPanelVisible = false
+    private var resizeGeneration: UInt64 = 0
     private var screenObserver: NSObjectProtocol?
 
     func bind(appState: AppState) {
@@ -194,24 +264,34 @@ final class VoiceBarController {
         }
 
         // Re-anchor to the screen under the cursor whenever starting a new visible session.
-        if !isPanelVisible {
+        let wasVisible = isPanelVisible
+        if !wasVisible {
             anchoredDisplayID = resolveCurrentMouseDisplayID()
         }
 
-        // Always position on show() even when barSize matches the previous session on another display.
-        if let hostingView {
-            hostingView.layoutSubtreeIfNeeded()
-            let fit = hostingView.fittingSize
-            if fit.width > 40 && fit.height >= 50 {
-                currentBarSize = clampedBarSize(fit)
-            }
+        let measuredFit: CGSize? = hostingView.flatMap { view in
+            view.layoutSubtreeIfNeeded()
+            let fit = view.fittingSize
+            return (fit.width > 40 && fit.height >= 50) ? clampedBarSize(fit) : nil
         }
-        positionPanel(barSize: currentBarSize)
-        isPanelVisible = true
+
+        if wasVisible {
+            if let measuredFit {
+                applyBarSize(measuredFit, animated: true)
+            }
+        } else {
+            if let measuredFit {
+                currentBarSize = measuredFit
+            }
+            resizeGeneration &+= 1
+            positionPanel(barSize: currentBarSize)
+            isPanelVisible = true
+        }
         panel?.orderFrontRegardless()
     }
 
     func hide() {
+        resizeGeneration &+= 1
         isPanelVisible = false
         anchoredDisplayID = nil
         panel?.orderOut(nil)
@@ -231,7 +311,13 @@ final class VoiceBarController {
         guard changed else { return }
 
         currentBarSize = clamped
-        if isPanelVisible {
+        guard isPanelVisible else { return }
+
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shouldAnimate {
+            animatePanel(to: clamped)
+        } else {
+            resizeGeneration &+= 1
             positionPanel(barSize: clamped)
         }
     }
@@ -271,10 +357,7 @@ final class VoiceBarController {
         return chosen
     }
 
-    private func positionPanel(barSize: CGSize) {
-        guard let panel, let containerView, let glassView, let hostingView else { return }
-        guard let screen = targetScreenGeometry() else { return }
-
+    private func resolvePlacementArea(for screen: VoiceBarScreenGeometry) -> CGRect {
         let displayBounds = CGDisplayBounds(screen.displayID)
         let onScreenWindows = (CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
@@ -285,11 +368,17 @@ final class VoiceBarController {
             displayBounds: displayBounds,
             onScreenWindows: onScreenWindows
         )
-        let placementArea = VoiceBarPlacement.effectiveVisibleFrame(
+        return VoiceBarPlacement.effectiveVisibleFrame(
             for: screen,
             isFullscreenOnDisplay: isFullscreen
         )
+    }
 
+    private func positionPanel(barSize: CGSize) {
+        guard let panel, let containerView, let glassView, let hostingView else { return }
+        guard let screen = targetScreenGeometry() else { return }
+
+        let placementArea = resolvePlacementArea(for: screen)
         let frame = VoiceBarPlacement.panelFrame(
             barSize: barSize,
             in: placementArea,
@@ -311,6 +400,48 @@ final class VoiceBarController {
         )
         hostingView.frame = glassView.bounds
     }
+
+    /// Expands the outer transparent panel before animating when growing, and tightens it only after
+    /// the spring animation finishes when shrinking, keeping the glass bottom edge anchored at 34 pt.
+    private func animatePanel(to barSize: CGSize) {
+        guard let panel, let containerView, let glassView, let hostingView else { return }
+        guard let screen = targetScreenGeometry() else { return }
+
+        resizeGeneration &+= 1
+        let generation = resizeGeneration
+
+        let placementArea = resolvePlacementArea(for: screen)
+        let currentGlassFrame = glassView.layer?.presentation()?.frame ?? glassView.frame
+        let geom = VoiceBarPlacement.transitionGeometry(
+            fromPanelFrame: panel.frame,
+            currentGlassFrameInOldPanel: currentGlassFrame,
+            toBarSize: barSize,
+            in: placementArea,
+            bottomMargin: Self.bottomMargin,
+            panelInset: Self.panelInset
+        )
+
+        // Expand panel to the union bounds before starting animation so growing never clips.
+        panel.setFrame(geom.unionPanelFrame, display: false)
+        containerView.frame = NSRect(origin: .zero, size: geom.unionPanelFrame.size)
+        glassView.frame = geom.startGlassFrameInUnion
+        hostingView.frame = glassView.bounds
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.30
+            ctx.allowsImplicitAnimation = true
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.22, 0.4, 1.0)
+            glassView.animator().frame = geom.endGlassFrameInUnion
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isPanelVisible, self.resizeGeneration == generation else { return }
+                panel.setFrame(geom.targetPanelFrame, display: true)
+                containerView.frame = NSRect(origin: .zero, size: geom.targetPanelFrame.size)
+                glassView.frame = geom.finalGlassFrameInTarget
+                hostingView.frame = glassView.bounds
+            }
+        })
+    }
 }
 
 // MARK: - Voice Bar Content View
@@ -323,11 +454,18 @@ private struct VoiceBarMeasuredSizeKey: PreferenceKey {
     }
 }
 
+private struct ScrollEdgeFade: Equatable {
+    let leading: Bool
+    let trailing: Bool
+}
+
 struct VoiceBarContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let appState: AppState
     let onMeasuredSize: (CGSize) -> Void
+
+    @State private var langEdgeFade = ScrollEdgeFade(leading: false, trailing: false)
 
     private var isTranslationMode: Bool {
         appState.activeContext?.effectiveMode == .translation
@@ -670,6 +808,32 @@ struct VoiceBarContentView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     pillsRow
                         .padding(.horizontal, 1)
+                }
+                .onScrollGeometryChange(for: ScrollEdgeFade.self) { geo in
+                    let offsetX = geo.contentOffset.x + geo.contentInsets.leading
+                    let maxOffset = max(0, geo.contentSize.width - geo.containerSize.width)
+                    return ScrollEdgeFade(
+                        leading: offsetX > 2,
+                        trailing: maxOffset > 2 && offsetX < maxOffset - 2
+                    )
+                } action: { _, newValue in
+                    langEdgeFade = newValue
+                }
+                .mask {
+                    GeometryReader { geo in
+                        let width = max(geo.size.width, 1)
+                        let fadeFraction = min(0.25, 24.0 / width)
+                        LinearGradient(
+                            stops: [
+                                .init(color: langEdgeFade.leading ? .clear : .black, location: 0),
+                                .init(color: .black, location: langEdgeFade.leading ? fadeFraction : 0),
+                                .init(color: .black, location: langEdgeFade.trailing ? (1.0 - fadeFraction) : 1.0),
+                                .init(color: langEdgeFade.trailing ? .clear : .black, location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
                 }
                 .frame(maxWidth: 250)
                 .frame(height: 32)

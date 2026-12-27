@@ -1895,4 +1895,67 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(resolved.omlxASRModelID, "custom-omlx-asr")
         XCTAssertEqual(resolved.omlxLLMModelID, "custom-omlx-llm")
     }
+
+    func testVoiceBarResizeTransitionPreservesScreenContinuityAndBottomAnchor() {
+        let visible = CGRect(x: 0, y: 70, width: 1440, height: 805)
+        let inset = VoiceBarController.panelInset
+
+        // 1. Expanding: 232x52 -> 460x106 (panel expands first to target bounds; start glass keeps exact screen rect)
+        let smallPanel = VoiceBarPlacement.panelFrame(barSize: CGSize(width: 232, height: 52), in: visible)
+        let smallGlass = CGRect(x: inset, y: inset, width: 232, height: 52)
+        let grow = VoiceBarPlacement.transitionGeometry(
+            fromPanelFrame: smallPanel,
+            currentGlassFrameInOldPanel: smallGlass,
+            toBarSize: CGSize(width: 460, height: 106),
+            in: visible
+        )
+        XCTAssertEqual(grow.unionPanelFrame, grow.targetPanelFrame)
+        XCTAssertEqual(
+            grow.unionPanelFrame.minX + grow.startGlassFrameInUnion.minX,
+            smallPanel.minX + smallGlass.minX,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(grow.unionPanelFrame.minY + grow.endGlassFrameInUnion.minY, visible.minY + 34, accuracy: 0.5)
+        XCTAssertEqual(grow.endGlassFrameInUnion.size, CGSize(width: 460, height: 106))
+
+        // 2. Shrinking: 480x160 -> 126x52 (panel stays large during animation, shrinks only after completion)
+        let largePanel = VoiceBarPlacement.panelFrame(barSize: CGSize(width: 480, height: 160), in: visible)
+        let largeGlass = CGRect(x: inset, y: inset, width: 480, height: 160)
+        let shrink = VoiceBarPlacement.transitionGeometry(
+            fromPanelFrame: largePanel,
+            currentGlassFrameInOldPanel: largeGlass,
+            toBarSize: CGSize(width: 126, height: 52),
+            in: visible
+        )
+        XCTAssertEqual(shrink.unionPanelFrame, largePanel)
+        XCTAssertEqual(
+            shrink.unionPanelFrame.minX + shrink.endGlassFrameInUnion.minX,
+            shrink.targetPanelFrame.minX + shrink.finalGlassFrameInTarget.minX,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(shrink.targetPanelFrame.minY + shrink.finalGlassFrameInTarget.minY, visible.minY + 34, accuracy: 0.5)
+    }
+
+    func testPromptAndStyleDistillationGuardAgainstFillersAndImplicitRestarts() {
+        let ctx = CapturedContext(
+            bundleID: "com.apple.Notes",
+            appName: "Notes",
+            windowTitle: "",
+            scene: .document,
+            customInstruction: "",
+            selectedText: ""
+        )
+        let prompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "你现在觉得怎么样？你觉得这个输入的效果怎么样？",
+            context: ctx,
+            dictionary: [],
+            personalStyleSummary: "Concise and direct Chinese."
+        )
+        XCTAssertTrue(prompts.system.contains("implicit restarts"))
+        XCTAssertTrue(prompts.system.contains("accidental word repetitions"))
+        XCTAssertTrue(prompts.system.contains("never override filler/stutter/self-correction cleanup rules"))
+
+        let distill = StyleLearner.buildDistillationPrompts(samples: ["第一条测试", "第二条测试", "第三条测试"])
+        XCTAssertTrue(distill.system.contains("NEVER recommend filler words"))
+    }
 }
