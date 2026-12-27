@@ -175,6 +175,7 @@ final class AppState {
     var micTestLevel: Float = 0
 
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
+    var isCursorInputIndicatorHidden: Bool = false
 
     var omlxAvailableModels: [OMLXModelInfo] = []
     var omlxConnected: Bool = false
@@ -308,6 +309,7 @@ final class AppState {
             refreshStyleBaseline()
             refreshAudioArchiveSize()
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
+            isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones()
             deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
@@ -501,6 +503,7 @@ final class AppState {
         permissions = updated
         imeStatus = InputSourceSwitcher.status()
         launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
+        isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
 
         if !isHotkeyActive && (updated.inputMonitoring || updated.accessibility) {
             startHotkeyMonitor()
@@ -518,6 +521,11 @@ final class AppState {
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
             lastError = error.localizedDescription
         }
+    }
+
+    func setCursorInputIndicatorHidden(_ hidden: Bool) {
+        isCursorInputIndicatorHidden = DesktopPreferences.setCursorInputIndicatorHidden(hidden)
+        showToast(String(localized: "Reopen apps for change to take effect"))
     }
 
     func setDashboardVisible(_ visible: Bool) {

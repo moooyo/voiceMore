@@ -2097,4 +2097,29 @@ final class VoiceMoreTests: XCTestCase {
         state.omlxConnected = true
         XCTAssertEqual(state.appStatus.tone, .ready)
     }
+
+    func testCursorInputIndicatorPreferenceWritesReadsAndRestoresCleanly() {
+        let domain = "com.voicemore.tests.cursor-indicator.\(UUID().uuidString)" as CFString
+        defer {
+            DesktopPreferences.setCursorInputIndicatorHidden(false, domain: domain)
+        }
+
+        // Unset defaults to false (system bubble shown)
+        XCTAssertFalse(DesktopPreferences.isCursorInputIndicatorHidden(domain: domain))
+
+        // Enabling hide writes TSMLanguageIndicatorEnabled = false
+        XCTAssertTrue(DesktopPreferences.setCursorInputIndicatorHidden(true, domain: domain))
+        XCTAssertTrue(DesktopPreferences.isCursorInputIndicatorHidden(domain: domain))
+
+        // Turning off removes the key cleanly so macOS default is restored
+        XCTAssertFalse(DesktopPreferences.setCursorInputIndicatorHidden(false, domain: domain))
+        XCTAssertFalse(DesktopPreferences.isCursorInputIndicatorHidden(domain: domain))
+        let raw = CFPreferencesCopyValue(
+            "TSMLanguageIndicatorEnabled" as CFString,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        XCTAssertNil(raw)
+    }
 }

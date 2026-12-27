@@ -43,6 +43,8 @@ enum LaunchAtLoginStatus: Equatable, Sendable {
 }
 
 enum DesktopPreferences {
+    private static let languageIndicatorKey = "TSMLanguageIndicatorEnabled"
+
     static func launchAtLoginStatus() -> LaunchAtLoginStatus {
         switch SMAppService.mainApp.status {
         case .enabled:
@@ -85,5 +87,40 @@ enum DesktopPreferences {
         if NSApp?.activationPolicy() != policy {
             NSApp?.setActivationPolicy(policy)
         }
+    }
+
+    /// Returns true when macOS's floating cursor input-source indicator is disabled (`TSMLanguageIndicatorEnabled == false`).
+    static func isCursorInputIndicatorHidden(domain: CFString = kCFPreferencesAnyApplication) -> Bool {
+        guard let raw = CFPreferencesCopyValue(
+            languageIndicatorKey as CFString,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        ) else {
+            return false
+        }
+        if let boolValue = raw as? Bool {
+            return !boolValue
+        }
+        if let numValue = raw as? NSNumber {
+            return !numValue.boolValue
+        }
+        return false
+    }
+
+    /// Hides or restores macOS's floating cursor input-source indicator via `TSMLanguageIndicatorEnabled`.
+    /// Passing `false` removes the preference key so macOS returns cleanly to its system default.
+    @discardableResult
+    static func setCursorInputIndicatorHidden(_ hidden: Bool, domain: CFString = kCFPreferencesAnyApplication) -> Bool {
+        let value: CFPropertyList? = hidden ? kCFBooleanFalse : nil
+        CFPreferencesSetValue(
+            languageIndicatorKey as CFString,
+            value,
+            domain,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return isCursorInputIndicatorHidden(domain: domain)
     }
 }

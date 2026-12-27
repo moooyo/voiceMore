@@ -3841,6 +3841,22 @@
         }
       }
     },
+    "Hide macOS Input Source Bubble": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide macOS Input Source Bubble"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏 macOS 光标旁输入法气泡"
+          }
+        }
+      }
+    },
     "History": {
       "localizations": {
         "en": {
@@ -7377,6 +7393,22 @@
         }
       }
     },
+    "Reopen apps for change to take effect": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen apps for change to take effect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新，重开应用或重新登录后生效"
+          }
+        }
+      }
+    },
     "Replace": {
       "localizations": {
         "en": {
@@ -9245,6 +9277,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "去启用…"
+          }
+        }
+      }
+    },
+    "Turns off the floating input badge below your cursor across macOS. Reopen apps or log out to apply": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turns off the floating input badge below your cursor across macOS. Reopen apps or log out to apply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局关闭系统光标下方的输入源浮标，切换后需重开应用或重新登录生效"
           }
         }
       }

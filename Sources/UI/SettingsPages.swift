@@ -622,6 +622,18 @@ struct InputSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Toggle(isOn: Binding(
+                    get: { appState.isCursorInputIndicatorHidden },
+                    set: { hidden in appState.setCursorInputIndicatorHidden(hidden) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide macOS Input Source Bubble")
+                        Text("Turns off the floating input badge below your cursor across macOS. Reopen apps or log out to apply")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section {
