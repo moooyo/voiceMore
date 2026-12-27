@@ -119,6 +119,9 @@ enum ModelCatalog {
     static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
     static let defaultDraftLLMID = "mlx-community/Qwen3-0.6B-4bit"
     static let defaultVADID = "mlx-community/silero-vad"
+    static let defaultOMLXBaseURL = OMLXClient.defaultBaseURL
+    static let defaultOMLXASRID = "mlx-community--Qwen3-ASR-1.7B-8bit"
+    static let defaultOMLXLLMID = "Qwen3.5-4B-8bit"
 
     /// Returns a matching same-family lightweight draft model for speculative decoding
     /// when running larger Qwen3 rewrite models (8B+), or nil when unsupported/unnecessary.
@@ -308,6 +311,11 @@ struct AppSettings: Codable, Equatable, Sendable {
     var asrModelID: String = ModelCatalog.defaultASRID
     var llmModelID: String = ModelCatalog.defaultLLMID
     var vadModelID: String = ModelCatalog.defaultVADID
+    var omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
+    var asrBackend: InferenceBackend = .omlx
+    var llmBackend: InferenceBackend = .omlx
+    var omlxASRModelID: String = ModelCatalog.defaultOMLXASRID
+    var omlxLLMModelID: String = ModelCatalog.defaultOMLXLLMID
     var enableStreamingVAD: Bool = true
     var enableLiveCursorDraft: Bool = true
     var enableLLMRewrite: Bool = true
@@ -334,6 +342,14 @@ struct AppSettings: Codable, Equatable, Sendable {
 
     var shouldSaveHistory: Bool {
         !incognitoMode && historyRetention != .never
+    }
+
+    var effectiveASRModelID: String {
+        asrBackend == .omlx ? omlxASRModelID : asrModelID
+    }
+
+    var effectiveLLMModelID: String {
+        llmBackend == .omlx ? omlxLLMModelID : llmModelID
     }
 
     var primaryDictationShortcutDisplay: String {
@@ -376,6 +392,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         asrModelID = try c.decodeIfPresent(String.self, forKey: .asrModelID) ?? ModelCatalog.defaultASRID
         llmModelID = try c.decodeIfPresent(String.self, forKey: .llmModelID) ?? ModelCatalog.defaultLLMID
         vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID
+        omlxBaseURL = try c.decodeIfPresent(String.self, forKey: .omlxBaseURL) ?? ModelCatalog.defaultOMLXBaseURL
+        asrBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .asrBackend) ?? .omlx
+        llmBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .llmBackend) ?? .omlx
+        omlxASRModelID = try c.decodeIfPresent(String.self, forKey: .omlxASRModelID) ?? ModelCatalog.defaultOMLXASRID
+        omlxLLMModelID = try c.decodeIfPresent(String.self, forKey: .omlxLLMModelID) ?? ModelCatalog.defaultOMLXLLMID
         enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true
         enableLiveCursorDraft = try c.decodeIfPresent(Bool.self, forKey: .enableLiveCursorDraft) ?? true
         enableLLMRewrite = try c.decodeIfPresent(Bool.self, forKey: .enableLLMRewrite) ?? true

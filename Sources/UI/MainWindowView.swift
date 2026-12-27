@@ -268,11 +268,11 @@ private struct OverviewTabView: View {
     }
 
     private var modelsCard: some View {
-        GroupBox("Local MLX Models (Apple Silicon)") {
+        GroupBox("Models & Inference (Apple Silicon)") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(String(localized: "ASR: \(appState.settings.asrModelID)"))
+                        Text(String(localized: "ASR (\(appState.settings.asrBackend.shortBadge)): \(appState.settings.effectiveASRModelID)"))
                             .font(.subheadline.weight(.medium))
                         Text(llmModelLine)
                             .font(.subheadline.weight(.medium))
@@ -303,7 +303,7 @@ private struct OverviewTabView: View {
                                     Task { await appState.unloadModels() }
                                 }
                             }
-                            Button(appState.asrLoaded ? String(localized: "Reload") : String(localized: "Download & Load")) {
+                            Button(appState.asrLoaded ? String(localized: "Reload") : String(localized: "Connect & Load")) {
                                 appState.startPreloadModels()
                             }
                             .buttonStyle(.borderedProminent)
@@ -326,10 +326,12 @@ private struct OverviewTabView: View {
     }
 
     private var llmModelLine: String {
+        let badge = appState.settings.llmBackend.shortBadge
+        let id = appState.settings.effectiveLLMModelID
         if appState.settings.enableLLMRewrite {
-            return String(localized: "LLM: \(appState.settings.llmModelID)")
+            return String(localized: "LLM (\(badge)): \(id)")
         }
-        return String(localized: "LLM: \(appState.settings.llmModelID) (Paused)")
+        return String(localized: "LLM (\(badge)): \(id) (Paused)")
     }
 
     private var vadModelLine: String {
@@ -1411,42 +1413,120 @@ private struct SettingsTabView: View {
                 }
             }
 
-            Section("Local ASR Model (MLX)") {
-                Picker("Preset", selection: Binding(
-                    get: { appState.settings.asrModelID },
-                    set: { id in appState.updateSettings { $0.asrModelID = id } }
+            Section("Local oMLX Server") {
+                HStack(spacing: 10) {
+                    TextField("Server URL", text: Binding(
+                        get: { appState.settings.omlxBaseURL },
+                        set: { url in appState.updateSettings { $0.omlxBaseURL = url } }
+                    ), prompt: Text("http://127.0.0.1:8000"))
+
+                    Circle()
+                        .fill(appState.omlxConnected ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(appState.omlxConnected ? String(localized: "Connected") : String(localized: "Offline"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button(String(localized: "Refresh")) {
+                        appState.refreshOMLXModels()
+                    }
+                    .controlSize(.small)
+                    .disabled(appState.isCheckingOMLX)
+                }
+            }
+
+            Section("Speech Recognition (ASR)") {
+                Picker("Backend", selection: Binding(
+                    get: { appState.settings.asrBackend },
+                    set: { backend in appState.updateSettings { $0.asrBackend = backend } }
                 )) {
-                    ForEach(ModelCatalog.asrPresets) { preset in
-                        Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                    ForEach(InferenceBackend.allCases) { backend in
+                        Text(backend.displayName).tag(backend)
                     }
                 }
-                TextField("Hugging Face Model ID", text: Binding(
-                    get: { appState.settings.asrModelID },
-                    set: { id in appState.updateSettings { $0.asrModelID = id } }
-                ))
+                .pickerStyle(.segmented)
+
+                if appState.settings.asrBackend == .omlx {
+                    let asrCandidates = omlxASRCandidates
+                    if !asrCandidates.isEmpty {
+                        Picker("oMLX Model", selection: Binding(
+                            get: { appState.settings.omlxASRModelID },
+                            set: { id in appState.updateSettings { $0.omlxASRModelID = id } }
+                        )) {
+                            ForEach(asrCandidates, id: \.self) { modelID in
+                                Text(verbatim: modelID).tag(modelID)
+                            }
+                        }
+                    }
+                    TextField("oMLX Model ID", text: Binding(
+                        get: { appState.settings.omlxASRModelID },
+                        set: { id in appState.updateSettings { $0.omlxASRModelID = id } }
+                    ))
+                } else {
+                    Picker("Preset", selection: Binding(
+                        get: { appState.settings.asrModelID },
+                        set: { id in appState.updateSettings { $0.asrModelID = id } }
+                    )) {
+                        ForEach(ModelCatalog.asrPresets) { preset in
+                            Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                        }
+                    }
+                    TextField("Hugging Face Model ID", text: Binding(
+                        get: { appState.settings.asrModelID },
+                        set: { id in appState.updateSettings { $0.asrModelID = id } }
+                    ))
+                }
                 TextField("Force Language", text: Binding(
                     get: { appState.settings.forcedLanguage },
                     set: { lang in appState.updateSettings { $0.forcedLanguage = lang } }
                 ), prompt: Text("Auto ZH/EN"))
             }
 
-            Section("Local Polish LLM (MLX)") {
+            Section("AI Polish LLM") {
                 Toggle("Enable AI Polish & Rewrite", isOn: Binding(
                     get: { appState.settings.enableLLMRewrite },
                     set: { val in appState.updateSettings { $0.enableLLMRewrite = val } }
                 ))
-                Picker("Preset", selection: Binding(
-                    get: { appState.settings.llmModelID },
-                    set: { id in appState.updateSettings { $0.llmModelID = id } }
+                Picker("Backend", selection: Binding(
+                    get: { appState.settings.llmBackend },
+                    set: { backend in appState.updateSettings { $0.llmBackend = backend } }
                 )) {
-                    ForEach(ModelCatalog.llmPresets) { preset in
-                        Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                    ForEach(InferenceBackend.allCases) { backend in
+                        Text(backend.displayName).tag(backend)
                     }
                 }
-                TextField("Hugging Face Model ID", text: Binding(
-                    get: { appState.settings.llmModelID },
-                    set: { id in appState.updateSettings { $0.llmModelID = id } }
-                ))
+                .pickerStyle(.segmented)
+
+                if appState.settings.llmBackend == .omlx {
+                    let llmCandidates = omlxLLMCandidates
+                    if !llmCandidates.isEmpty {
+                        Picker("oMLX Model", selection: Binding(
+                            get: { appState.settings.omlxLLMModelID },
+                            set: { id in appState.updateSettings { $0.omlxLLMModelID = id } }
+                        )) {
+                            ForEach(llmCandidates, id: \.self) { modelID in
+                                Text(verbatim: modelID).tag(modelID)
+                            }
+                        }
+                    }
+                    TextField("oMLX Model ID", text: Binding(
+                        get: { appState.settings.omlxLLMModelID },
+                        set: { id in appState.updateSettings { $0.omlxLLMModelID = id } }
+                    ))
+                } else {
+                    Picker("Preset", selection: Binding(
+                        get: { appState.settings.llmModelID },
+                        set: { id in appState.updateSettings { $0.llmModelID = id } }
+                    )) {
+                        ForEach(ModelCatalog.llmPresets) { preset in
+                            Text(verbatim: "\(preset.displayName) — \(preset.subtitle)").tag(preset.id)
+                        }
+                    }
+                    TextField("Hugging Face Model ID", text: Binding(
+                        get: { appState.settings.llmModelID },
+                        set: { id in appState.updateSettings { $0.llmModelID = id } }
+                    ))
+                }
                 TextField("Global Style Preference", text: Binding(
                     get: { appState.settings.customGlobalInstruction },
                     set: { txt in appState.updateSettings { $0.customGlobalInstruction = txt } }
@@ -1648,10 +1728,29 @@ private struct SettingsTabView: View {
         .onAppear {
             appState.refreshMicrophones()
             appState.refreshModelCache()
+            appState.refreshOMLXModels()
         }
         .onDisappear {
             appState.stopMicrophoneTest()
         }
+    }
+
+    private var omlxASRCandidates: [String] {
+        var ids = appState.omlxAvailableModels.filter(\.isASR).map(\.id)
+        let current = appState.settings.omlxASRModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !current.isEmpty && !ids.contains(current) {
+            ids.insert(current, at: 0)
+        }
+        return ids
+    }
+
+    private var omlxLLMCandidates: [String] {
+        var ids = appState.omlxAvailableModels.filter(\.isChatLLM).map(\.id)
+        let current = appState.settings.omlxLLMModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !current.isEmpty && !ids.contains(current) {
+            ids.insert(current, at: 0)
+        }
+        return ids
     }
 
     private func microphoneLabel(for device: AudioInputDevice) -> String {

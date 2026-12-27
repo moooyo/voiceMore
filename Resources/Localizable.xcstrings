@@ -225,6 +225,22 @@
         }
       }
     },
+    "AI Polish LLM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Polish LLM"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 润色模型（LLM）"
+          }
+        }
+      }
+    },
     "ASR %lldms · LLM %lldms · %@s": {
       "localizations": {
         "en": {
@@ -237,6 +253,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "ASR %1$lldms · LLM %2$lldms · %3$@ 秒"
+          }
+        }
+      }
+    },
+    "ASR (%@): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASR (%@): %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音识别（%@）：%@"
           }
         }
       }
@@ -753,6 +785,22 @@
         }
       }
     },
+    "Backend": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backend"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理后端"
+          }
+        }
+      }
+    },
     "Background Audio": {
       "localizations": {
         "en": {
@@ -829,6 +877,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "提升轻声语音增益并降低 VAD 触发阈值，适合安静的办公环境。"
+          }
+        }
+      }
+    },
+    "Built-in": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置"
+          }
+        }
+      }
+    },
+    "Built-in MLX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in MLX"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 MLX"
           }
         }
       }
@@ -941,6 +1021,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消录音（Esc）"
+          }
+        }
+      }
+    },
+    "Cannot reach local oMLX server at %@. Make sure oMLX is running.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot reach local oMLX server at %@. Make sure oMLX is running."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接本地 oMLX 服务（%@），请确认 oMLX 正在运行。"
           }
         }
       }
@@ -1341,6 +1437,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "简洁程度"
+          }
+        }
+      }
+    },
+    "Connect & Load": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect & Load"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接并加载"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接"
+          }
+        }
+      }
+    },
+    "Connecting oMLX ASR (%@)…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting oMLX ASR (%@)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 oMLX 语音识别（%@）…"
+          }
+        }
+      }
+    },
+    "Connecting oMLX LLM (%@)…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting oMLX LLM (%@)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 oMLX 润色模型（%@）…"
           }
         }
       }
@@ -2801,6 +2961,22 @@
         }
       }
     },
+    "Invalid oMLX server URL: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid oMLX server URL: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的 oMLX 服务地址：%@"
+          }
+        }
+      }
+    },
     "Italian": {
       "localizations": {
         "en": {
@@ -2877,6 +3053,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "韩语"
+          }
+        }
+      }
+    },
+    "LLM (%@): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM (%@): %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "润色模型（%@）：%@"
+          }
+        }
+      }
+    },
+    "LLM (%@): %@ (Paused)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LLM (%@): %@ (Paused)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "润色模型（%@）：%@（已暂停）"
           }
         }
       }
@@ -3313,6 +3521,22 @@
         }
       }
     },
+    "Local oMLX Server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local oMLX Server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地 oMLX 服务"
+          }
+        }
+      }
+    },
     "Low latency · ~2.5 GB · Ultra-fast rewrite": {
       "localizations": {
         "en": {
@@ -3393,6 +3617,22 @@
         }
       }
     },
+    "Model \"%@\" was not found on oMLX (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model \"%@\" was not found on oMLX (%@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX（%2$@）上未找到模型“%1$@”。"
+          }
+        }
+      }
+    },
     "Model Cache & Storage": {
       "localizations": {
         "en": {
@@ -3437,6 +3677,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已取消模型加载"
+          }
+        }
+      }
+    },
+    "Models & Inference (Apple Silicon)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models & Inference (Apple Silicon)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型与推理引擎（Apple Silicon）"
           }
         }
       }
@@ -3645,6 +3901,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭（原始麦克风音频）"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接"
           }
         }
       }
@@ -4721,6 +4993,22 @@
         }
       }
     },
+    "Server URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务地址"
+          }
+        }
+      }
+    },
     "Set Your Shortcuts & Trigger Style": {
       "localizations": {
         "en": {
@@ -4877,6 +5165,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续语音追改"
+          }
+        }
+      }
+    },
+    "Speech Recognition (ASR)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech Recognition (ASR)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音识别（ASR）"
           }
         }
       }
@@ -5297,6 +5601,22 @@
         }
       }
     },
+    "Unexpected oMLX response: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unexpected oMLX response: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX 返回异常响应：%@"
+          }
+        }
+      }
+    },
     "Unknown": {
       "localizations": {
         "en": {
@@ -5581,6 +5901,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 权限"
+          }
+        }
+      }
+    },
+    "oMLX Model": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX Model"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX 模型"
+          }
+        }
+      }
+    },
+    "oMLX Model ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX Model ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX 模型 ID"
+          }
+        }
+      }
+    },
+    "oMLX returned HTTP %lld: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX returned HTTP %lld: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oMLX 返回 HTTP %lld：%@"
           }
         }
       }

@@ -59,6 +59,10 @@ final class AppState {
     var cachedModels: [CachedModelInfo] = []
     var isScanningCache: Bool = false
 
+    var omlxAvailableModels: [OMLXModelInfo] = []
+    var omlxConnected: Bool = false
+    var isCheckingOMLX: Bool = false
+
     var styleProfile: PersonalStyleProfile = PersonalStyleProfile.load()
     var isDistillingStyle: Bool = false
     var retryingHistoryID: Int64?
@@ -80,6 +84,7 @@ final class AppState {
     private let micTestRecorder = AudioRecorder()
     private let asrEngine = LocalASREngine()
     private let llmEngine = LocalLLMEngine()
+    private let omlxClient = OMLXClient()
     private var hotkeyMonitor: HotkeyMonitor?
     private var deviceObserver: AudioDeviceObserver?
     private let capsuleController = FloatingCapsuleController()
@@ -108,9 +113,25 @@ final class AppState {
     }
 
     var configuredModelIDs: Set<String> {
-        var ids: Set<String> = [settings.asrModelID, settings.llmModelID, settings.vadModelID]
-        if let draftID = ModelCatalog.draftModelID(for: settings.llmModelID) {
-            ids.insert(draftID)
+        var ids: Set<String> = [settings.vadModelID]
+        switch settings.asrBackend {
+        case .localMLX:
+            ids.insert(settings.asrModelID)
+        case .omlx:
+            if let hfID = OMLXClient.huggingFaceRepoID(fromOMLXModelID: settings.omlxASRModelID) {
+                ids.insert(hfID)
+            }
+        }
+        switch settings.llmBackend {
+        case .localMLX:
+            ids.insert(settings.llmModelID)
+            if let draftID = ModelCatalog.draftModelID(for: settings.llmModelID) {
+                ids.insert(draftID)
+            }
+        case .omlx:
+            if let hfID = OMLXClient.huggingFaceRepoID(fromOMLXModelID: settings.omlxLLMModelID) {
+                ids.insert(hfID)
+            }
         }
         return ids
     }
@@ -158,6 +179,7 @@ final class AppState {
             setupHotkeyMonitor()
             startPermissionPolling()
 
+            refreshOMLXModels()
             if settings.enableAutoPreload {
                 startPreloadModels()
             }
@@ -371,6 +393,11 @@ final class AppState {
         let oldTranslationShortcuts = settings.translationShortcuts
         let oldASR = settings.asrModelID
         let oldLLM = settings.llmModelID
+        let oldASRBackend = settings.asrBackend
+        let oldLLMBackend = settings.llmBackend
+        let oldOMLXBaseURL = settings.omlxBaseURL
+        let oldOMLXASR = settings.omlxASRModelID
+        let oldOMLXLLM = settings.omlxLLMModelID
         let oldAppearance = settings.appearance
         let oldShowInDock = settings.showInDock
         let oldAudioConfig = currentAudioCaptureConfig
@@ -403,14 +430,38 @@ final class AppState {
                 translationShortcuts: settings.translationShortcuts
             )
         }
-        if settings.asrModelID != oldASR {
+        let asrConfigChanged = settings.asrModelID != oldASR
+            || settings.asrBackend != oldASRBackend
+            || settings.omlxASRModelID != oldOMLXASR
+            || (settings.asrBackend == .omlx && settings.omlxBaseURL != oldOMLXBaseURL)
+        if asrConfigChanged {
             asrLoaded = false
-            vadLoaded = false
-            Task { await asrEngine.unload() }
+            if settings.asrBackend == .localMLX && oldASRBackend == .localMLX {
+                vadLoaded = false
+                Task { await asrEngine.unload() }
+            } else if settings.asrBackend == .omlx {
+                // Switching to oMLX immediately frees any in-process MLX ASR weights while keeping 2 MB SileroVAD warm.
+                Task {
+                    try? await asrEngine.load(
+                        modelID: settings.effectiveASRModelID,
+                        backend: .omlx,
+                        omlxBaseURL: settings.omlxBaseURL
+                    )
+                }
+            } else {
+                Task { await asrEngine.unload() }
+            }
         }
-        if settings.llmModelID != oldLLM {
+        let llmConfigChanged = settings.llmModelID != oldLLM
+            || settings.llmBackend != oldLLMBackend
+            || settings.omlxLLMModelID != oldOMLXLLM
+            || (settings.llmBackend == .omlx && settings.omlxBaseURL != oldOMLXBaseURL)
+        if llmConfigChanged {
             llmLoaded = false
             Task { await llmEngine.unload() }
+        }
+        if settings.omlxBaseURL != oldOMLXBaseURL {
+            refreshOMLXModels()
         }
         if settings.appearance != oldAppearance {
             DesktopPreferences.applyAppearance(settings.appearance)
@@ -428,6 +479,32 @@ final class AppState {
     }
 
     // MARK: - Models & Cache Management
+
+    func refreshOMLXModels() {
+        guard !isCheckingOMLX else { return }
+        isCheckingOMLX = true
+        let baseURL = settings.omlxBaseURL
+        let client = omlxClient
+        Task { [weak self] in
+            defer {
+                Task { @MainActor in
+                    self?.isCheckingOMLX = false
+                }
+            }
+            do {
+                let models = try await client.listModels(baseURL: baseURL)
+                await MainActor.run {
+                    self?.omlxAvailableModels = models
+                    self?.omlxConnected = true
+                }
+            } catch {
+                await MainActor.run {
+                    self?.omlxAvailableModels = []
+                    self?.omlxConnected = false
+                }
+            }
+        }
+    }
 
     func startPreloadModels() {
         guard !isLoadingModels else { return }
@@ -466,22 +543,40 @@ final class AppState {
                 vadLoaded = true
             }
 
-            let asrShortName = shortModelName(settings.asrModelID)
-            modelStatusMessage = String(localized: "Loading ASR (\(asrShortName))…")
+            let activeASRID = settings.effectiveASRModelID
+            let asrShortName = shortModelName(activeASRID)
+            modelStatusMessage = settings.asrBackend == .omlx
+                ? String(localized: "Connecting oMLX ASR (\(asrShortName))…")
+                : String(localized: "Loading ASR (\(asrShortName))…")
             if case .idle = phase {
                 phase = .loadingModels(modelStatusMessage)
             }
-            try await asrEngine.load(modelID: settings.asrModelID)
+            try await asrEngine.load(
+                modelID: activeASRID,
+                backend: settings.asrBackend,
+                omlxBaseURL: settings.omlxBaseURL,
+                warmUpRemote: settings.asrBackend == .omlx
+            )
             try Task.checkCancellation()
             asrLoaded = true
+            if settings.asrBackend == .omlx {
+                omlxConnected = true
+            }
 
             if settings.enableLLMRewrite {
-                let llmShortName = shortModelName(settings.llmModelID)
-                modelStatusMessage = String(localized: "Loading LLM (\(llmShortName))…")
+                let activeLLMID = settings.effectiveLLMModelID
+                let llmShortName = shortModelName(activeLLMID)
+                modelStatusMessage = settings.llmBackend == .omlx
+                    ? String(localized: "Connecting oMLX LLM (\(llmShortName))…")
+                    : String(localized: "Loading LLM (\(llmShortName))…")
                 if case .loadingModels = phase {
                     phase = .loadingModels(modelStatusMessage)
                 }
-                try await llmEngine.load(modelID: settings.llmModelID) { [weak self] progress in
+                try await llmEngine.load(
+                    modelID: activeLLMID,
+                    backend: settings.llmBackend,
+                    omlxBaseURL: settings.omlxBaseURL
+                ) { [weak self] progress in
                     Task { @MainActor in
                         self?.llmDownloadProgress = progress
                     }
@@ -489,8 +584,11 @@ final class AppState {
                 try Task.checkCancellation()
                 llmLoaded = true
                 llmDownloadProgress = 1.0
+                if settings.llmBackend == .omlx {
+                    omlxConnected = true
+                }
 
-                // Pre-warm Metal kernels and populate the static system-prompt KV-cache prefix
+                // Pre-warm kernels and populate the static system-prompt KV-cache prefix
                 // so the very first dictation avoids cold-start prefill latency.
                 let warmContext = CapturedContext(
                     bundleID: "",
@@ -507,12 +605,17 @@ final class AppState {
                     globalInstruction: settings.customGlobalInstruction,
                     personalStyleSummary: settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
                 )
-                await llmEngine.warmUpPrefix(systemPrompt: warmPrompts.system, modelID: settings.llmModelID)
+                await llmEngine.warmUpPrefix(
+                    systemPrompt: warmPrompts.system,
+                    modelID: activeLLMID,
+                    backend: settings.llmBackend,
+                    omlxBaseURL: settings.omlxBaseURL
+                )
             }
 
             var loadedModels = [asrShortName]
             if settings.enableLLMRewrite {
-                loadedModels.append(shortModelName(settings.llmModelID))
+                loadedModels.append(shortModelName(settings.effectiveLLMModelID))
             }
             if vadLoaded {
                 loadedModels.append("SileroVAD")
@@ -898,7 +1001,9 @@ final class AppState {
         activeStreamingSessionID = nil
         streamingLoopRunning = true
 
-        let modelID = settings.asrModelID
+        let modelID = settings.effectiveASRModelID
+        let asrBackend = settings.asrBackend
+        let omlxURL = settings.omlxBaseURL
         let vadID = settings.vadModelID
         let forcedLang = settings.forcedLanguage
         let vadConfig: StreamingVADChunker.Config = settings.enableWhisperMode ? .whisper : .standard
@@ -916,7 +1021,9 @@ final class AppState {
                     baseContext: asrContext,
                     forcedLanguage: forcedLang,
                     enableInterimASR: true,
-                    vadConfig: vadConfig
+                    vadConfig: vadConfig,
+                    backend: asrBackend,
+                    omlxBaseURL: omlxURL
                 )
                 guard !Task.isCancelled, self.streamingLoopRunning else {
                     if let sessionID {
@@ -1110,9 +1217,11 @@ final class AppState {
                     )
                     let asr = try await self.asrEngine.transcribe(
                         samples: recorded.samples,
-                        modelID: settingsSnapshot.asrModelID,
+                        modelID: settingsSnapshot.effectiveASRModelID,
                         context: asrContext,
-                        forcedLanguage: settingsSnapshot.forcedLanguage
+                        forcedLanguage: settingsSnapshot.forcedLanguage,
+                        backend: settingsSnapshot.asrBackend,
+                        omlxBaseURL: settingsSnapshot.omlxBaseURL
                     )
                     self.asrLoaded = true
                     await self.finishAfterASR(
@@ -1203,7 +1312,9 @@ final class AppState {
                 )
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
-                    modelID: settingsSnapshot.llmModelID
+                    modelID: settingsSnapshot.effectiveLLMModelID,
+                    backend: settingsSnapshot.llmBackend,
+                    omlxBaseURL: settingsSnapshot.omlxBaseURL
                 ) { [weak self] progress in
                     Task { @MainActor in
                         self?.llmDownloadProgress = progress
@@ -1534,9 +1645,11 @@ final class AppState {
                 let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries, context: context)
                 let asrResult = try await asrEngine.transcribe(
                     samples: samples,
-                    modelID: settings.asrModelID,
+                    modelID: settings.effectiveASRModelID,
                     context: asrContext,
-                    forcedLanguage: settings.forcedLanguage
+                    forcedLanguage: settings.forcedLanguage,
+                    backend: settings.asrBackend,
+                    omlxBaseURL: settings.omlxBaseURL
                 )
                 asrLoaded = true
                 if !asrResult.text.isEmpty {
@@ -1555,7 +1668,12 @@ final class AppState {
                     globalInstruction: settings.customGlobalInstruction,
                     personalStyleSummary: settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
                 )
-                let llm = try await llmEngine.rewrite(prompts: prompts, modelID: settings.llmModelID)
+                let llm = try await llmEngine.rewrite(
+                    prompts: prompts,
+                    modelID: settings.effectiveLLMModelID,
+                    backend: settings.llmBackend,
+                    omlxBaseURL: settings.omlxBaseURL
+                )
                 llmLoaded = true
                 llmMs = llm.elapsedMs
                 if !llm.text.isEmpty {
@@ -1697,7 +1815,12 @@ final class AppState {
 
         do {
             let prompts = StyleLearner.buildDistillationPrompts(samples: Array(samples))
-            let result = try await llmEngine.rewrite(prompts: prompts, modelID: settings.llmModelID)
+            let result = try await llmEngine.rewrite(
+                prompts: prompts,
+                modelID: settings.effectiveLLMModelID,
+                backend: settings.llmBackend,
+                omlxBaseURL: settings.omlxBaseURL
+            )
             llmLoaded = true
             // Do not overwrite if the user clicked "Reset Profile" or "Clear All" while distillation was in flight.
             guard styleProfileGeneration == startGen else { return }
@@ -1774,6 +1897,11 @@ final class AppState {
     }
 
     private func shortModelName(_ id: String) -> String {
-        id.split(separator: "/").last.map(String.init) ?? id
+        let afterSlash = id.split(separator: "/").last.map(String.init) ?? id
+        if let sep = afterSlash.range(of: "--") {
+            let suffix = String(afterSlash[sep.upperBound...])
+            if !suffix.isEmpty { return suffix }
+        }
+        return afterSlash
     }
 }

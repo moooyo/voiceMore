@@ -135,6 +135,9 @@ actor LocalLLMEngine {
     private static let minSpeculativeMemoryBytes: UInt64 = 16 * 1024 * 1024 * 1024
     private static let defaultSpeculativeDraftTokens = 5
 
+    private let omlxClient = OMLXClient()
+    private var loadedBackend: InferenceBackend?
+    private var loadedOMLXBaseURL: String?
     private var loadedID: String?
     private var container: ModelContainer?
     private var loadedDraftID: String?
@@ -146,54 +149,80 @@ actor LocalLLMEngine {
 
     var currentModelID: String? { loadedID }
     var currentDraftModelID: String? { loadedDraftID }
-    var isLoaded: Bool { container != nil }
+    var isLoaded: Bool {
+        switch loadedBackend {
+        case .localMLX: container != nil
+        case .omlx: loadedID != nil
+        case nil: false
+        }
+    }
 
     func load(
         modelID: String,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
-        if loadedID == modelID, container != nil {
-            return
-        }
-
-        unload()
-
-        let config = LLMModelFactory.shared.configuration(id: modelID)
-        let loaded = try await LLMModelFactory.shared.loadContainer(
-            from: downloader,
-            using: tokenizerLoader,
-            configuration: config,
-            progress: .download { progress in
-                onProgress?(progress.fractionCompleted)
+        switch backend {
+        case .omlx:
+            let normalizedURL = omlxBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if loadedBackend == .omlx, loadedID == modelID, loadedOMLXBaseURL == normalizedURL {
+                onProgress?(1.0)
+                return
             }
-        )
+            unload()
+            try await omlxClient.verifyModelAvailable(baseURL: normalizedURL, modelID: modelID)
+            loadedBackend = .omlx
+            loadedOMLXBaseURL = normalizedURL
+            loadedID = modelID
+            onProgress?(1.0)
+            llmLogger.notice("Connected to oMLX LLM model: \(modelID, privacy: .public) at \(normalizedURL, privacy: .public)")
 
-        self.container = loaded
-        self.loadedID = modelID
+        case .localMLX:
+            if loadedBackend == .localMLX, loadedID == modelID, container != nil {
+                return
+            }
 
-        // Best-effort load of same-family lightweight draft model for lossless speculative decoding.
-        if let draftID = ModelCatalog.draftModelID(for: modelID),
-           ProcessInfo.processInfo.physicalMemory >= Self.minSpeculativeMemoryBytes {
-            do {
-                let draftModelConfig = LLMModelFactory.shared.configuration(id: draftID)
-                let loadedDraft = try await LLMModelFactory.shared.loadContainer(
-                    from: downloader,
-                    using: tokenizerLoader,
-                    configuration: draftModelConfig
-                )
-                self.draftContainer = loadedDraft
-                self.loadedDraftID = draftID
-                self.speculativeConfig = SpeculativeDecodingConfig(
-                    draftModel: loadedDraft,
-                    numDraftTokens: Self.defaultSpeculativeDraftTokens,
-                    memoryPolicy: .recommendedWorkingSet
-                )
-                llmLogger.notice("Loaded speculative draft model: \(draftID, privacy: .public)")
-            } catch {
-                self.draftContainer = nil
-                self.loadedDraftID = nil
-                self.speculativeConfig = nil
-                llmLogger.notice("Speculative draft model unavailable (\(draftID, privacy: .public)); using standard decoding: \(error.localizedDescription, privacy: .public)")
+            unload()
+
+            let config = LLMModelFactory.shared.configuration(id: modelID)
+            let loaded = try await LLMModelFactory.shared.loadContainer(
+                from: downloader,
+                using: tokenizerLoader,
+                configuration: config,
+                progress: .download { progress in
+                    onProgress?(progress.fractionCompleted)
+                }
+            )
+
+            self.container = loaded
+            self.loadedBackend = .localMLX
+            self.loadedID = modelID
+
+            // Best-effort load of same-family lightweight draft model for lossless speculative decoding.
+            if let draftID = ModelCatalog.draftModelID(for: modelID),
+               ProcessInfo.processInfo.physicalMemory >= Self.minSpeculativeMemoryBytes {
+                do {
+                    let draftModelConfig = LLMModelFactory.shared.configuration(id: draftID)
+                    let loadedDraft = try await LLMModelFactory.shared.loadContainer(
+                        from: downloader,
+                        using: tokenizerLoader,
+                        configuration: draftModelConfig
+                    )
+                    self.draftContainer = loadedDraft
+                    self.loadedDraftID = draftID
+                    self.speculativeConfig = SpeculativeDecodingConfig(
+                        draftModel: loadedDraft,
+                        numDraftTokens: Self.defaultSpeculativeDraftTokens,
+                        memoryPolicy: .recommendedWorkingSet
+                    )
+                    llmLogger.notice("Loaded speculative draft model: \(draftID, privacy: .public)")
+                } catch {
+                    self.draftContainer = nil
+                    self.loadedDraftID = nil
+                    self.speculativeConfig = nil
+                    llmLogger.notice("Speculative draft model unavailable (\(draftID, privacy: .public)); using standard decoding: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
     }
@@ -205,12 +234,23 @@ actor LocalLLMEngine {
         loadedDraftID = nil
         container = nil
         loadedID = nil
+        loadedBackend = nil
+        loadedOMLXBaseURL = nil
         MLX.Memory.clearCache()
     }
 
     /// Pre-compiles Metal kernels and populates the system-prompt KV-cache prefix (for both main
     /// and draft models when speculative decoding is active) so the very first dictation is warm.
-    func warmUpPrefix(systemPrompt: String, modelID: String) async {
+    func warmUpPrefix(
+        systemPrompt: String,
+        modelID: String,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
+    ) async {
+        if backend == .omlx {
+            await omlxClient.warmUpPrefix(systemPrompt: systemPrompt, baseURL: omlxBaseURL, modelID: modelID)
+            return
+        }
         guard loadedID == modelID, let container else { return }
         let genParams = GenerateParameters(maxTokens: 1, temperature: 0.0)
         let session = ChatSession(
@@ -232,16 +272,35 @@ actor LocalLLMEngine {
     func rewrite(
         prompts: RewritePrompts,
         modelID: String,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
         maxTokens: Int? = nil,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> LLMResult {
-        try await load(modelID: modelID, onProgress: onProgress)
+        let tokenBudget = maxTokens ?? Self.recommendedMaxTokens(forUserPrompt: prompts.user)
+
+        if backend == .omlx {
+            let normalizedURL = omlxBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if loadedBackend != .omlx || loadedID != modelID || loadedOMLXBaseURL != normalizedURL {
+                unload()
+                loadedBackend = .omlx
+                loadedOMLXBaseURL = normalizedURL
+                loadedID = modelID
+            }
+            return try await omlxClient.rewrite(
+                prompts: prompts,
+                baseURL: normalizedURL,
+                modelID: modelID,
+                maxTokens: tokenBudget
+            )
+        }
+
+        try await load(modelID: modelID, backend: .localMLX, onProgress: onProgress)
         guard let container else {
             return LLMResult(text: "", elapsedMs: 0)
         }
 
         let start = ContinuousClock.now
-        let tokenBudget = maxTokens ?? Self.recommendedMaxTokens(forUserPrompt: prompts.user)
         let genParams = GenerateParameters(
             maxTokens: tokenBudget,
             temperature: 0.0

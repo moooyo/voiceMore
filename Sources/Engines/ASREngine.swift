@@ -49,6 +49,8 @@ actor LocalASREngine {
     private struct StreamingSession {
         let id: UUID
         let modelID: String
+        let backend: InferenceBackend
+        let omlxBaseURL: String
         let baseContext: String
         let forcedLanguage: String?
         let enableInterimASR: Bool
@@ -76,6 +78,10 @@ actor LocalASREngine {
     static let tailReuseMinInterimSilenceFrames = 3        // >= 96 ms trailing silence already seen by last interim pass
 
     private nonisolated let releasePending = OSAllocatedUnfairLock(initialState: false)
+    private nonisolated let activeRemoteInterimTask = OSAllocatedUnfairLock<Task<(text: String, language: String?, elapsedMs: Int, wasCancelled: Bool), Never>?>(initialState: nil)
+    private let omlxClient = OMLXClient()
+    private var loadedBackend: InferenceBackend?
+    private var loadedOMLXBaseURL: String?
     private var loadedID: String?
     private var model: LoadedModel?
 
@@ -85,26 +91,59 @@ actor LocalASREngine {
     private var session: StreamingSession?
 
     var currentModelID: String? { loadedID }
-    var isLoaded: Bool { model != nil }
+    var isLoaded: Bool {
+        switch loadedBackend {
+        case .localMLX: model != nil
+        case .omlx: loadedID != nil
+        case nil: false
+        }
+    }
     var isVADLoaded: Bool { vadModel != nil }
 
-    func load(modelID: String) async throws {
-        if loadedID == modelID, model != nil {
-            return
-        }
+    func load(
+        modelID: String,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
+        warmUpRemote: Bool = false
+    ) async throws {
+        switch backend {
+        case .omlx:
+            let normalizedURL = omlxBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if loadedBackend == .omlx, loadedID == modelID, loadedOMLXBaseURL == normalizedURL {
+                return
+            }
+            if model != nil {
+                model = nil
+                MLX.Memory.clearCache()
+            }
+            try await omlxClient.verifyModelAvailable(baseURL: normalizedURL, modelID: modelID)
+            if warmUpRemote {
+                await omlxClient.warmUpASR(baseURL: normalizedURL, modelID: modelID)
+            }
+            loadedBackend = .omlx
+            loadedOMLXBaseURL = normalizedURL
+            loadedID = modelID
 
-        model = nil
-        loadedID = nil
-        MLX.Memory.clearCache()
+        case .localMLX:
+            if loadedBackend == .localMLX, loadedID == modelID, model != nil {
+                return
+            }
+            model = nil
+            loadedID = nil
+            loadedBackend = nil
+            loadedOMLXBaseURL = nil
+            MLX.Memory.clearCache()
 
-        if modelID.lowercased().contains("glm-asr") {
-            let loaded = try await GLMASRModel.fromPretrained(modelID)
-            self.model = .glm(loaded)
-        } else {
-            let loaded = try await Qwen3ASRModel.fromPretrained(modelID)
-            self.model = .qwen3(loaded)
+            if modelID.lowercased().contains("glm-asr") {
+                let loaded = try await GLMASRModel.fromPretrained(modelID)
+                self.model = .glm(loaded)
+            } else {
+                let loaded = try await Qwen3ASRModel.fromPretrained(modelID)
+                self.model = .qwen3(loaded)
+            }
+            self.loadedBackend = .localMLX
+            self.loadedID = modelID
         }
-        self.loadedID = modelID
     }
 
     func loadVAD(modelID: String = ModelCatalog.defaultVADID) async throws {
@@ -119,9 +158,12 @@ actor LocalASREngine {
     }
 
     func unload() {
+        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
         session = nil
         model = nil
         loadedID = nil
+        loadedBackend = nil
+        loadedOMLXBaseURL = nil
         vadModel = nil
         loadedVADID = nil
         MLX.Memory.clearCache()
@@ -133,10 +175,19 @@ actor LocalASREngine {
         samples: [Float],
         modelID: String,
         context: String,
-        forcedLanguage: String?
+        forcedLanguage: String?,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
     ) async throws -> ASRResult {
-        try await load(modelID: modelID)
-        let chunk = runModel(samples: samples, context: context, forcedLanguage: forcedLanguage)
+        try await load(modelID: modelID, backend: backend, omlxBaseURL: omlxBaseURL)
+        let chunk = try await executeModel(
+            samples: samples,
+            backend: backend,
+            omlxBaseURL: omlxBaseURL,
+            modelID: modelID,
+            context: context,
+            forcedLanguage: forcedLanguage
+        )
         return ASRResult(
             text: chunk.text,
             language: chunk.language,
@@ -151,6 +202,7 @@ actor LocalASREngine {
 
     nonisolated func markReleasePending() {
         releasePending.withLock { $0 = true }
+        activeRemoteInterimTask.withLock { $0?.cancel() }
     }
 
     /// Parses Qwen3-ASR's `language <Lang><asr_text><transcript>` output identically to `Qwen3ASRModel`.
@@ -199,10 +251,13 @@ actor LocalASREngine {
         baseContext: String,
         forcedLanguage: String?,
         enableInterimASR: Bool = true,
-        vadConfig: StreamingVADChunker.Config = .standard
+        vadConfig: StreamingVADChunker.Config = .standard,
+        backend: InferenceBackend = .localMLX,
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
     ) async throws -> UUID? {
         releasePending.withLock { $0 = false }
-        try await load(modelID: modelID)
+        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
+        try await load(modelID: modelID, backend: backend, omlxBaseURL: omlxBaseURL)
         try await loadVAD(modelID: vadModelID)
         guard let vadModel else { return nil }
 
@@ -211,6 +266,8 @@ actor LocalASREngine {
         session = StreamingSession(
             id: sessionID,
             modelID: modelID,
+            backend: backend,
+            omlxBaseURL: omlxBaseURL,
             baseContext: baseContext,
             forcedLanguage: forcedLanguage,
             enableInterimASR: enableInterimASR,
@@ -225,11 +282,13 @@ actor LocalASREngine {
             return
         }
         releasePending.withLock { $0 = false }
+        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
         session = nil
     }
 
     func processStreamingSamples(_ newSamples: [Float], allowInterim: Bool = true) async throws -> StreamingProgressUpdate? {
         guard var active = session, let vadModel else { return nil }
+        let sessionID = active.id
         guard !newSamples.isEmpty else {
             return StreamingProgressUpdate(
                 completedSegmentCount: active.completedTexts.count,
@@ -244,7 +303,7 @@ actor LocalASREngine {
         active.pendingSamples.append(contentsOf: newSamples)
         let frameSize = active.chunker.config.frameSize
         var offset = 0
-        var committedInThisCall = false
+        var readySegments: [[Float]] = []
 
         while offset + frameSize <= active.pendingSamples.count {
             let frame = Array(active.pendingSamples[offset..<(offset + frameSize)])
@@ -260,26 +319,7 @@ actor LocalASREngine {
             active.vadState = nextState
 
             if let readySegment = active.chunker.push(frame: frame, speechProbability: prob) {
-                let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-                let res = runModel(
-                    samples: readySegment,
-                    context: ctx,
-                    forcedLanguage: active.forcedLanguage
-                )
-                active.totalAsrMs += res.elapsedMs
-                active.totalSpeechSamples += readySegment.count
-                if !res.text.isEmpty {
-                    active.completedTexts.append(res.text)
-                }
-                if active.detectedLanguage == nil {
-                    active.detectedLanguage = res.language
-                }
-                active.rawInterimText = ""
-                active.displayInterimText = ""
-                active.lastInterimSampleCount = 0
-                active.lastInterimSpeechFrames = 0
-                active.lastInterimTrailingSilenceFrames = 0
-                committedInThisCall = true
+                readySegments.append(readySegment)
             }
         }
 
@@ -287,8 +327,44 @@ actor LocalASREngine {
             active.pendingSamples.removeFirst(offset)
         }
 
+        var committedInThisCall = false
+        for readySegment in readySegments {
+            let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+            let backend = active.backend
+            let omlxBaseURL = active.omlxBaseURL
+            let modelID = active.modelID
+            let forcedLanguage = active.forcedLanguage
+            session = active
+
+            let res = try await executeModel(
+                samples: readySegment,
+                backend: backend,
+                omlxBaseURL: omlxBaseURL,
+                modelID: modelID,
+                context: ctx,
+                forcedLanguage: forcedLanguage
+            )
+            guard var latest = session, latest.id == sessionID else { return nil }
+            active = latest
+
+            active.totalAsrMs += res.elapsedMs
+            active.totalSpeechSamples += readySegment.count
+            if !res.text.isEmpty {
+                active.completedTexts.append(res.text)
+            }
+            if active.detectedLanguage == nil {
+                active.detectedLanguage = res.language
+            }
+            active.rawInterimText = ""
+            active.displayInterimText = ""
+            active.lastInterimSampleCount = 0
+            active.lastInterimSpeechFrames = 0
+            active.lastInterimTrailingSilenceFrames = 0
+            committedInThisCall = true
+        }
+
         // Run a cancellable interim ASR pass on the currently spoken uncommitted sentence so text
-        // appears live while speaking, yet aborts within ~5-10ms if the user releases the hotkey mid-decode.
+        // appears live while speaking, yet aborts promptly if the user releases the hotkey mid-decode.
         let isReleasing = releasePending.withLock { $0 }
         if allowInterim && active.enableInterimASR && !committedInThisCall && !isReleasing {
             let liveSamples = active.chunker.currentSpeechSamples()
@@ -308,12 +384,32 @@ actor LocalASREngine {
             if liveSamples.count >= Self.interimFirstPassSamples && (delta >= threshold || needsSilenceSettle) {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
                 let interimMaxTokens = min(256, max(48, liveSamples.count / 500))
-                let res = runCancellableInterimModel(
-                    samples: liveSamples,
-                    context: ctx,
-                    forcedLanguage: active.forcedLanguage,
-                    maxTokens: interimMaxTokens
-                )
+
+                let res: (text: String, language: String?, elapsedMs: Int, wasCancelled: Bool)
+                switch active.backend {
+                case .localMLX:
+                    res = runCancellableInterimModel(
+                        samples: liveSamples,
+                        context: ctx,
+                        forcedLanguage: active.forcedLanguage,
+                        maxTokens: interimMaxTokens
+                    )
+                case .omlx:
+                    let omlxBaseURL = active.omlxBaseURL
+                    let modelID = active.modelID
+                    let forcedLanguage = active.forcedLanguage
+                    session = active
+                    res = await runCancellableRemoteInterim(
+                        samples: liveSamples,
+                        baseURL: omlxBaseURL,
+                        modelID: modelID,
+                        context: ctx,
+                        forcedLanguage: forcedLanguage
+                    )
+                    guard var latest = session, latest.id == sessionID else { return nil }
+                    active = latest
+                }
+
                 if !res.wasCancelled && !releasePending.withLock({ $0 }) {
                     active.lastInterimSampleCount = liveSamples.count
                     active.lastInterimSpeechFrames = speechFramesAtStart
@@ -350,6 +446,11 @@ actor LocalASREngine {
     }
 
     func finishStreamingSession(remainingSamples: [Float]) async throws -> ASRResult {
+        if let remoteInterim = activeRemoteInterimTask.withLock({ $0 }) {
+            remoteInterim.cancel()
+            _ = await remoteInterim.value
+        }
+
         // Never run a throwaway interim ASR pass on remaining samples right before the final tail pass.
         if !remainingSamples.isEmpty {
             _ = try await processStreamingSamples(remainingSamples, allowInterim: false)
@@ -374,7 +475,14 @@ actor LocalASREngine {
             active.vadState = nextState
             if let readySegment = active.chunker.push(frame: padded, speechProbability: probArray.item(Float.self)) {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-                let res = runModel(samples: readySegment, context: ctx, forcedLanguage: active.forcedLanguage)
+                let res = try await executeModel(
+                    samples: readySegment,
+                    backend: active.backend,
+                    omlxBaseURL: active.omlxBaseURL,
+                    modelID: active.modelID,
+                    context: ctx,
+                    forcedLanguage: active.forcedLanguage
+                )
                 active.totalAsrMs += res.elapsedMs
                 active.totalSpeechSamples += readySegment.count
                 if !res.text.isEmpty { active.completedTexts.append(res.text) }
@@ -409,8 +517,11 @@ actor LocalASREngine {
                 paddedTail.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
 
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
-                let res = runModel(
+                let res = try await executeModel(
                     samples: paddedTail,
+                    backend: active.backend,
+                    omlxBaseURL: active.omlxBaseURL,
+                    modelID: active.modelID,
                     context: ctx,
                     forcedLanguage: active.forcedLanguage
                 )
@@ -438,6 +549,75 @@ actor LocalASREngine {
     }
 
     // MARK: - Internal Inference
+
+    private func executeModel(
+        samples: [Float],
+        backend: InferenceBackend,
+        omlxBaseURL: String,
+        modelID: String,
+        context: String,
+        forcedLanguage: String?,
+        maxTokens: Int = 2048
+    ) async throws -> (text: String, language: String?, elapsedMs: Int) {
+        switch backend {
+        case .omlx:
+            return try await omlxClient.transcribe(
+                samples: samples,
+                baseURL: omlxBaseURL,
+                modelID: modelID,
+                context: context,
+                forcedLanguage: forcedLanguage
+            )
+        case .localMLX:
+            return runModel(
+                samples: samples,
+                context: context,
+                forcedLanguage: forcedLanguage,
+                maxTokens: maxTokens
+            )
+        }
+    }
+
+    private func runCancellableRemoteInterim(
+        samples: [Float],
+        baseURL: String,
+        modelID: String,
+        context: String,
+        forcedLanguage: String?
+    ) async -> (text: String, language: String?, elapsedMs: Int, wasCancelled: Bool) {
+        if releasePending.withLock({ $0 }) || Task.isCancelled {
+            return ("", nil, 0, true)
+        }
+        let client = omlxClient
+        let task = Task<(text: String, language: String?, elapsedMs: Int, wasCancelled: Bool), Never> {
+            do {
+                let res = try await client.transcribe(
+                    samples: samples,
+                    baseURL: baseURL,
+                    modelID: modelID,
+                    context: context,
+                    forcedLanguage: forcedLanguage
+                )
+                return (res.text, res.language, res.elapsedMs, Task.isCancelled)
+            } catch is CancellationError {
+                return ("", nil, 0, true)
+            } catch {
+                // Transient interim failure shouldn't abort live dictation; final tail pass retries.
+                return ("", nil, 0, true)
+            }
+        }
+        activeRemoteInterimTask.withLock { $0 = task }
+        if releasePending.withLock({ $0 }) {
+            task.cancel()
+        }
+        let result = await task.value
+        activeRemoteInterimTask.withLock { current in
+            if current == task {
+                current = nil
+            }
+        }
+        return result
+    }
 
     private func contextualPrompt(base: String, priorTexts: [String]) -> String {
         guard let last = priorTexts.last, !last.isEmpty else { return base }

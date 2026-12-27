@@ -1526,4 +1526,80 @@ final class VoiceMoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(PersonalStyleProfile.self, from: encoded)
         XCTAssertEqual(decoded.lastDistilledRecordCount, 25)
     }
+
+    func testOMLXURLNormalizationAndHFRepoMapping() {
+        XCTAssertEqual(
+            OMLXClient.normalizedRootURL("http://127.0.0.1:8000/")?.absoluteString,
+            "http://127.0.0.1:8000"
+        )
+        XCTAssertEqual(
+            OMLXClient.normalizedRootURL("  http://127.0.0.1:8000/v1/  ")?.absoluteString,
+            "http://127.0.0.1:8000"
+        )
+        XCTAssertNil(OMLXClient.normalizedRootURL("ftp://127.0.0.1:8000"))
+        XCTAssertNil(OMLXClient.normalizedRootURL(""))
+
+        XCTAssertEqual(
+            OMLXClient.huggingFaceRepoID(fromOMLXModelID: "mlx-community--Qwen3-ASR-1.7B-8bit"),
+            "mlx-community/Qwen3-ASR-1.7B-8bit"
+        )
+        XCTAssertNil(OMLXClient.huggingFaceRepoID(fromOMLXModelID: "Qwen3.5-4B-8bit"))
+    }
+
+    func testOMLXWAVEncodingProducesValidPCM16HeaderAndSamples() {
+        let samples: [Float] = [0.0, 1.0, -1.0, 0.5, 2.0, -2.0]
+        let wav = OMLXClient.encodePCM16WAV(samples: samples, sampleRate: 16_000)
+
+        XCTAssertEqual(wav.count, 44 + samples.count * 2)
+        XCTAssertEqual(String(data: wav[0..<4], encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wav[8..<12], encoding: .ascii), "WAVE")
+        XCTAssertEqual(String(data: wav[12..<16], encoding: .ascii), "fmt ")
+        XCTAssertEqual(String(data: wav[36..<40], encoding: .ascii), "data")
+
+        let dataSize = wav.subdata(in: 40..<44).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        XCTAssertEqual(dataSize, UInt32(samples.count * 2))
+
+        // Verify clamping: +1.0 / +2.0 -> 32767, -1.0 / -2.0 -> -32767
+        let pcm: [Int16] = (0..<samples.count).map { i in
+            let offset = 44 + i * 2
+            return wav.subdata(in: offset..<(offset + 2)).withUnsafeBytes { $0.load(as: Int16.self).littleEndian }
+        }
+        XCTAssertEqual(pcm[0], 0)
+        XCTAssertEqual(pcm[1], 32767)
+        XCTAssertEqual(pcm[2], -32767)
+        XCTAssertEqual(pcm[4], 32767)
+        XCTAssertEqual(pcm[5], -32767)
+    }
+
+    func testOMLXModelClassificationAndSettingsBackendSwitching() throws {
+        let qwenChat = OMLXModelInfo(id: "Qwen3.5-4B-8bit", modelType: "vlm")
+        let qwenASR = OMLXModelInfo(id: "mlx-community--Qwen3-ASR-1.7B-8bit", modelType: "audio_stt")
+        let vad = OMLXModelInfo(id: "mlx-community--silero-vad", modelType: "")
+        let decision = OMLXModelInfo(id: "d3-flash-oQ4e", modelType: "decision")
+
+        XCTAssertTrue(qwenChat.isChatLLM)
+        XCTAssertFalse(qwenChat.isASR)
+        XCTAssertTrue(qwenASR.isASR)
+        XCTAssertFalse(qwenASR.isChatLLM)
+        XCTAssertTrue(vad.isVAD)
+        XCTAssertFalse(vad.isASR)
+        XCTAssertFalse(vad.isChatLLM)
+        XCTAssertFalse(decision.isChatLLM)
+        XCTAssertFalse(decision.isASR)
+
+        var settings = AppSettings()
+        XCTAssertEqual(settings.asrBackend, .omlx)
+        XCTAssertEqual(settings.llmBackend, .omlx)
+        XCTAssertEqual(settings.effectiveASRModelID, ModelCatalog.defaultOMLXASRID)
+        XCTAssertEqual(settings.effectiveLLMModelID, ModelCatalog.defaultOMLXLLMID)
+
+        settings.asrBackend = .localMLX
+        settings.llmBackend = .localMLX
+        XCTAssertEqual(settings.effectiveASRModelID, ModelCatalog.defaultASRID)
+        XCTAssertEqual(settings.effectiveLLMModelID, ModelCatalog.defaultLLMID)
+
+        let data = try JSONEncoder().encode(settings)
+        let restored = try JSONDecoder().decode(AppSettings.self, from: data)
+        XCTAssertEqual(restored, settings)
+    }
 }
