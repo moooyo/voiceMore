@@ -17,22 +17,6 @@
         }
       }
     },
-    "%@ not in use": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ not in use"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "其中 %@ 没有在用"
-          }
-        }
-      }
-    },
     "%@ s": {
       "localizations": {
         "en": {
@@ -1441,38 +1425,6 @@
         }
       }
     },
-    "Built-in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内置"
-          }
-        }
-      }
-    },
-    "Built-in MLX": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in MLX"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内置 MLX"
-          }
-        }
-      }
-    },
     "Built-in Writing Scenes": {
       "localizations": {
         "en": {
@@ -1485,22 +1437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "内置写作场景"
-          }
-        }
-      }
-    },
-    "Built-in models use %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in models use %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内置模型占用 %@"
           }
         }
       }
@@ -1997,22 +1933,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "清理未使用…"
-          }
-        }
-      }
-    },
-    "Clean up unused models?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clean up unused models?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清理未使用的模型？"
           }
         }
       }
@@ -2705,22 +2625,6 @@
         }
       }
     },
-    "Deletes %@ of Voice More models. Other Hugging Face files aren’t touched.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deletes %@ of Voice More models. Other Hugging Face files aren’t touched."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会删除 %@ 的 Voice More 模型，不影响其他 Hugging Face 缓存。"
-          }
-        }
-      }
-    },
     "Detailed": {
       "localizations": {
         "en": {
@@ -2849,18 +2753,18 @@
         }
       }
     },
-    "Dictation isn’t available. Check that oMLX is running, or switch to built-in models.": {
+    "Dictation and polishing require oMLX. Check that it’s running, then reconnect.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dictation isn’t available. Check that oMLX is running, or switch to built-in models."
+            "value": "Dictation and polishing require oMLX. Check that it’s running, then reconnect."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "现在无法听写。请确认 oMLX 正在运行，或改用内置模型。"
+            "value": "听写与润色需要 oMLX。请确认其正在运行后重新连接。"
           }
         }
       }
@@ -3069,54 +2973,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下载并加载"
-          }
-        }
-      }
-    },
-    "Downloaded and run by Voice More": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloaded and run by Voice More"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "由 Voice More 下载并运行"
-          }
-        }
-      }
-    },
-    "Downloading models %@ / %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading models %@ / %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载模型 %@ / %@"
-          }
-        }
-      }
-    },
-    "Downloading models %lld%%": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading models %lld%%"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在下载模型 %lld%%"
           }
         }
       }
@@ -3777,22 +3633,6 @@
         }
       }
     },
-    "Frees %@. You can download it again later.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frees %@. You can download it again later."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会释放 %@，之后可以重新下载。"
-          }
-        }
-      }
-    },
     "French": {
       "localizations": {
         "en": {
@@ -4225,22 +4065,6 @@
         }
       }
     },
-    "Hugging Face model ID": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hugging Face model ID"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hugging Face 模型 ID"
-          }
-        }
-      }
-    },
     "If the bars move, your microphone works": {
       "localizations": {
         "en": {
@@ -4621,22 +4445,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "交互提示音"
-          }
-        }
-      }
-    },
-    "Invalid Hugging Face repository ID: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invalid Hugging Face repository ID: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无效的 Hugging Face 仓库 ID：%@"
           }
         }
       }
@@ -5345,54 +5153,6 @@
         }
       }
     },
-    "Loading & Storage": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading & Storage"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "载入与空间"
-          }
-        }
-      }
-    },
-    "Loading ASR (%@)…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading ASR (%@)…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在加载 ASR (%@)…"
-          }
-        }
-      }
-    },
-    "Loading LLM (%@)…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading LLM (%@)…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在加载 LLM (%@)…"
-          }
-        }
-      }
-    },
     "Loading Silero VAD…": {
       "localizations": {
         "en": {
@@ -5777,22 +5537,6 @@
         }
       }
     },
-    "Models ready": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Models ready"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型已就绪"
-          }
-        }
-      }
-    },
     "Models unloaded from memory": {
       "localizations": {
         "en": {
@@ -6113,22 +5857,6 @@
         }
       }
     },
-    "Not in use": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not in use"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未使用"
-          }
-        }
-      }
-    },
     "Not installed yet. Install to enable zero-backspace underlined dictation.": {
       "localizations": {
         "en": {
@@ -6221,22 +5949,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有新词条"
-          }
-        }
-      }
-    },
-    "Nothing to clean up": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing to clean up"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有闲置的模型"
           }
         }
       }
@@ -6401,6 +6113,22 @@
         }
       }
     },
+    "Open Settings…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置…"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "en": {
@@ -6525,22 +6253,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "可选，如 voice more"
-          }
-        }
-      }
-    },
-    "Other Model…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Other Model…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "其他模型…"
           }
         }
       }
@@ -6861,22 +6573,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "润色失败"
-          }
-        }
-      }
-    },
-    "Polishing, translation, and editing aren’t available. Check that oMLX is running, or switch to built-in models.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Polishing, translation, and editing aren’t available. Check that oMLX is running, or switch to built-in models."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "润色、翻译和改写暂时不可用。请确认 oMLX 正在运行，或改用内置模型。"
           }
         }
       }
@@ -7841,6 +7537,22 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
     "Retry processing": {
       "localizations": {
         "en": {
@@ -8733,6 +8445,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "今天开始第一次听写"
+          }
+        }
+      }
+    },
+    "Startup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动"
           }
         }
       }
@@ -9697,38 +9425,6 @@
         }
       }
     },
-    "Use Built-in for Both": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Built-in for Both"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "都改用内置"
-          }
-        }
-      }
-    },
-    "Use Built-in…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Built-in…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "改用内置…"
-          }
-        }
-      }
-    },
     "Use Dictation anywhere you type, Live Translation to speak in your native language and output another, or select text and speak an edit command.": {
       "localizations": {
         "en": {
@@ -9789,22 +9485,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用 macOS 原生 Voice Processing IO 消除扬声器外放声与环境噪声，不暂停音乐或视频。"
-          }
-        }
-      }
-    },
-    "Uses models already in oMLX, with no extra download": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uses models already in oMLX, with no extra download"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "直接用 oMLX 里已有的模型，不重复下载"
           }
         }
       }
@@ -10369,214 +10049,6 @@
         }
       }
     },
-    "model.glmasr.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Great for quiet speech, supports Cantonese"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适合轻声，支持粤语"
-          }
-        }
-      }
-    },
-    "model.qwen34b4": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 4B · 4-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 4B · 4 位"
-          }
-        }
-      }
-    },
-    "model.qwen34b4.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lowest latency"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "延迟最低"
-          }
-        }
-      }
-    },
-    "model.qwen38b4": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 8B · 4-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 8B · 4 位"
-          }
-        }
-      }
-    },
-    "model.qwen38b4.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recommended"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推荐"
-          }
-        }
-      }
-    },
-    "model.qwen38b6": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 8B · 6-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3 8B · 6 位"
-          }
-        }
-      }
-    },
-    "model.qwen38b6.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Highest quality, 48 GB+ RAM recommended"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "质量最高，建议 48 GB 以上内存"
-          }
-        }
-      }
-    },
-    "model.qwen3asr06b8": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 0.6B · 8-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 0.6B · 8 位"
-          }
-        }
-      }
-    },
-    "model.qwen3asr06b8.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fastest"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最快"
-          }
-        }
-      }
-    },
-    "model.qwen3asr17b4": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 1.7B · 4-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 1.7B · 4 位"
-          }
-        }
-      }
-    },
-    "model.qwen3asr17b4.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Balanced"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "均衡"
-          }
-        }
-      }
-    },
-    "model.qwen3asr17b8": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 1.7B · 8-bit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qwen3-ASR 1.7B · 8 位"
-          }
-        }
-      }
-    },
-    "model.qwen3asr17b8.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Most accurate, Chinese/English & 22 dialects"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最准，中英文和 22 种方言"
-          }
-        }
-      }
-    },
     "oMLX Model": {
       "localizations": {
         "en": {
@@ -10657,18 +10129,18 @@
         }
       }
     },
-    "oMLX wasn’t found. Check that it’s running, or switch the engines below to Built-in.": {
+    "oMLX wasn’t found. Check that oMLX is running at this address.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "oMLX wasn’t found. Check that it’s running, or switch the engines below to Built-in."
+            "value": "oMLX wasn’t found. Check that oMLX is running at this address."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有找到 oMLX。请确认它正在运行，或把下面的引擎换成内置。"
+            "value": "未找到 oMLX。请检查该地址上的 oMLX 是否正在运行。"
           }
         }
       }

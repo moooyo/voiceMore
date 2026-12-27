@@ -63,7 +63,7 @@ struct OnboardingWizardView: View {
     }
 
     private var isLocalMode: Bool {
-        !appState.usesOMLX || appState.isOMLXAddressLocal
+        appState.isOMLXAddressLocal
     }
 
     var body: some View {
@@ -251,31 +251,19 @@ struct OnboardingWizardView: View {
                     .lineLimit(1)
             }
 
-        case .downloadingBuiltIn(let progress, let doneGB, let totalGB):
-            HStack(spacing: 7) {
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
-                    .controlSize(.mini)
-                    .frame(width: 46)
-                let doneStr = String(format: "%.1f", doneGB)
-                let totalStr = String(format: "%.1f GB", totalGB)
-                Text(String(localized: "Downloading models \(doneStr) / \(totalStr)"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-        case .readyBuiltIn:
+        case .omlxOffline:
             HStack(spacing: 8) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(Color.orange)
                     .frame(width: 7.5, height: 7.5)
-                Text("Models ready")
+                Text("oMLX offline")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                Button("Retry") {
+                    appState.prepareModelsForOnboarding()
+                }
+                .controlSize(.small)
             }
         }
     }

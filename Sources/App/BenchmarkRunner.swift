@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import MLX
 
 enum BenchmarkRunner {
     static func resolvedSettings(
@@ -8,48 +7,16 @@ enum BenchmarkRunner {
         arguments: [String]
     ) -> AppSettings {
         var settings = base
-        if arguments.contains("--local") {
-            settings.asrBackend = .localMLX
-            settings.llmBackend = .localMLX
-        }
-        if arguments.contains("--omlx") {
-            settings.asrBackend = .omlx
-            settings.llmBackend = .omlx
-        }
-        if let rawASRBackend = flagValue("--asr-backend", in: arguments),
-           let parsed = parseBackend(rawASRBackend) {
-            settings.asrBackend = parsed
-        }
-        if let rawLLMBackend = flagValue("--llm-backend", in: arguments),
-           let parsed = parseBackend(rawLLMBackend) {
-            settings.llmBackend = parsed
-        }
         if let urlOverride = flagValue("--omlx-url", in: arguments), !urlOverride.isEmpty {
             settings.omlxBaseURL = urlOverride
         }
-        if let asrOverride = flagValue("--asr", in: arguments) {
-            if settings.asrBackend == .omlx {
-                settings.omlxASRModelID = asrOverride
-            } else {
-                settings.asrModelID = asrOverride
-            }
+        if let asrOverride = flagValue("--asr", in: arguments), !asrOverride.isEmpty {
+            settings.omlxASRModelID = asrOverride
         }
-        if let llmOverride = flagValue("--llm", in: arguments) {
-            if settings.llmBackend == .omlx {
-                settings.omlxLLMModelID = llmOverride
-            } else {
-                settings.llmModelID = llmOverride
-            }
+        if let llmOverride = flagValue("--llm", in: arguments), !llmOverride.isEmpty {
+            settings.omlxLLMModelID = llmOverride
         }
         return settings
-    }
-
-    private static func parseBackend(_ raw: String) -> InferenceBackend? {
-        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "omlx": .omlx
-        case "local", "localmlx", "builtin", "built-in", "mlx": .localMLX
-        default: nil
-        }
     }
 
     static func run(arguments: [String] = CommandLine.arguments) async throws {
@@ -62,50 +29,40 @@ enum BenchmarkRunner {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         print("============================================================")
-        print("Voice More · Local Inference Benchmark")
-        print("VAD : \(settings.vadModelID) (Built-in MLX)")
-        print("ASR : \(settings.effectiveASRModelID) (\(settings.asrBackend.shortBadge))")
-        print("LLM : \(settings.effectiveLLMModelID) (\(settings.llmBackend.shortBadge))")
-        if settings.asrBackend == .omlx || settings.llmBackend == .omlx {
-            print("oMLX: \(settings.omlxBaseURL)")
-        }
+        print("Voice More · oMLX Inference Benchmark")
+        print("VAD : SileroVAD 16k (Bundled CPU)")
+        print("ASR : \(settings.omlxASRModelID) (oMLX)")
+        print("LLM : \(settings.omlxLLMModelID) (oMLX)")
+        print("oMLX: \(settings.omlxBaseURL)")
         print("============================================================\n")
 
-        // 1. Download & Load SileroVAD
+        // 1. Load bundled CPU SileroVAD
         let tVad = ContinuousClock.now
-        print("[1/3] Loading SileroVAD (\(settings.vadModelID))…")
+        print("[1/3] Loading bundled SileroVAD…")
         fflush(stdout)
-        try await asrEngine.loadVAD(modelID: settings.vadModelID)
+        try await asrEngine.loadVAD()
         print("      Loaded in \(elapsedMs(since: tVad)) ms")
 
-        // 2. Load / Connect ASR
+        // 2. Connect & warm up oMLX ASR
         let tAsr = ContinuousClock.now
-        print("[2/3] Preparing ASR (\(settings.effectiveASRModelID))…")
+        print("[2/3] Connecting oMLX ASR (\(settings.omlxASRModelID))…")
         fflush(stdout)
         try await asrEngine.load(
-            modelID: settings.effectiveASRModelID,
-            backend: settings.asrBackend,
+            modelID: settings.omlxASRModelID,
             omlxBaseURL: settings.omlxBaseURL,
             warmUpRemote: true
         )
         print("      Ready in \(elapsedMs(since: tAsr)) ms")
 
-        // 3. Load / Connect Rewrite LLM
+        // 3. Connect oMLX LLM
         let tLlm = ContinuousClock.now
-        print("[3/3] Preparing LLM (\(settings.effectiveLLMModelID))…")
+        print("[3/3] Connecting oMLX LLM (\(settings.omlxLLMModelID))…")
         fflush(stdout)
-        let progressPrinter = ProgressPrinter()
         try await llmEngine.load(
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
-        ) { fraction in
-            progressPrinter.report(fraction)
-        }
-        print("      Ready in \(elapsedMs(since: tLlm)) ms")
-
-        let activeGB = Double(MLX.Memory.activeMemory) / 1e9
-        print(String(format: "\nVoice More in-process MLX active memory: %.2f GB\n", activeGB))
+        )
+        print("      Ready in \(elapsedMs(since: tLlm)) ms\n")
 
         // Prepare realistic dictionary & contexts
         let dictionary: [DictionaryEntry] = [
@@ -131,30 +88,27 @@ enum BenchmarkRunner {
         )
         let asrContext = PromptBuilder.buildASRContext(dictionary: dictionary, context: codeCtx)
 
-        // Warmup run (first Metal kernel JIT compile / oMLX prefix cache prime)
+        // Warmup run (primes oMLX prefix cache)
         _ = try await asrEngine.transcribe(
             samples: shortSamples,
-            modelID: settings.effectiveASRModelID,
+            modelID: settings.omlxASRModelID,
             context: asrContext,
             forcedLanguage: nil,
-            backend: settings.asrBackend,
             omlxBaseURL: settings.omlxBaseURL
         )
         let warmPrompts = PromptBuilder.buildRewritePrompts(rawTranscript: "测试热身", context: codeCtx, dictionary: dictionary)
         _ = try await llmEngine.rewrite(
             prompts: warmPrompts,
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
 
         // Measured warm run
         let shortASR = try await asrEngine.transcribe(
             samples: shortSamples,
-            modelID: settings.effectiveASRModelID,
+            modelID: settings.omlxASRModelID,
             context: asrContext,
             forcedLanguage: nil,
-            backend: settings.asrBackend,
             omlxBaseURL: settings.omlxBaseURL
         )
         let shortPrompts = PromptBuilder.buildRewritePrompts(
@@ -164,14 +118,13 @@ enum BenchmarkRunner {
         )
         let shortLLM = try await llmEngine.rewrite(
             prompts: shortPrompts,
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
 
         print(String(format: "Audio duration : %.2f s", shortDur))
         print("Raw ASR (\(shortASR.elapsedMs) ms): \(shortASR.text)")
-        print("Polished (\(shortLLM.elapsedMs) ms | prefill \(shortLLM.promptMs) ms [cached \(shortLLM.cachedPromptTokens)/\(shortLLM.cachedPromptTokens + shortLLM.promptTokens)] + gen \(shortLLM.generateMs) ms [\(shortLLM.generationTokens) tok, spec \(shortLLM.acceptedDraftTokens)/\(shortLLM.proposedDraftTokens)]): \(shortLLM.text)")
+        print("Polished (\(shortLLM.elapsedMs) ms | cached \(shortLLM.cachedPromptTokens)/\(shortLLM.cachedPromptTokens + shortLLM.promptTokens) | \(shortLLM.generationTokens) tok): \(shortLLM.text)")
         print("Total warm latency: \(shortASR.elapsedMs + shortLLM.elapsedMs) ms\n")
 
         // Case 1b: Consecutive same-app dictation (exercises full system-prompt KV-cache prefix hit)
@@ -182,11 +135,10 @@ enum BenchmarkRunner {
         )
         let followUpLLM = try await llmEngine.rewrite(
             prompts: followUpPrompts,
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
-        print("Case 1b (Same-App Prefix Cache Hit): \(followUpLLM.elapsedMs) ms | prefill \(followUpLLM.promptMs) ms [cached \(followUpLLM.cachedPromptTokens)/\(followUpLLM.cachedPromptTokens + followUpLLM.promptTokens)] + gen \(followUpLLM.generateMs) ms [\(followUpLLM.generationTokens) tok, spec \(followUpLLM.acceptedDraftTokens)/\(followUpLLM.proposedDraftTokens)] -> \(followUpLLM.text)\n")
+        print("Case 1b (Same-App Prefix Cache Hit): \(followUpLLM.elapsedMs) ms | cached \(followUpLLM.cachedPromptTokens)/\(followUpLLM.cachedPromptTokens + followUpLLM.promptTokens) | \(followUpLLM.generationTokens) tok -> \(followUpLLM.text)\n")
 
         // --- Case 2: Long multi-sentence speech via SileroVAD streaming ---
         print("------------------------------------------------------------")
@@ -225,11 +177,9 @@ enum BenchmarkRunner {
         let docAsrContext = PromptBuilder.buildASRContext(dictionary: dictionary, context: docCtx)
 
         try await asrEngine.beginStreamingSession(
-            modelID: settings.effectiveASRModelID,
-            vadModelID: settings.vadModelID,
+            modelID: settings.omlxASRModelID,
             baseContext: docAsrContext,
             forcedLanguage: nil,
-            backend: settings.asrBackend,
             omlxBaseURL: settings.omlxBaseURL
         )
 
@@ -255,8 +205,7 @@ enum BenchmarkRunner {
         )
         let streamLLM = try await llmEngine.rewrite(
             prompts: docPrompts,
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
         let releaseToPasteMs = elapsedMs(since: tRelease)
@@ -265,7 +214,7 @@ enum BenchmarkRunner {
         print("Segments committed live    : \(midRecordingSegments) / \(streamASR.segmentCount)")
         print("Total background ASR time  : \(streamASR.elapsedMs) ms")
         print("Post-release tail ASR time : \(streamASR.tailElapsedMs) ms")
-        print("LLM full-text polish time  : \(streamLLM.elapsedMs) ms (prefill \(streamLLM.promptMs) ms [cached \(streamLLM.cachedPromptTokens)/\(streamLLM.cachedPromptTokens + streamLLM.promptTokens)] + gen \(streamLLM.generateMs) ms [\(streamLLM.generationTokens) tok, spec \(streamLLM.acceptedDraftTokens)/\(streamLLM.proposedDraftTokens)])")
+        print("LLM full-text polish time  : \(streamLLM.elapsedMs) ms (cached \(streamLLM.cachedPromptTokens)/\(streamLLM.cachedPromptTokens + streamLLM.promptTokens) | \(streamLLM.generationTokens) tok)")
         print("Perceived release->paste   : \(releaseToPasteMs) ms")
         print("Joined Raw ASR:\n\(streamASR.text)")
         print("Polished Output:\n\(streamLLM.text)\n")
@@ -289,14 +238,10 @@ enum BenchmarkRunner {
         )
         let editLLM = try await llmEngine.rewrite(
             prompts: editPrompts,
-            modelID: settings.effectiveLLMModelID,
-            backend: settings.llmBackend,
+            modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
-        print("Edit LLM (\(editLLM.elapsedMs) ms | prefill \(editLLM.promptMs) ms [cached \(editLLM.cachedPromptTokens)/\(editLLM.cachedPromptTokens + editLLM.promptTokens)] + gen \(editLLM.generateMs) ms [\(editLLM.generationTokens) tok, spec \(editLLM.acceptedDraftTokens)/\(editLLM.proposedDraftTokens)]):\n\(editLLM.text)\n")
-
-        let peakGB = Double(MLX.Memory.peakMemory) / 1e9
-        print(String(format: "Peak MLX memory across full benchmark: %.2f GB", peakGB))
+        print("Edit LLM (\(editLLM.elapsedMs) ms | cached \(editLLM.cachedPromptTokens)/\(editLLM.cachedPromptTokens + editLLM.promptTokens) | \(editLLM.generationTokens) tok):\n\(editLLM.text)\n")
         print("============================================================")
     }
 
@@ -328,9 +273,9 @@ enum BenchmarkRunner {
         return Array(UnsafeBufferPointer(start: ptr, count: Int(buffer.frameLength)))
     }
 
-    private static func runProcess(_ path: String, arguments: [String]) throws {
+    private static func runProcess(_ launchPath: String, arguments: [String]) throws {
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: path)
+        proc.executableURL = URL(fileURLWithPath: launchPath)
         proc.arguments = arguments
         try proc.run()
         proc.waitUntilExit()
@@ -338,40 +283,18 @@ enum BenchmarkRunner {
             throw NSError(
                 domain: "BenchmarkRunner",
                 code: Int(proc.terminationStatus),
-                userInfo: [NSLocalizedDescriptionKey: "\(path) exited with status \(proc.terminationStatus)"]
+                userInfo: [NSLocalizedDescriptionKey: "\(launchPath) exited with status \(proc.terminationStatus)"]
             )
         }
     }
 
     private static func flagValue(_ flag: String, in arguments: [String]) -> String? {
-        guard let idx = arguments.firstIndex(of: flag), idx + 1 < arguments.count else {
-            return nil
-        }
+        guard let idx = arguments.firstIndex(of: flag), idx + 1 < arguments.count else { return nil }
         return arguments[idx + 1]
     }
 
     private static func elapsedMs(since start: ContinuousClock.Instant) -> Int {
         let d = start.duration(to: .now)
-        return Int(d.components.seconds * 1000) + Int(d.components.attoseconds / 1_000_000_000_000_000)
-    }
-}
-
-private final class ProgressPrinter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var lastPct = -10
-
-    func report(_ fraction: Double) {
-        let pct = Int((fraction * 100).rounded())
-        let shouldPrint: Bool = lock.withLock {
-            if pct >= lastPct + 10 || (pct == 100 && lastPct < 100) {
-                lastPct = pct
-                return true
-            }
-            return false
-        }
-        if shouldPrint {
-            print("      LLM download: \(pct)%")
-            fflush(stdout)
-        }
+        return max(0, Int(d.components.seconds * 1000) + Int(d.components.attoseconds / 1_000_000_000_000_000))
     }
 }

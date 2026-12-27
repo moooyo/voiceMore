@@ -92,13 +92,11 @@ struct AppSystemStatus: Equatable, Sendable {
     enum Tone: Equatable, Sendable {
         case ready
         case warning
-        case progress
         case neutral
     }
 
     let tone: Tone
     let text: String
-    let downloadProgress: Double?
 }
 
 struct AppToast: Identifiable {
@@ -110,8 +108,7 @@ struct AppToast: Identifiable {
 enum OnboardingModelState: Equatable, Sendable {
     case checking
     case foundOMLX
-    case downloadingBuiltIn(progress: Double, downloadedGB: Double, totalGB: Double)
-    case readyBuiltIn
+    case omlxOffline
 }
 
 @MainActor
@@ -145,9 +142,6 @@ final class AppState {
     var llmLoaded: Bool = false
     var isLoadingModels: Bool = false
     var modelStatusMessage: String = String(localized: "Models not loaded")
-    var llmDownloadProgress: Double = 0
-    var asrDownloadProgress: Double = 0
-    var modelDownloadProgress: [String: Double] = [:]
 
     var waveformLevels: [Float] = Array(repeating: 0.08, count: 17)
     var activeContext: CapturedContext?
@@ -170,8 +164,6 @@ final class AppState {
     var micTestLevel: Float = 0
 
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
-    var cachedModels: [CachedModelInfo] = []
-    var isScanningCache: Bool = false
 
     var omlxAvailableModels: [OMLXModelInfo] = []
     var omlxConnected: Bool = false
@@ -204,24 +196,8 @@ final class AppState {
         return dictionaryEntries.filter { !pendingDeletedDictionaryIDs.contains($0.id) }
     }
 
-    var usesOMLX: Bool {
-        settings.asrBackend == .omlx || settings.llmBackend == .omlx
-    }
-
     var isOMLXAddressLocal: Bool {
         OMLXClient.isLocal(settings.omlxBaseURL)
-    }
-
-    var activeDownloadFraction: Double? {
-        if !modelDownloadProgress.isEmpty {
-            let values = modelDownloadProgress.values
-            let avg = values.reduce(0, +) / Double(values.count)
-            return min(max(avg, 0), 1)
-        }
-        if case .downloadingBuiltIn(let progress, _, _) = onboardingModelState {
-            return min(max(progress, 0), 1)
-        }
-        return nil
     }
 
     /// Single source of truth for the sidebar footer and menu bar panel status row.
@@ -229,41 +205,26 @@ final class AppState {
         if !permissions.allGranted {
             return AppSystemStatus(
                 tone: .warning,
-                text: String(localized: "Permission needed"),
-                downloadProgress: nil
+                text: String(localized: "Permission needed")
             )
         }
-        if let progress = activeDownloadFraction {
-            let pct = Int((progress * 100).rounded())
+        if isCheckingOMLX && !omlxConnected {
             return AppSystemStatus(
-                tone: .progress,
-                text: String(localized: "Downloading models \(pct)%"),
-                downloadProgress: progress
+                tone: .neutral,
+                text: String(localized: "Connecting to oMLX")
             )
         }
-        if usesOMLX {
-            if isCheckingOMLX && !omlxConnected {
-                return AppSystemStatus(
-                    tone: .neutral,
-                    text: String(localized: "Connecting to oMLX"),
-                    downloadProgress: nil
-                )
-            }
-            if !omlxConnected {
-                return AppSystemStatus(
-                    tone: .warning,
-                    text: String(localized: "oMLX offline"),
-                    downloadProgress: nil
-                )
-            }
+        if !omlxConnected {
+            return AppSystemStatus(
+                tone: .warning,
+                text: String(localized: "oMLX offline")
+            )
         }
-        let isLocalOnly = !usesOMLX || isOMLXAddressLocal
         return AppSystemStatus(
             tone: .ready,
-            text: isLocalOnly
+            text: isOMLXAddressLocal
                 ? String(localized: "Ready · On This Mac")
-                : String(localized: "Ready"),
-            downloadProgress: nil
+                : String(localized: "Ready")
         )
     }
 
@@ -306,38 +267,6 @@ final class AppState {
         )
     }
 
-    var configuredModelIDs: Set<String> {
-        var ids: Set<String> = [settings.vadModelID]
-        switch settings.asrBackend {
-        case .localMLX:
-            ids.insert(settings.asrModelID)
-        case .omlx:
-            if let hfID = OMLXClient.huggingFaceRepoID(fromOMLXModelID: settings.omlxASRModelID) {
-                ids.insert(hfID)
-            }
-        }
-        switch settings.llmBackend {
-        case .localMLX:
-            ids.insert(settings.llmModelID)
-            if let draftID = ModelCatalog.draftModelID(for: settings.llmModelID) {
-                ids.insert(draftID)
-            }
-        case .omlx:
-            if let hfID = OMLXClient.huggingFaceRepoID(fromOMLXModelID: settings.omlxLLMModelID) {
-                ids.insert(hfID)
-            }
-        }
-        return ids
-    }
-
-    var totalCachedModelBytes: Int64 {
-        cachedModels.reduce(0) { $0 + $1.sizeBytes }
-    }
-
-    var isModelCacheMutationBlocked: Bool {
-        isLoadingModels || !modelDownloadProgress.isEmpty || phase.isBusy || isDistillingStyle || retryingHistoryID != nil
-    }
-
     init() {
         self.settings = AppSettings.load()
         let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -364,7 +293,6 @@ final class AppState {
                     self?.refreshMicrophones()
                 }
             }
-            refreshModelCache()
             capsuleController.bind(appState: self)
             if settings.enableLiveCursorDraft {
                 imeStatus = InputSourceSwitcher.status()
@@ -504,102 +432,10 @@ final class AppState {
                 self.omlxConnected = true
                 self.onboardingModelState = .foundOMLX
                 self.refreshOMLXModels()
-                return
+            } else {
+                self.omlxConnected = false
+                self.onboardingModelState = .omlxOffline
             }
-
-            self.omlxConnected = false
-            self.updateSettings { s in
-                s.asrBackend = .localMLX
-                s.llmBackend = .localMLX
-            }
-
-            let asrID = self.settings.asrModelID
-            let llmID = self.settings.llmModelID
-            let asrBytes = Double(ModelCatalog.asrPresets.first(where: { $0.id == asrID })?.estimatedBytes ?? 2_200_000_000)
-            let llmBytes = Double(ModelCatalog.llmPresets.first(where: { $0.id == llmID })?.estimatedBytes ?? 4_800_000_000)
-            let totalBytes = asrBytes + llmBytes
-            let totalGB = totalBytes / 1_000_000_000.0
-
-            self.onboardingModelState = .downloadingBuiltIn(progress: 0, downloadedGB: 0, totalGB: totalGB)
-            self.modelDownloadProgress[asrID] = 0
-            self.modelDownloadProgress[llmID] = 0
-
-            do {
-                try await LocalASREngine.downloadModelSnapshot(modelID: asrID) { [weak self] frac in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        let clamped = min(max(frac, 0), 1)
-                        self.modelDownloadProgress[asrID] = clamped
-                        let doneBytes = clamped * asrBytes
-                        self.onboardingModelState = .downloadingBuiltIn(
-                            progress: doneBytes / totalBytes,
-                            downloadedGB: doneBytes / 1_000_000_000.0,
-                            totalGB: totalGB
-                        )
-                    }
-                }
-                self.modelDownloadProgress.removeValue(forKey: asrID)
-                try Task.checkCancellation()
-
-                try await LocalLLMEngine.downloadModelSnapshot(modelID: llmID) { [weak self] frac in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        let clamped = min(max(frac, 0), 1)
-                        self.modelDownloadProgress[llmID] = clamped
-                        let doneBytes = asrBytes + clamped * llmBytes
-                        self.onboardingModelState = .downloadingBuiltIn(
-                            progress: doneBytes / totalBytes,
-                            downloadedGB: doneBytes / 1_000_000_000.0,
-                            totalGB: totalGB
-                        )
-                    }
-                }
-                self.modelDownloadProgress.removeValue(forKey: llmID)
-                self.onboardingModelState = .readyBuiltIn
-                self.refreshModelCache()
-            } catch {
-                self.modelDownloadProgress.removeValue(forKey: asrID)
-                self.modelDownloadProgress.removeValue(forKey: llmID)
-                if !(error is CancellationError) {
-                    self.lastError = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    /// Downloads a built-in model to the local cache without switching active selection or loading into RAM.
-    func downloadBuiltInModel(id: String, isASR: Bool) {
-        guard modelDownloadProgress[id] == nil else { return }
-        modelDownloadProgress[id] = 0.01
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                if isASR {
-                    try await LocalASREngine.downloadModelSnapshot(modelID: id) { [weak self] frac in
-                        Task { @MainActor in
-                            self?.modelDownloadProgress[id] = min(max(frac, 0), 1)
-                        }
-                    }
-                } else {
-                    try await LocalLLMEngine.downloadModelSnapshot(modelID: id) { [weak self] frac in
-                        Task { @MainActor in
-                            self?.modelDownloadProgress[id] = min(max(frac, 0), 1)
-                        }
-                    }
-                }
-                self.modelDownloadProgress.removeValue(forKey: id)
-                self.refreshModelCache()
-            } catch {
-                self.modelDownloadProgress.removeValue(forKey: id)
-                self.lastError = error.localizedDescription
-            }
-        }
-    }
-
-    func switchBothEnginesToBuiltIn() {
-        updateSettings { s in
-            s.asrBackend = .localMLX
-            s.llmBackend = .localMLX
         }
     }
 
@@ -831,10 +667,6 @@ final class AppState {
         let oldActivationMode = settings.hotkeyActivationMode
         let oldDictationShortcuts = settings.dictationShortcuts
         let oldTranslationShortcuts = settings.translationShortcuts
-        let oldASR = settings.asrModelID
-        let oldLLM = settings.llmModelID
-        let oldASRBackend = settings.asrBackend
-        let oldLLMBackend = settings.llmBackend
         let oldOMLXBaseURL = settings.omlxBaseURL
         let oldOMLXASR = settings.omlxASRModelID
         let oldOMLXLLM = settings.omlxLLMModelID
@@ -870,31 +702,27 @@ final class AppState {
                 translationShortcuts: settings.translationShortcuts
             )
         }
-        let asrConfigChanged = settings.asrModelID != oldASR
-            || settings.asrBackend != oldASRBackend
-            || settings.omlxASRModelID != oldOMLXASR
-            || (settings.asrBackend == .omlx && settings.omlxBaseURL != oldOMLXBaseURL)
+        let asrConfigChanged = settings.omlxASRModelID != oldOMLXASR
+            || settings.omlxBaseURL != oldOMLXBaseURL
         if asrConfigChanged {
             asrLoaded = false
-            if settings.asrBackend == .localMLX && oldASRBackend == .localMLX {
-                vadLoaded = false
-                Task { await asrEngine.unload() }
-            } else if settings.asrBackend == .omlx {
-                Task {
-                    try? await asrEngine.load(
-                        modelID: settings.effectiveASRModelID,
-                        backend: .omlx,
-                        omlxBaseURL: settings.omlxBaseURL
+            let newModelID = settings.omlxASRModelID
+            let newBaseURL = settings.omlxBaseURL
+            Task { [weak self] in
+                do {
+                    try await self?.asrEngine.load(
+                        modelID: newModelID,
+                        omlxBaseURL: newBaseURL
                     )
-                }
-            } else {
-                Task { await asrEngine.unload() }
+                    await MainActor.run {
+                        self?.asrLoaded = true
+                        self?.omlxConnected = true
+                    }
+                } catch {}
             }
         }
-        let llmConfigChanged = settings.llmModelID != oldLLM
-            || settings.llmBackend != oldLLMBackend
-            || settings.omlxLLMModelID != oldOMLXLLM
-            || (settings.llmBackend == .omlx && settings.omlxBaseURL != oldOMLXBaseURL)
+        let llmConfigChanged = settings.omlxLLMModelID != oldOMLXLLM
+            || settings.omlxBaseURL != oldOMLXBaseURL
         if llmConfigChanged {
             llmLoaded = false
             Task { await llmEngine.unload() }
@@ -964,12 +792,9 @@ final class AppState {
         guard !isLoadingModels else { return }
         isLoadingModels = true
         lastError = nil
-        llmDownloadProgress = 0
-        asrDownloadProgress = 0
         defer {
             isLoadingModels = false
             modelLoadTask = nil
-            refreshModelCache()
         }
 
         do {
@@ -979,70 +804,40 @@ final class AppState {
                 if case .idle = phase {
                     phase = .loadingModels(String(localized: "Preparing models"))
                 }
-                try await asrEngine.loadVAD(modelID: settings.vadModelID)
+                try await asrEngine.loadVAD()
                 try Task.checkCancellation()
                 vadLoaded = true
             }
 
-            let activeASRID = settings.effectiveASRModelID
+            let activeASRID = settings.omlxASRModelID
             let asrShortName = shortModelName(activeASRID)
-            modelStatusMessage = settings.asrBackend == .omlx
-                ? String(localized: "Connecting oMLX ASR (\(asrShortName))…")
-                : String(localized: "Loading ASR (\(asrShortName))…")
+            modelStatusMessage = String(localized: "Connecting oMLX ASR (\(asrShortName))…")
             if case .idle = phase {
                 phase = .loadingModels(String(localized: "Preparing models"))
             }
             try await asrEngine.load(
                 modelID: activeASRID,
-                backend: settings.asrBackend,
                 omlxBaseURL: settings.omlxBaseURL,
-                warmUpRemote: settings.asrBackend == .omlx
-            ) { [weak self] progress in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.asrDownloadProgress = progress
-                    if self.settings.asrBackend == .localMLX && progress < 1.0 {
-                        self.modelDownloadProgress[activeASRID] = progress
-                    }
-                }
-            }
-            modelDownloadProgress.removeValue(forKey: activeASRID)
+                warmUpRemote: true
+            )
             try Task.checkCancellation()
             asrLoaded = true
-            asrDownloadProgress = 1.0
-            if settings.asrBackend == .omlx {
-                omlxConnected = true
-            }
+            omlxConnected = true
 
             if settings.enableLLMRewrite {
-                let activeLLMID = settings.effectiveLLMModelID
+                let activeLLMID = settings.omlxLLMModelID
                 let llmShortName = shortModelName(activeLLMID)
-                modelStatusMessage = settings.llmBackend == .omlx
-                    ? String(localized: "Connecting oMLX LLM (\(llmShortName))…")
-                    : String(localized: "Loading LLM (\(llmShortName))…")
+                modelStatusMessage = String(localized: "Connecting oMLX LLM (\(llmShortName))…")
                 if case .loadingModels = phase {
                     phase = .loadingModels(String(localized: "Preparing models"))
                 }
                 try await llmEngine.load(
                     modelID: activeLLMID,
-                    backend: settings.llmBackend,
                     omlxBaseURL: settings.omlxBaseURL
-                ) { [weak self] progress in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.llmDownloadProgress = progress
-                        if self.settings.llmBackend == .localMLX && progress < 1.0 {
-                            self.modelDownloadProgress[activeLLMID] = progress
-                        }
-                    }
-                }
-                modelDownloadProgress.removeValue(forKey: activeLLMID)
+                )
                 try Task.checkCancellation()
                 llmLoaded = true
-                llmDownloadProgress = 1.0
-                if settings.llmBackend == .omlx {
-                    omlxConnected = true
-                }
+                omlxConnected = true
 
                 let warmContext = CapturedContext(
                     bundleID: "",
@@ -1062,14 +857,13 @@ final class AppState {
                 await llmEngine.warmUpPrefix(
                     systemPrompt: warmPrompts.system,
                     modelID: activeLLMID,
-                    backend: settings.llmBackend,
                     omlxBaseURL: settings.omlxBaseURL
                 )
             }
 
             var loadedModels = [asrShortName]
             if settings.enableLLMRewrite {
-                loadedModels.append(shortModelName(settings.effectiveLLMModelID))
+                loadedModels.append(shortModelName(settings.omlxLLMModelID))
             }
             if vadLoaded {
                 loadedModels.append("SileroVAD")
@@ -1080,15 +874,14 @@ final class AppState {
                 phase = .idle
             }
         } catch is CancellationError {
-            llmDownloadProgress = 0
-            asrDownloadProgress = 0
-            modelDownloadProgress.removeAll()
             modelStatusMessage = String(localized: "Model loading cancelled")
             if case .loadingModels = phase {
                 phase = .idle
             }
         } catch {
-            modelDownloadProgress.removeAll()
+            if case OMLXError.serverUnreachable = error {
+                omlxConnected = false
+            }
             lastError = error.localizedDescription
             modelStatusMessage = String(localized: "Load failed: \(error.localizedDescription)")
             if case .loadingModels = phase {
@@ -1103,66 +896,8 @@ final class AppState {
         await asrEngine.unload()
         await llmEngine.unload()
         asrLoaded = false
-        vadLoaded = false
         llmLoaded = false
-        llmDownloadProgress = 0
-        asrDownloadProgress = 0
         modelStatusMessage = String(localized: "Models unloaded from memory")
-    }
-
-    func refreshModelCache() {
-        guard !isScanningCache else { return }
-        isScanningCache = true
-        let activeIDs = configuredModelIDs
-        Task.detached(priority: .utility) {
-            let scanned = ModelCacheManager.scanCachedModels(configuredIDs: activeIDs)
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.cachedModels = scanned
-                self.isScanningCache = false
-            }
-        }
-    }
-
-    func deleteCachedModel(_ model: CachedModelInfo) async {
-        guard !isModelCacheMutationBlocked else { return }
-        if model.id == settings.asrModelID || model.id == settings.vadModelID {
-            await asrEngine.unload()
-            asrLoaded = false
-            vadLoaded = false
-        }
-        if model.id == settings.llmModelID {
-            await llmEngine.unload()
-            llmLoaded = false
-        }
-        do {
-            try await Task.detached(priority: .utility) {
-                try ModelCacheManager.deleteCachedModel(model)
-            }.value
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
-        refreshModelCache()
-    }
-
-    func clearUnusedModelCache() async {
-        guard !isModelCacheMutationBlocked else { return }
-        let snapshot = cachedModels
-        let active = configuredModelIDs
-        do {
-            try await Task.detached(priority: .utility) {
-                _ = try ModelCacheManager.deleteUnusedModels(
-                    from: snapshot,
-                    keeping: active,
-                    onlyVoiceMoreManaged: true
-                )
-            }.value
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
-        refreshModelCache()
     }
 
     // MARK: - Dictation, Translation & Multi-Turn Selection Edit Flow
@@ -1492,10 +1227,8 @@ final class AppState {
         activeStreamingSessionID = nil
         streamingLoopRunning = true
 
-        let modelID = settings.effectiveASRModelID
-        let asrBackend = settings.asrBackend
+        let modelID = settings.omlxASRModelID
         let omlxURL = settings.omlxBaseURL
-        let vadID = settings.vadModelID
         let forcedLang = settings.forcedLanguage
         let vadConfig: StreamingVADChunker.Config = settings.enableWhisperMode ? .whisper : .standard
         let asrContext = PromptBuilder.buildASRContext(
@@ -1508,12 +1241,10 @@ final class AppState {
             do {
                 let sessionID = try await self.asrEngine.beginStreamingSession(
                     modelID: modelID,
-                    vadModelID: vadID,
                     baseContext: asrContext,
                     forcedLanguage: forcedLang,
                     enableInterimASR: true,
                     vadConfig: vadConfig,
-                    backend: asrBackend,
                     omlxBaseURL: omlxURL
                 )
                 guard !Task.isCancelled, self.streamingLoopRunning else {
@@ -1711,10 +1442,9 @@ final class AppState {
                     )
                     let asr = try await self.asrEngine.transcribe(
                         samples: recorded.samples,
-                        modelID: settingsSnapshot.effectiveASRModelID,
+                        modelID: settingsSnapshot.omlxASRModelID,
                         context: asrContext,
                         forcedLanguage: settingsSnapshot.forcedLanguage,
-                        backend: settingsSnapshot.asrBackend,
                         omlxBaseURL: settingsSnapshot.omlxBaseURL
                     )
                     self.asrLoaded = true
@@ -1847,14 +1577,9 @@ final class AppState {
             do {
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
-                    modelID: settingsSnapshot.effectiveLLMModelID,
-                    backend: settingsSnapshot.llmBackend,
+                    modelID: settingsSnapshot.omlxLLMModelID,
                     omlxBaseURL: settingsSnapshot.omlxBaseURL
-                ) { [weak self] progress in
-                    Task { @MainActor in
-                        self?.llmDownloadProgress = progress
-                    }
-                }
+                )
                 llmLoaded = true
                 llmMs = llm.elapsedMs
                 if !llm.text.isEmpty {
@@ -2315,10 +2040,9 @@ final class AppState {
                 let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries, context: context)
                 let asrResult = try await asrEngine.transcribe(
                     samples: samples,
-                    modelID: settings.effectiveASRModelID,
+                    modelID: settings.omlxASRModelID,
                     context: asrContext,
                     forcedLanguage: settings.forcedLanguage,
-                    backend: settings.asrBackend,
                     omlxBaseURL: settings.omlxBaseURL
                 )
                 asrLoaded = true
@@ -2356,8 +2080,7 @@ final class AppState {
                 )
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
-                    modelID: settings.effectiveLLMModelID,
-                    backend: settings.llmBackend,
+                    modelID: settings.omlxLLMModelID,
                     omlxBaseURL: settings.omlxBaseURL
                 )
                 llmLoaded = true
@@ -2510,8 +2233,7 @@ final class AppState {
             let prompts = StyleLearner.buildDistillationPrompts(samples: Array(samples))
             let result = try await llmEngine.rewrite(
                 prompts: prompts,
-                modelID: settings.effectiveLLMModelID,
-                backend: settings.llmBackend,
+                modelID: settings.omlxLLMModelID,
                 omlxBaseURL: settings.omlxBaseURL
             )
             llmLoaded = true

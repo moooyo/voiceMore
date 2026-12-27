@@ -767,25 +767,6 @@ struct ModelsSettingsView: View {
     @FocusState private var isURLFocused: Bool
     @State private var showCustomASRID = false
     @State private var showCustomLLMID = false
-    @State private var showCleanUnusedAlert = false
-    @State private var modelPendingDeletion: (id: String, name: String, sizeLabel: String)?
-
-    private var cachedByID: [String: CachedModelInfo] {
-        Dictionary(uniqueKeysWithValues: appState.cachedModels.map { ($0.id, $0) })
-    }
-
-    private var unusedManagedModels: [CachedModelInfo] {
-        let active = appState.configuredModelIDs
-        return appState.cachedModels.filter { $0.isVoiceMoreManaged && !active.contains($0.id) }
-    }
-
-    private var managedTotalBytes: Int64 {
-        appState.cachedModels.filter(\.isVoiceMoreManaged).reduce(0) { $0 + $1.sizeBytes }
-    }
-
-    private var unusedManagedBytes: Int64 {
-        unusedManagedModels.reduce(0) { $0 + $1.sizeBytes }
-    }
 
     private var omlxASRCandidates: [String] {
         appState.omlxAvailableModels.filter(\.isASR).map(\.id)
@@ -800,14 +781,13 @@ struct ModelsSettingsView: View {
             omlxServerSection
             transcriptionSection
             polishingSection
-            loadingAndStorageSection
+            startupSection
         }
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(DashboardTab.models.title)
         .onAppear {
             draftServerURL = appState.settings.omlxBaseURL
-            appState.refreshModelCache()
             appState.refreshOMLXModels()
         }
         .onChange(of: appState.settings.omlxBaseURL) { _, newURL in
@@ -820,51 +800,19 @@ struct ModelsSettingsView: View {
                 commitServerURL()
             }
         }
-        .alert("Clean up unused models?", isPresented: $showCleanUnusedAlert) {
-            Button("Cancel", role: .cancel) {}
-            Button("Clean Up", role: .destructive) {
-                Task { await appState.clearUnusedModelCache() }
-            }
-        } message: {
-            let sizeText = ByteCountFormatter.string(fromByteCount: unusedManagedBytes, countStyle: .file)
-            Text("Deletes \(sizeText) of Voice More models. Other Hugging Face files aren’t touched.")
-        }
-        .alert(
-            modelPendingDeletion.map { String(localized: "Delete \($0.name)?") } ?? "",
-            isPresented: Binding(
-                get: { modelPendingDeletion != nil },
-                set: { if !$0 { modelPendingDeletion = nil } }
-            ),
-            presenting: modelPendingDeletion
-        ) { target in
-            Button("Cancel", role: .cancel) {
-                modelPendingDeletion = nil
-            }
-            Button("Delete", role: .destructive) {
-                if let cached = cachedByID[target.id] {
-                    Task { await appState.deleteCachedModel(cached) }
-                }
-                modelPendingDeletion = nil
-            }
-        } message: { target in
-            Text("Frees \(target.sizeLabel). You can download it again later.")
-        }
     }
 
     // MARK: - oMLX Server Section
 
     private var omlxServerSection: some View {
-        let usesOMLX = appState.usesOMLX
-        let statusColor: Color = if !usesOMLX || appState.isCheckingOMLX {
+        let statusColor: Color = if appState.isCheckingOMLX {
             .secondary
         } else if appState.omlxConnected {
             .green
         } else {
             .orange
         }
-        let statusLabel: String = if !usesOMLX {
-            String(localized: "Not in use")
-        } else if appState.isCheckingOMLX {
+        let statusLabel: String = if appState.isCheckingOMLX {
             String(localized: "Connecting…")
         } else if appState.omlxConnected {
             String(localized: "Connected")
@@ -899,24 +847,20 @@ struct ModelsSettingsView: View {
                 Button("Reconnect") {
                     commitServerURL(forceReconnect: true)
                 }
-                .disabled(!usesOMLX || appState.isCheckingOMLX)
+                .disabled(appState.isCheckingOMLX)
             }
 
-            if usesOMLX && !appState.omlxConnected && !appState.isCheckingOMLX {
+            if !appState.omlxConnected && !appState.isCheckingOMLX {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(Color("StatusOrangeText"))
-                    Text("oMLX wasn’t found. Check that it’s running, or switch the engines below to Built-in.")
+                    Text("oMLX wasn’t found. Check that oMLX is running at this address.")
                         .font(.callout)
                         .foregroundStyle(.primary)
-                    Spacer()
-                    Button("Use Built-in for Both") {
-                        appState.switchBothEnginesToBuiltIn()
-                    }
                 }
             }
 
-            if usesOMLX && appState.omlxConnected && !OMLXClient.isLocal(appState.settings.omlxBaseURL) {
+            if appState.omlxConnected && !OMLXClient.isLocal(appState.settings.omlxBaseURL) {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundStyle(Color("StatusOrangeText"))
@@ -940,119 +884,59 @@ struct ModelsSettingsView: View {
     // MARK: - Transcription Section
 
     private var transcriptionSection: some View {
-        let isOMLX = appState.settings.asrBackend == .omlx
         let currentOMLXID = appState.settings.omlxASRModelID
-        let omlxMissing = isOMLX && appState.omlxConnected && !currentOMLXID.isEmpty && !omlxASRCandidates.contains(currentOMLXID)
-        let isCustomBuiltIn = !isOMLX && !ModelCatalog.asrPresets.contains(where: { $0.id == appState.settings.asrModelID })
+        let omlxMissing = appState.omlxConnected && !currentOMLXID.isEmpty && !omlxASRCandidates.contains(currentOMLXID)
+        let customTag = "__custom_omlx_asr__"
+        let allOptions: [String] = {
+            var list = omlxASRCandidates
+            if !currentOMLXID.isEmpty && !list.contains(currentOMLXID) {
+                list.insert(currentOMLXID, at: 0)
+            }
+            return list
+        }()
 
         return Section("Transcription") {
             LabeledContent {
-                Picker("Engine", selection: Binding(
-                    get: { appState.settings.asrBackend },
-                    set: { backend in appState.updateSettings { $0.asrBackend = backend } }
+                Picker("Model", selection: Binding(
+                    get: { showCustomASRID ? customTag : currentOMLXID },
+                    set: { value in
+                        if value == customTag {
+                            showCustomASRID = true
+                        } else {
+                            showCustomASRID = false
+                            appState.updateSettings { $0.omlxASRModelID = value }
+                        }
+                    }
                 )) {
-                    Text("oMLX").tag(InferenceBackend.omlx)
-                    Text("Built-in").tag(InferenceBackend.localMLX)
+                    ForEach(allOptions, id: \.self) { modelID in
+                        Text(verbatim: shortDisplayName(modelID)).tag(modelID)
+                    }
+                    Divider()
+                    Text("Enter Model ID…").tag(customTag)
                 }
-                .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Engine")
-                    Text(
-                        isOMLX
-                            ? String(localized: "Uses models already in oMLX, with no extra download")
-                            : String(localized: "Downloaded and run by Voice More")
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    Text("Model")
+                    if omlxMissing {
+                        Text("This model isn’t on oMLX")
+                            .font(.callout)
+                            .foregroundStyle(Color("StatusOrangeText"))
+                    }
                 }
             }
 
-            if isOMLX {
-                let customTag = "__custom_omlx_asr__"
-                let allOptions: [String] = {
-                    var list = omlxASRCandidates
-                    if !currentOMLXID.isEmpty && !list.contains(currentOMLXID) {
-                        list.insert(currentOMLXID, at: 0)
-                    }
-                    return list
-                }()
-                LabeledContent {
-                    Picker("Model", selection: Binding(
-                        get: { showCustomASRID ? customTag : currentOMLXID },
-                        set: { value in
-                            if value == customTag {
-                                showCustomASRID = true
-                            } else {
-                                showCustomASRID = false
-                                appState.updateSettings { $0.omlxASRModelID = value }
-                            }
-                        }
-                    )) {
-                        ForEach(allOptions, id: \.self) { modelID in
-                            Text(verbatim: shortDisplayName(modelID)).tag(modelID)
-                        }
-                        Divider()
-                        Text("Enter Model ID…").tag(customTag)
-                    }
+            if showCustomASRID || omlxMissing {
+                HStack(spacing: 10) {
+                    Text("Model ID")
+                        .frame(width: 96, alignment: .leading)
+                    TextField("", text: Binding(
+                        get: { appState.settings.omlxASRModelID },
+                        set: { id in appState.updateSettings { $0.omlxASRModelID = id } }
+                    ))
+                    .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                    .fixedSize()
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Model")
-                        if omlxMissing {
-                            Text("This model isn’t on oMLX")
-                                .font(.callout)
-                                .foregroundStyle(Color("StatusOrangeText"))
-                        }
-                    }
-                }
-
-                if showCustomASRID || omlxMissing {
-                    HStack(spacing: 10) {
-                        Text("Model ID")
-                            .frame(width: 96, alignment: .leading)
-                        TextField("", text: Binding(
-                            get: { appState.settings.omlxASRModelID },
-                            set: { id in appState.updateSettings { $0.omlxASRModelID = id } }
-                        ))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                    }
-                }
-            } else {
-                ForEach(ModelCatalog.asrPresets) { preset in
-                    builtInModelRow(
-                        preset: preset,
-                        isSelected: appState.settings.asrModelID == preset.id,
-                        isASR: true
-                    ) {
-                        showCustomASRID = false
-                        appState.updateSettings { $0.asrModelID = preset.id }
-                    }
-                }
-
-                if showCustomASRID || isCustomBuiltIn {
-                    HStack(spacing: 10) {
-                        Text("Model ID")
-                            .frame(width: 96, alignment: .leading)
-                        TextField("", text: Binding(
-                            get: { appState.settings.asrModelID },
-                            set: { id in appState.updateSettings { $0.asrModelID = id } }
-                        ), prompt: Text("Hugging Face model ID"))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                    }
-                } else {
-                    Button {
-                        showCustomASRID = true
-                    } label: {
-                        Text("Other Model…")
-                            .foregroundStyle(.tint)
-                    }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -1072,11 +956,16 @@ struct ModelsSettingsView: View {
     // MARK: - Polishing Section
 
     private var polishingSection: some View {
-        let isOMLX = appState.settings.llmBackend == .omlx
         let currentOMLXID = appState.settings.omlxLLMModelID
-        let omlxMissing = isOMLX && appState.omlxConnected && !currentOMLXID.isEmpty && !omlxLLMCandidates.contains(currentOMLXID)
-        let isCustomBuiltIn = !isOMLX && !ModelCatalog.llmPresets.contains(where: { $0.id == appState.settings.llmModelID })
-        let showEngineCaption = appState.settings.llmBackend != appState.settings.asrBackend
+        let omlxMissing = appState.omlxConnected && !currentOMLXID.isEmpty && !omlxLLMCandidates.contains(currentOMLXID)
+        let customTag = "__custom_omlx_llm__"
+        let allOptions: [String] = {
+            var list = omlxLLMCandidates
+            if !currentOMLXID.isEmpty && !list.contains(currentOMLXID) {
+                list.insert(currentOMLXID, at: 0)
+            }
+            return list
+        }()
 
         return Section("Polishing") {
             Toggle(isOn: Binding(
@@ -1096,114 +985,46 @@ struct ModelsSettingsView: View {
             }
 
             LabeledContent {
-                Picker("Engine", selection: Binding(
-                    get: { appState.settings.llmBackend },
-                    set: { backend in appState.updateSettings { $0.llmBackend = backend } }
+                Picker("Model", selection: Binding(
+                    get: { showCustomLLMID ? customTag : currentOMLXID },
+                    set: { value in
+                        if value == customTag {
+                            showCustomLLMID = true
+                        } else {
+                            showCustomLLMID = false
+                            appState.updateSettings { $0.omlxLLMModelID = value }
+                        }
+                    }
                 )) {
-                    Text("oMLX").tag(InferenceBackend.omlx)
-                    Text("Built-in").tag(InferenceBackend.localMLX)
+                    ForEach(allOptions, id: \.self) { modelID in
+                        Text(verbatim: shortDisplayName(modelID)).tag(modelID)
+                    }
+                    Divider()
+                    Text("Enter Model ID…").tag(customTag)
                 }
-                .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Engine")
-                    if showEngineCaption {
-                        Text(
-                            isOMLX
-                                ? String(localized: "Uses models already in oMLX, with no extra download")
-                                : String(localized: "Downloaded and run by Voice More")
-                        )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Text("Model")
+                    if omlxMissing {
+                        Text("This model isn’t on oMLX")
+                            .font(.callout)
+                            .foregroundStyle(Color("StatusOrangeText"))
                     }
                 }
             }
 
-            if isOMLX {
-                let customTag = "__custom_omlx_llm__"
-                let allOptions: [String] = {
-                    var list = omlxLLMCandidates
-                    if !currentOMLXID.isEmpty && !list.contains(currentOMLXID) {
-                        list.insert(currentOMLXID, at: 0)
-                    }
-                    return list
-                }()
-                LabeledContent {
-                    Picker("Model", selection: Binding(
-                        get: { showCustomLLMID ? customTag : currentOMLXID },
-                        set: { value in
-                            if value == customTag {
-                                showCustomLLMID = true
-                            } else {
-                                showCustomLLMID = false
-                                appState.updateSettings { $0.omlxLLMModelID = value }
-                            }
-                        }
-                    )) {
-                        ForEach(allOptions, id: \.self) { modelID in
-                            Text(verbatim: shortDisplayName(modelID)).tag(modelID)
-                        }
-                        Divider()
-                        Text("Enter Model ID…").tag(customTag)
-                    }
+            if showCustomLLMID || omlxMissing {
+                HStack(spacing: 10) {
+                    Text("Model ID")
+                        .frame(width: 96, alignment: .leading)
+                    TextField("", text: Binding(
+                        get: { appState.settings.omlxLLMModelID },
+                        set: { id in appState.updateSettings { $0.omlxLLMModelID = id } }
+                    ))
+                    .textFieldStyle(.roundedBorder)
                     .labelsHidden()
-                    .fixedSize()
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Model")
-                        if omlxMissing {
-                            Text("This model isn’t on oMLX")
-                                .font(.callout)
-                                .foregroundStyle(Color("StatusOrangeText"))
-                        }
-                    }
-                }
-
-                if showCustomLLMID || omlxMissing {
-                    HStack(spacing: 10) {
-                        Text("Model ID")
-                            .frame(width: 96, alignment: .leading)
-                        TextField("", text: Binding(
-                            get: { appState.settings.omlxLLMModelID },
-                            set: { id in appState.updateSettings { $0.omlxLLMModelID = id } }
-                        ))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                    }
-                }
-            } else {
-                ForEach(ModelCatalog.llmPresets) { preset in
-                    builtInModelRow(
-                        preset: preset,
-                        isSelected: appState.settings.llmModelID == preset.id,
-                        isASR: false
-                    ) {
-                        showCustomLLMID = false
-                        appState.updateSettings { $0.llmModelID = preset.id }
-                    }
-                }
-
-                if showCustomLLMID || isCustomBuiltIn {
-                    HStack(spacing: 10) {
-                        Text("Model ID")
-                            .frame(width: 96, alignment: .leading)
-                        TextField("", text: Binding(
-                            get: { appState.settings.llmModelID },
-                            set: { id in appState.updateSettings { $0.llmModelID = id } }
-                        ), prompt: Text("Hugging Face model ID"))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                    }
-                } else {
-                    Button {
-                        showCustomLLMID = true
-                    } label: {
-                        Text("Other Model…")
-                            .foregroundStyle(.tint)
-                    }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -1220,114 +1041,14 @@ struct ModelsSettingsView: View {
         }
     }
 
-    // MARK: - Loading & Storage Section
+    // MARK: - Startup Section
 
-    private var loadingAndStorageSection: some View {
-        let totalText = ByteCountFormatter.string(fromByteCount: managedTotalBytes, countStyle: .file)
-        let unusedText = ByteCountFormatter.string(fromByteCount: unusedManagedBytes, countStyle: .file)
-
-        return Section("Loading & Storage") {
+    private var startupSection: some View {
+        Section("Startup") {
             Toggle("Load Models at Launch", isOn: Binding(
                 get: { appState.settings.enableAutoPreload },
                 set: { val in appState.updateSettings { $0.enableAutoPreload = val } }
             ))
-
-            LabeledContent {
-                Button("Clean Up…") {
-                    showCleanUnusedAlert = true
-                }
-                .disabled(unusedManagedModels.isEmpty || appState.isModelCacheMutationBlocked)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Built-in models use \(totalText)"))
-                    Text(
-                        unusedManagedModels.isEmpty
-                            ? String(localized: "Nothing to clean up")
-                            : String(localized: "\(unusedText) not in use")
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                }
-            }
-        }
-    }
-
-    // MARK: - Built-in Model Row
-
-    private func builtInModelRow(
-        preset: ModelPreset,
-        isSelected: Bool,
-        isASR: Bool,
-        onSelect: @escaping () -> Void
-    ) -> some View {
-        let cached = cachedByID[preset.id]
-        let isDownloaded = cached != nil
-        let downloadProgress = appState.modelDownloadProgress[preset.id]
-        let sizeText = cached?.formattedSize ?? preset.sizeLabel
-
-        return HStack(spacing: 12) {
-            Button {
-                if isDownloaded || isSelected {
-                    onSelect()
-                }
-            } label: {
-                HStack(spacing: 11) {
-                    ZStack {
-                        Circle()
-                            .fill(isSelected ? Color.accentColor : Color.clear)
-                            .frame(width: 18, height: 18)
-                        if isSelected {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                        } else {
-                            Circle()
-                                .strokeBorder(Color.secondary.opacity(0.50), lineWidth: 1.5)
-                                .frame(width: 18, height: 18)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(preset.displayName)
-                            .foregroundStyle(.primary)
-                        Text(preset.subtitle)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if let downloadProgress {
-                ProgressView(value: downloadProgress)
-                    .progressViewStyle(.linear)
-                    .frame(width: 84)
-            } else if !isDownloaded {
-                Button("Download") {
-                    appState.downloadBuiltInModel(id: preset.id, isASR: isASR)
-                }
-                .controlSize(.small)
-            } else if !isSelected {
-                Button(role: .destructive) {
-                    modelPendingDeletion = (preset.id, preset.displayName, sizeText)
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .disabled(appState.isModelCacheMutationBlocked)
-                .help(String(localized: "Delete"))
-                .accessibilityLabel(String(localized: "Delete"))
-            }
-
-            Text(sizeText)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .frame(width: 56, alignment: .trailing)
         }
     }
 

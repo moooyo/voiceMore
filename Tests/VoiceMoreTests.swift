@@ -578,12 +578,12 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(session.insertedText, "")
     }
 
-    func testDefaultModelsAreQualityFirst() {
-        XCTAssertEqual(ModelCatalog.defaultASRID, "mlx-community/Qwen3-ASR-1.7B-8bit")
-        XCTAssertEqual(ModelCatalog.defaultLLMID, "mlx-community/Qwen3-8B-4bit")
-        XCTAssertEqual(AppSettings().asrModelID, "mlx-community/Qwen3-ASR-1.7B-8bit")
-        XCTAssertEqual(AppSettings().llmModelID, "mlx-community/Qwen3-8B-4bit")
-        XCTAssertEqual(ModelCatalog.llmPresets.first?.id, "mlx-community/Qwen3-8B-4bit")
+    func testDefaultOMLXModelsAreConfigured() {
+        XCTAssertEqual(ModelCatalog.defaultOMLXBaseURL, "http://127.0.0.1:8000")
+        XCTAssertEqual(ModelCatalog.defaultOMLXASRID, "mlx-community--Qwen3-ASR-1.7B-8bit")
+        XCTAssertEqual(ModelCatalog.defaultOMLXLLMID, "Qwen3.5-4B-8bit")
+        XCTAssertEqual(AppSettings().omlxASRModelID, ModelCatalog.defaultOMLXASRID)
+        XCTAssertEqual(AppSettings().omlxLLMModelID, ModelCatalog.defaultOMLXLLMID)
     }
 
     func testIMEBridgeIdentifiersFollowAppleTISConventions() {
@@ -670,8 +670,8 @@ final class VoiceMoreTests: XCTestCase {
         // Verify single- and multi-placeholder format strings match runtime lookup keys
         let modelName = "Qwen3-ASR"
         XCTAssertEqual(
-            String(localized: "Loading ASR (\(modelName))…", bundle: zhBundle),
-            "正在加载 ASR (Qwen3-ASR)…"
+            String(localized: "Connecting oMLX ASR (\(modelName))…", bundle: zhBundle),
+            "正在连接 oMLX 语音识别（Qwen3-ASR）…"
         )
         let asrMs = 320
         let llmMs = 240
@@ -805,71 +805,34 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(prompts.system.contains("Window title: voiceMore — Main"))
     }
 
-    func testModelCacheManagerScansMergesWithoutDoubleCountingSymlinksAndDeletesUnused() throws {
-        let fm = FileManager.default
-        let tempRoot = fm.temporaryDirectory.appendingPathComponent("VoiceMoreCacheTest-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: tempRoot) }
+    func testSileroVADEngineMatchesReferenceProbabilitiesOnSilenceAndFormants() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let vad = try SileroVADEngine.loadBundled(in: appBundle)
 
-        // Model A: standard HF hub dir with blob + snapshot symlink + companion metadata + mlx-audio mirror
-        let modelAHub = tempRoot.appendingPathComponent("models--mlx-community--Qwen3-8B-4bit", isDirectory: true)
-        let modelABlobs = modelAHub.appendingPathComponent("blobs", isDirectory: true)
-        let modelASnap = modelAHub.appendingPathComponent("snapshots/rev1", isDirectory: true)
-        let modelAMeta = tempRoot.appendingPathComponent(".metadata/models--mlx-community--Qwen3-8B-4bit", isDirectory: true)
-        let modelAMlxAudio = tempRoot.appendingPathComponent("mlx-audio/mlx-community_Qwen3-8B-4bit", isDirectory: true)
+        // 1. Silence frames match exact FP32 reference probabilities within 1e-4
+        let expectedSilence: [Float] = [0.012012, 0.007817, 0.005424, 0.004970]
+        var silenceState = SileroVADState.initial
+        let zeroFrame = [Float](repeating: 0, count: SileroVADEngine.frameSize)
+        for expected in expectedSilence {
+            let prob = try vad.feed(frame: zeroFrame, state: &silenceState)
+            XCTAssertEqual(prob, expected, accuracy: 1e-4)
+        }
 
-        try fm.createDirectory(at: modelABlobs, withIntermediateDirectories: true)
-        try fm.createDirectory(at: modelASnap, withIntermediateDirectories: true)
-        try fm.createDirectory(at: modelAMeta, withIntermediateDirectories: true)
-        try fm.createDirectory(at: modelAMlxAudio, withIntermediateDirectories: true)
-
-        let blobFile = modelABlobs.appendingPathComponent("weights.bin")
-        try Data(repeating: 0xAB, count: 16_384).write(to: blobFile)
-        try fm.createSymbolicLink(at: modelASnap.appendingPathComponent("model.safetensors"), withDestinationURL: blobFile)
-        try Data(repeating: 0xCD, count: 8_192).write(to: modelAMlxAudio.appendingPathComponent("config.bin"))
-
-        // Model B: unused Voice More preset model (should be removed by Clear Unused)
-        let modelBHub = tempRoot.appendingPathComponent("models--mlx-community--Qwen3-4B-4bit", isDirectory: true)
-        try fm.createDirectory(at: modelBHub, withIntermediateDirectories: true)
-        try Data(repeating: 0xEF, count: 4_096).write(to: modelBHub.appendingPathComponent("weights.bin"))
-
-        // Model C: unrelated third-party Hugging Face model (must NEVER be removed by Clear Unused)
-        let modelCHub = tempRoot.appendingPathComponent("models--meta-llama--Llama--3.3-70B", isDirectory: true)
-        try fm.createDirectory(at: modelCHub, withIntermediateDirectories: true)
-        try Data(repeating: 0x11, count: 4_096).write(to: modelCHub.appendingPathComponent("weights.bin"))
-
-        let scanned = ModelCacheManager.scanCachedModels(
-            roots: [tempRoot],
-            configuredIDs: ["mlx-community/Qwen3-8B-4bit"]
-        )
-        XCTAssertEqual(scanned.count, 3)
-
-        let qwen = try XCTUnwrap(scanned.first { $0.id == "mlx-community/Qwen3-8B-4bit" })
-        XCTAssertTrue(qwen.isVoiceMoreManaged)
-        // Must include hub + metadata + mlx-audio paths
-        XCTAssertEqual(qwen.paths.count, 3)
-        // Must not double-count the symlink inside snapshots/
-        let exactHubBlobSize = ModelCacheManager.directoryDiskUsage(at: modelAHub)
-        let directBlobOnly = ModelCacheManager.directoryDiskUsage(at: modelABlobs)
-        XCTAssertEqual(exactHubBlobSize, directBlobOnly)
-
-        // Repo names containing `--` must preserve `--` inside the repo portion
-        let llama = try XCTUnwrap(scanned.first { $0.id == "meta-llama/Llama--3.3-70B" })
-        XCTAssertFalse(llama.isVoiceMoreManaged)
-
-        // Clear Unused deletes unused Voice More model B while keeping active model A AND external model C
-        let freed = try ModelCacheManager.deleteUnusedModels(
-            from: scanned,
-            keeping: ["mlx-community/Qwen3-8B-4bit"]
-        )
-        XCTAssertGreaterThan(freed, 0)
-
-        let remaining = ModelCacheManager.scanCachedModels(
-            roots: [tempRoot],
-            configuredIDs: ["mlx-community/Qwen3-8B-4bit"]
-        )
-        XCTAssertEqual(Set(remaining.map(\.id)), ["mlx-community/Qwen3-8B-4bit", "meta-llama/Llama--3.3-70B"])
-        XCTAssertFalse(fm.fileExists(atPath: modelBHub.path))
-        XCTAssertTrue(fm.fileExists(atPath: modelCHub.path))
+        // 2. Deterministic multi-harmonic formant wave matches exact FP32 reference within 1e-4
+        let expectedFormant: [Float] = [0.046849, 0.079855, 0.023970, 0.016314, 0.010660, 0.007647]
+        var waveState = SileroVADState.initial
+        for (fi, expected) in expectedFormant.enumerated() {
+            let frame: [Float] = (0..<SileroVADEngine.frameSize).map { n in
+                let t = Double(fi * SileroVADEngine.frameSize + n) / 16_000.0
+                return Float(
+                    0.25 * sin(2 * .pi * 180 * t)
+                    + 0.15 * sin(2 * .pi * 540 * t)
+                    + 0.10 * sin(2 * .pi * 1260 * t)
+                )
+            }
+            let prob = try vad.feed(frame: frame, state: &waveState)
+            XCTAssertEqual(prob, expected, accuracy: 1e-4)
+        }
     }
 
     func testWave1ChineseLocalizationStringsResolve() throws {
@@ -1423,20 +1386,6 @@ final class VoiceMoreTests: XCTestCase {
         )
     }
 
-    func testSpeculativeDraftModelMappingMatchesCompatibleQwen3ModelsOnly() {
-        XCTAssertEqual(
-            ModelCatalog.draftModelID(for: "mlx-community/Qwen3-8B-4bit"),
-            ModelCatalog.defaultDraftLLMID
-        )
-        XCTAssertEqual(
-            ModelCatalog.draftModelID(for: "mlx-community/Qwen3-8B-6bit"),
-            ModelCatalog.defaultDraftLLMID
-        )
-        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3-4B-4bit"))
-        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3.5-4B-4bit"))
-        XCTAssertNil(ModelCatalog.draftModelID(for: "mlx-community/Qwen3.5-9B-6bit"))
-    }
-
     func testSilenceVerifiedInterimTailReuseSafetyPredicate() {
         // Safe: >=5 silence frames (160ms), zero new voiced frames, interim already saw >=3 silence frames (96ms)
         XCTAssertTrue(
@@ -1478,20 +1427,6 @@ final class VoiceMoreTests: XCTestCase {
                 lastInterimTrailingSilenceFrames: 1
             )
         )
-    }
-
-    func testQwen3DecodedTextParserStripsLanguagePrefix() {
-        let auto = LocalASREngine.parseQwen3DecodedText("language Chinese<asr_text>现在看一下输入法", forcedLanguage: nil)
-        XCTAssertEqual(auto.language, "Chinese")
-        XCTAssertEqual(auto.text, "现在看一下输入法")
-
-        let forced = LocalASREngine.parseQwen3DecodedText("  hello world  ", forcedLanguage: "English")
-        XCTAssertEqual(forced.language, "English")
-        XCTAssertEqual(forced.text, "hello world")
-
-        let fallback = LocalASREngine.parseQwen3DecodedText("plain text", forcedLanguage: nil)
-        XCTAssertEqual(fallback.language, "English")
-        XCTAssertEqual(fallback.text, "plain text")
     }
 
     func testStreamingVADTracksTrailingSilenceAndCommitsAt448msPause() {
@@ -1624,7 +1559,7 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(decoded.lastDistilledRecordCount, 25)
     }
 
-    func testOMLXURLNormalizationAndHFRepoMapping() {
+    func testOMLXURLNormalization() {
         XCTAssertEqual(
             OMLXClient.normalizedRootURL("http://127.0.0.1:8000/")?.absoluteString,
             "http://127.0.0.1:8000"
@@ -1635,12 +1570,6 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertNil(OMLXClient.normalizedRootURL("ftp://127.0.0.1:8000"))
         XCTAssertNil(OMLXClient.normalizedRootURL(""))
-
-        XCTAssertEqual(
-            OMLXClient.huggingFaceRepoID(fromOMLXModelID: "mlx-community--Qwen3-ASR-1.7B-8bit"),
-            "mlx-community/Qwen3-ASR-1.7B-8bit"
-        )
-        XCTAssertNil(OMLXClient.huggingFaceRepoID(fromOMLXModelID: "Qwen3.5-4B-8bit"))
     }
 
     func testOMLXWAVEncodingProducesValidPCM16HeaderAndSamples() {
@@ -1668,7 +1597,7 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(pcm[5], -32767)
     }
 
-    func testOMLXModelClassificationAndSettingsBackendSwitching() throws {
+    func testOMLXModelClassificationAndSettingsRoundTrip() throws {
         let qwenChat = OMLXModelInfo(id: "Qwen3.5-4B-8bit", modelType: "vlm")
         let qwenASR = OMLXModelInfo(id: "mlx-community--Qwen3-ASR-1.7B-8bit", modelType: "audio_stt")
         let vad = OMLXModelInfo(id: "mlx-community--silero-vad", modelType: "")
@@ -1685,15 +1614,13 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(decision.isASR)
 
         var settings = AppSettings()
-        XCTAssertEqual(settings.asrBackend, .omlx)
-        XCTAssertEqual(settings.llmBackend, .omlx)
-        XCTAssertEqual(settings.effectiveASRModelID, ModelCatalog.defaultOMLXASRID)
-        XCTAssertEqual(settings.effectiveLLMModelID, ModelCatalog.defaultOMLXLLMID)
+        XCTAssertEqual(settings.omlxBaseURL, ModelCatalog.defaultOMLXBaseURL)
+        XCTAssertEqual(settings.omlxASRModelID, ModelCatalog.defaultOMLXASRID)
+        XCTAssertEqual(settings.omlxLLMModelID, ModelCatalog.defaultOMLXLLMID)
 
-        settings.asrBackend = .localMLX
-        settings.llmBackend = .localMLX
-        XCTAssertEqual(settings.effectiveASRModelID, ModelCatalog.defaultASRID)
-        XCTAssertEqual(settings.effectiveLLMModelID, ModelCatalog.defaultLLMID)
+        settings.omlxBaseURL = "http://127.0.0.1:9000"
+        settings.omlxASRModelID = "custom-asr"
+        settings.omlxLLMModelID = "custom-llm"
 
         let data = try JSONEncoder().encode(settings)
         let restored = try JSONDecoder().decode(AppSettings.self, from: data)
@@ -1812,26 +1739,6 @@ final class VoiceMoreTests: XCTestCase {
                 break
             }
         }
-    }
-
-    func testLegacySettingsMigrationPreservesLocalMLXBackendForExistingUsers() throws {
-        // Legacy completed-onboarding user with no asrBackend / llmBackend keys -> stays .localMLX
-        let legacyJSON = #"{"hasCompletedOnboarding": true, "asrModelID": "mlx-community/Qwen3-ASR-1.7B-8bit"}"#
-        let legacy = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
-        XCTAssertEqual(legacy.asrBackend, .localMLX)
-        XCTAssertEqual(legacy.llmBackend, .localMLX)
-
-        // Independent per-key fallback: only asrBackend specified as omlx, llmBackend omitted -> llm stays .localMLX
-        let partialJSON = #"{"hasCompletedOnboarding": true, "asrBackend": "omlx"}"#
-        let partial = try JSONDecoder().decode(AppSettings.self, from: Data(partialJSON.utf8))
-        XCTAssertEqual(partial.asrBackend, .omlx)
-        XCTAssertEqual(partial.llmBackend, .localMLX)
-
-        // Brand-new user (hasCompletedOnboarding false) -> defaults to .omlx
-        let freshJSON = #"{"hasCompletedOnboarding": false}"#
-        let fresh = try JSONDecoder().decode(AppSettings.self, from: Data(freshJSON.utf8))
-        XCTAssertEqual(fresh.asrBackend, .omlx)
-        XCTAssertEqual(fresh.llmBackend, .omlx)
     }
 
     func testOMLXIsLocalAndUnrecognizedRecordingEviction() throws {
@@ -1961,32 +1868,20 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(narrowFrame.width - VoiceBarController.panelInset * 2, narrowPortrait.width)
     }
 
-    func testBenchmarkRunnerCLIFlagsResolveOMLXLocalAndHybridBackends() {
-        var base = AppSettings()
-        base.asrBackend = .localMLX
-        base.llmBackend = .localMLX
+    func testBenchmarkRunnerCLIFlagsResolveOMLXOverrides() {
+        let base = AppSettings()
 
-        let omlx = BenchmarkRunner.resolvedSettings(
-            from: base,
-            arguments: ["Voice More", "--benchmark", "--omlx", "--omlx-url", "http://127.0.0.1:9000"]
-        )
-        XCTAssertEqual(omlx.asrBackend, .omlx)
-        XCTAssertEqual(omlx.llmBackend, .omlx)
-        XCTAssertEqual(omlx.omlxBaseURL, "http://127.0.0.1:9000")
-
-        let hybrid = BenchmarkRunner.resolvedSettings(
+        let resolved = BenchmarkRunner.resolvedSettings(
             from: base,
             arguments: [
                 "Voice More", "--benchmark",
-                "--asr-backend", "omlx",
-                "--llm-backend", "local",
+                "--omlx-url", "http://127.0.0.1:9000",
                 "--asr", "custom-omlx-asr",
-                "--llm", "mlx-community/Qwen3-4B-4bit"
+                "--llm", "custom-omlx-llm"
             ]
         )
-        XCTAssertEqual(hybrid.asrBackend, .omlx)
-        XCTAssertEqual(hybrid.llmBackend, .localMLX)
-        XCTAssertEqual(hybrid.omlxASRModelID, "custom-omlx-asr")
-        XCTAssertEqual(hybrid.llmModelID, "mlx-community/Qwen3-4B-4bit")
+        XCTAssertEqual(resolved.omlxBaseURL, "http://127.0.0.1:9000")
+        XCTAssertEqual(resolved.omlxASRModelID, "custom-omlx-asr")
+        XCTAssertEqual(resolved.omlxLLMModelID, "custom-omlx-llm")
     }
 }

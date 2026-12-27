@@ -150,95 +150,10 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-struct ModelPreset: Identifiable, Hashable, Sendable {
-    let id: String
-    let displayName: String
-    let subtitle: String
-    let sizeLabel: String
-    let estimatedBytes: Int64
-}
-
 enum ModelCatalog {
-    static let defaultASRID = "mlx-community/Qwen3-ASR-1.7B-8bit"
-    static let defaultLLMID = "mlx-community/Qwen3-8B-4bit"
-    static let defaultDraftLLMID = "mlx-community/Qwen3-0.6B-4bit"
-    static let defaultVADID = "mlx-community/silero-vad"
     static let defaultOMLXBaseURL = OMLXClient.defaultBaseURL
     static let defaultOMLXASRID = "mlx-community--Qwen3-ASR-1.7B-8bit"
     static let defaultOMLXLLMID = "Qwen3.5-4B-8bit"
-
-    /// Returns a matching same-family lightweight draft model for speculative decoding
-    /// when running larger Qwen3 rewrite models (8B+), or nil when unsupported/unnecessary.
-    static func draftModelID(for llmModelID: String) -> String? {
-        let lower = llmModelID.lowercased()
-        // Qwen3.5 uses a different architecture/tokenizer than Qwen3-0.6B.
-        guard lower.contains("qwen3-"), !lower.contains("qwen3.5") else {
-            return nil
-        }
-        if lower.contains("8b") || lower.contains("14b") || lower.contains("32b") {
-            return defaultDraftLLMID
-        }
-        return nil
-    }
-
-    static var asrPresets: [ModelPreset] {
-        [
-            ModelPreset(
-                id: "mlx-community/Qwen3-ASR-1.7B-8bit",
-                displayName: String(localized: "model.qwen3asr17b8", defaultValue: "Qwen3-ASR 1.7B · 8-bit"),
-                subtitle: String(localized: "model.qwen3asr17b8.note", defaultValue: "Most accurate, Chinese/English & 22 dialects"),
-                sizeLabel: "2.2 GB",
-                estimatedBytes: 2_200_000_000
-            ),
-            ModelPreset(
-                id: "mlx-community/Qwen3-ASR-1.7B-4bit",
-                displayName: String(localized: "model.qwen3asr17b4", defaultValue: "Qwen3-ASR 1.7B · 4-bit"),
-                subtitle: String(localized: "model.qwen3asr17b4.note", defaultValue: "Balanced"),
-                sizeLabel: "1.2 GB",
-                estimatedBytes: 1_200_000_000
-            ),
-            ModelPreset(
-                id: "mlx-community/Qwen3-ASR-0.6B-8bit",
-                displayName: String(localized: "model.qwen3asr06b8", defaultValue: "Qwen3-ASR 0.6B · 8-bit"),
-                subtitle: String(localized: "model.qwen3asr06b8.note", defaultValue: "Fastest"),
-                sizeLabel: "0.9 GB",
-                estimatedBytes: 900_000_000
-            ),
-            ModelPreset(
-                id: "mlx-community/GLM-ASR-Nano-2512-4bit",
-                displayName: "GLM-ASR Nano",
-                subtitle: String(localized: "model.glmasr.note", defaultValue: "Great for quiet speech, supports Cantonese"),
-                sizeLabel: "1.1 GB",
-                estimatedBytes: 1_100_000_000
-            )
-        ]
-    }
-
-    static var llmPresets: [ModelPreset] {
-        [
-            ModelPreset(
-                id: "mlx-community/Qwen3-8B-4bit",
-                displayName: String(localized: "model.qwen38b4", defaultValue: "Qwen3 8B · 4-bit"),
-                subtitle: String(localized: "model.qwen38b4.note", defaultValue: "Recommended"),
-                sizeLabel: "4.8 GB",
-                estimatedBytes: 4_800_000_000
-            ),
-            ModelPreset(
-                id: "mlx-community/Qwen3-8B-6bit",
-                displayName: String(localized: "model.qwen38b6", defaultValue: "Qwen3 8B · 6-bit"),
-                subtitle: String(localized: "model.qwen38b6.note", defaultValue: "Highest quality, 48 GB+ RAM recommended"),
-                sizeLabel: "6.8 GB",
-                estimatedBytes: 6_800_000_000
-            ),
-            ModelPreset(
-                id: "mlx-community/Qwen3-4B-4bit",
-                displayName: String(localized: "model.qwen34b4", defaultValue: "Qwen3 4B · 4-bit"),
-                subtitle: String(localized: "model.qwen34b4.note", defaultValue: "Lowest latency"),
-                sizeLabel: "2.5 GB",
-                estimatedBytes: 2_500_000_000
-            )
-        ]
-    }
 }
 
 enum DictationMode: String, Codable, Sendable {
@@ -371,12 +286,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var translationShortcuts: [ShortcutBinding] = [.fnLeftShift]
     var translationTargetLanguages: [String] = TranslationCatalog.defaultTargetCodes
     var activeTranslationLanguageCode: String = TranslationCatalog.defaultActiveCode
-    var asrModelID: String = ModelCatalog.defaultASRID
-    var llmModelID: String = ModelCatalog.defaultLLMID
-    var vadModelID: String = ModelCatalog.defaultVADID
     var omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
-    var asrBackend: InferenceBackend = .omlx
-    var llmBackend: InferenceBackend = .omlx
     var omlxASRModelID: String = ModelCatalog.defaultOMLXASRID
     var omlxLLMModelID: String = ModelCatalog.defaultOMLXLLMID
     var enableStreamingVAD: Bool = true
@@ -407,14 +317,6 @@ struct AppSettings: Codable, Equatable, Sendable {
 
     var shouldSaveHistory: Bool {
         !incognitoMode && historyRetention != .never
-    }
-
-    var effectiveASRModelID: String {
-        asrBackend == .omlx ? omlxASRModelID : asrModelID
-    }
-
-    var effectiveLLMModelID: String {
-        llmBackend == .omlx ? omlxLLMModelID : llmModelID
     }
 
     var primaryDictationShortcutDisplay: String {
@@ -454,16 +356,9 @@ struct AppSettings: Codable, Equatable, Sendable {
         activeTranslationLanguageCode = try c.decodeIfPresent(String.self, forKey: .activeTranslationLanguageCode)
             ?? translationTargetLanguages.first
             ?? TranslationCatalog.defaultActiveCode
-        asrModelID = try c.decodeIfPresent(String.self, forKey: .asrModelID) ?? ModelCatalog.defaultASRID
-        llmModelID = try c.decodeIfPresent(String.self, forKey: .llmModelID) ?? ModelCatalog.defaultLLMID
-        vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID
-        let completedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
-        hasCompletedOnboarding = completedOnboarding
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         hideIMENotice = try c.decodeIfPresent(Bool.self, forKey: .hideIMENotice) ?? false
         omlxBaseURL = try c.decodeIfPresent(String.self, forKey: .omlxBaseURL) ?? ModelCatalog.defaultOMLXBaseURL
-        let legacyFallbackBackend: InferenceBackend = completedOnboarding ? .localMLX : .omlx
-        asrBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .asrBackend) ?? legacyFallbackBackend
-        llmBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .llmBackend) ?? legacyFallbackBackend
         omlxASRModelID = try c.decodeIfPresent(String.self, forKey: .omlxASRModelID) ?? ModelCatalog.defaultOMLXASRID
         omlxLLMModelID = try c.decodeIfPresent(String.self, forKey: .omlxLLMModelID) ?? ModelCatalog.defaultOMLXLLMID
         enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true

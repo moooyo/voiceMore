@@ -3,27 +3,6 @@ import OSLog
 
 private let omlxLogger = Logger(subsystem: "com.voicemore.app", category: "oMLX")
 
-enum InferenceBackend: String, CaseIterable, Codable, Identifiable, Sendable {
-    case omlx
-    case localMLX
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .omlx: String(localized: "Local oMLX Server")
-        case .localMLX: String(localized: "Built-in MLX")
-        }
-    }
-
-    var shortBadge: String {
-        switch self {
-        case .omlx: "oMLX"
-        case .localMLX: String(localized: "Built-in")
-        }
-    }
-}
-
 struct OMLXModelInfo: Identifiable, Hashable, Sendable {
     let id: String
     let modelType: String
@@ -124,22 +103,6 @@ struct OMLXClient: Sendable {
             return true
         }
         return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
-    }
-
-    /// Converts an oMLX Hugging Face cache model ID like `mlx-community--Qwen3-ASR-1.7B-8bit`
-    /// into canonical `org/repo` form so Model Cache Manager protects it from deletion.
-    static func huggingFaceRepoID(fromOMLXModelID id: String) -> String? {
-        if let sep = id.range(of: "--") {
-            let org = String(id[..<sep.lowerBound])
-            let repo = String(id[sep.upperBound...])
-            if !org.isEmpty && !repo.isEmpty {
-                return "\(org)/\(repo)"
-            }
-        }
-        if id.contains("/") {
-            return id
-        }
-        return nil
     }
 
     /// Encodes 16 kHz mono Float32 samples (`[-1, 1]`) as a standard 44-byte RIFF/WAVE Int16 buffer.

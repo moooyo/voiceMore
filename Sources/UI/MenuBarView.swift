@@ -27,7 +27,7 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: "Voice More")
                         .font(.body.weight(.semibold))
-                    StatusRowView(status: appState.appStatus, showProgressBar: false, dotSize: 7)
+                    StatusRowView(status: appState.appStatus, dotSize: 7)
                 }
 
                 Spacer(minLength: 4)

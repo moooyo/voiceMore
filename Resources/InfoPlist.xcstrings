@@ -22,13 +22,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice More records your voice for speech-to-text dictation using built-in on-device models or the oMLX server you configure."
+            "value" : "Voice More records your voice for speech-to-text dictation using the oMLX server you configure."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice More 会录制你的语音用于语音听写，并在本机内置模型或你配置的 oMLX 服务上完成识别。"
+            "value" : "Voice More 会录制你的语音用于语音听写，并在你配置的 oMLX 服务上完成识别。"
           }
         }
       }

@@ -302,37 +302,26 @@ struct ThinkingWaveBarsView: View {
 
 struct StatusRowView: View {
     let status: AppSystemStatus
-    var showProgressBar: Bool = true
     var dotSize: CGFloat = 7.5
 
     private var dotColor: Color {
         switch status.tone {
         case .ready: .green
         case .warning: .orange
-        case .progress: .accentColor
         case .neutral: .secondary
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: dotSize, height: dotSize)
-                Text(status.text)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .monospacedDigit()
-            }
-
-            if showProgressBar, let progress = status.downloadProgress {
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
-                    .controlSize(.mini)
-                    .tint(.accentColor)
-            }
+        HStack(spacing: 7) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: dotSize, height: dotSize)
+            Text(status.text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .monospacedDigit()
         }
     }
 }

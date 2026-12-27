@@ -467,7 +467,7 @@ struct HistoryView: View {
 
     private func unrecognizedCard(for rec: DictationRecord) -> some View {
         let isRetrying = appState.retryingHistoryID == rec.id
-        let isServerOffline = appState.settings.asrBackend == .omlx && !appState.omlxConnected
+        let isServerOffline = !appState.omlxConnected
 
         return GroupedCard {
             HStack(spacing: 12) {

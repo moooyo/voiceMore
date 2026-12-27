@@ -8,7 +8,7 @@
 
 ## Build, Test, and Benchmark
 
-- Requires full Xcode with Metal Toolchain (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
+- Requires Xcode (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`) and `xcodegen`. No external SwiftPM packages or Metal Toolchain are required.
 - Regenerate & build Release + install to `/Applications`: `./scripts/build.sh Release`
 - Run unit tests: `./scripts/test.sh`
-- Run headless local MLX benchmark (SileroVAD + Qwen3-ASR + Qwen3-8B): `"/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark`
+- Run headless oMLX benchmark (Bundled CPU SileroVAD + oMLX ASR + oMLX LLM): `"/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark`

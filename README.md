@@ -1,17 +1,18 @@
 # Voice More
 
-A native macOS AI voice dictation app built with Swift, SwiftUI Liquid Glass, and Apple Silicon MLX (running built-in on-device models or connecting to your oMLX server).
+A native macOS AI voice dictation app built with Swift, SwiftUI Liquid Glass, bundled CPU SileroVAD, and oMLX.
 
 ## Highlights
 
-- **On-device MLX or oMLX server**: Run speech recognition and LLM polishing locally on Apple Silicon via built-in MLX models or reuse models served by oMLX (with explicit warning whenever a non-localhost server address is configured).
+- **Powered by oMLX**: Connects directly to your local (or configured) oMLX server for speech recognition and LLM polishing with zero in-process MLX memory overhead (with an explicit warning whenever a non-localhost server address is configured).
+- **Bundled CPU SileroVAD**: Runs 16 kHz SileroVAD natively on CPU via Apple Accelerate for instant live speech segmentation and silence detection without GPU contention or external downloads.
 - **Left Fn (Globe) push-to-talk**:
   - Hold **Left Fn** to speak, release to polish and insert at cursor.
   - Double-tap **Left Fn** to lock hands-free continuous dictation; tap again to commit.
   - Automatic combo-key guard (`Fn + Delete`, `Fn + Arrows`, `Fn + F1–F12`) and `Esc` to cancel.
-- **Two-stage local MLX pipeline (Quality-first defaults)**:
-  - **ASR**: `mlx-community/Qwen3-ASR-1.7B-8bit` (30 languages + 22 Chinese dialects, auto ZH/EN detection, personal vocabulary context injection).
-  - **Rewrite LLM**: `mlx-community/Qwen3-8B-4bit` (non-thinking mode for high-accuracy filler removal, self-correction resolution, and formatting; `Qwen3-4B` also available for lower latency).
+- **Two-stage dictation pipeline**:
+  - **ASR**: Configurable oMLX speech-to-text model (default `mlx-community--Qwen3-ASR-1.7B-8bit`) with personal vocabulary context injection and live type-as-you-speak cursor drafts.
+  - **Rewrite LLM**: Configurable oMLX chat model (default `Qwen3.5-4B-8bit`) for filler removal, self-correction resolution, translation, and inline selection editing.
 - **App-aware tone & inline selection editing**:
   - Detects the active app (`Chat`, `Email`, `Code`, `Docs`, `General`) with customizable per-app rules.
   - Select text in any app, hold Left Fn, and speak an editing instruction (e.g. shorten, translate, adjust tone) to replace it inline.
@@ -20,7 +21,7 @@ A native macOS AI voice dictation app built with Swift, SwiftUI Liquid Glass, an
 
 ## Build & Install
 
-Requires Apple Silicon Mac, macOS 26+, Xcode (with Metal Toolchain), `xcodegen`, and a local `Apple Development` signing certificate so macOS TCC permissions persist across rebuilds.
+Requires macOS 26+, Xcode, `xcodegen`, a local `Apple Development` signing certificate so macOS TCC permissions persist across rebuilds, and a running oMLX server (default `http://127.0.0.1:8000`).
 
 ```bash
 ./scripts/build.sh Release
@@ -33,7 +34,7 @@ Run unit tests:
 ./scripts/test.sh
 ```
 
-Run local MLX end-to-end latency benchmark:
+Run headless oMLX end-to-end latency benchmark:
 
 ```bash
 "/Applications/Voice More.app/Contents/MacOS/Voice More" --benchmark

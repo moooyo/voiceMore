@@ -76,7 +76,7 @@ struct OverviewView: View {
                 action: { PermissionManager.requestInputMonitoring() }
             )
         }
-        if appState.usesOMLX && !appState.omlxConnected {
+        if !appState.omlxConnected {
             return .omlxOffline
         }
         if appState.settings.enableLiveCursorDraft
@@ -153,17 +153,12 @@ struct OverviewView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Can’t reach oMLX")
                             .font(.body.weight(.semibold))
-                        Text(
-                            appState.settings.asrBackend == .omlx
-                                ? String(localized: "Dictation isn’t available. Check that oMLX is running, or switch to built-in models.")
-                                : String(localized: "Polishing, translation, and editing aren’t available. Check that oMLX is running, or switch to built-in models.")
-                        )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        Text("Dictation and polishing require oMLX. Check that it’s running, then reconnect.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Use Built-in…") {
-                        appState.switchBothEnginesToBuiltIn()
+                    Button("Open Settings…") {
                         appState.navigate(to: .models)
                     }
                     Button(appState.isCheckingOMLX ? String(localized: "Connecting…") : String(localized: "Reconnect")) {
