@@ -88,7 +88,8 @@ final class DatabaseStore: @unchecked Sendable {
             asr_ms INTEGER NOT NULL,
             llm_ms INTEGER NOT NULL,
             audio_duration_s REAL NOT NULL,
-            audio_file TEXT NOT NULL DEFAULT ''
+            audio_file TEXT NOT NULL DEFAULT '',
+            target_language TEXT NOT NULL DEFAULT ''
         );
 
         CREATE INDEX IF NOT EXISTS idx_history_created_at ON dictation_history(created_at DESC);
@@ -99,6 +100,7 @@ final class DatabaseStore: @unchecked Sendable {
         try ensureColumn(table: "dictionary_entries", column: "source", definition: "TEXT NOT NULL DEFAULT 'manual'")
         try ensureColumn(table: "dictionary_entries", column: "category", definition: "TEXT NOT NULL DEFAULT ''")
         try ensureColumn(table: "dictation_history", column: "audio_file", definition: "TEXT NOT NULL DEFAULT ''")
+        try ensureColumn(table: "dictation_history", column: "target_language", definition: "TEXT NOT NULL DEFAULT ''")
     }
 
     private func ensureColumn(table: String, column: String, definition: String) throws {
@@ -341,6 +343,7 @@ final class DatabaseStore: @unchecked Sendable {
         llmMs: Int,
         audioDurationSeconds: Double,
         audioFile: String = "",
+        targetLanguage: String = "",
         createdAt: Date = Date()
     ) throws -> DictationRecord {
         try queue.sync {
@@ -348,8 +351,8 @@ final class DatabaseStore: @unchecked Sendable {
             INSERT INTO dictation_history (
                 created_at, app_name, bundle_id, mode,
                 raw_transcript, final_text, selected_text,
-                asr_ms, llm_ms, audio_duration_s, audio_file
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                asr_ms, llm_ms, audio_duration_s, audio_file, target_language
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -368,6 +371,7 @@ final class DatabaseStore: @unchecked Sendable {
             sqlite3_bind_int(stmt, 9, Int32(llmMs))
             sqlite3_bind_double(stmt, 10, audioDurationSeconds)
             sqlite3_bind_text(stmt, 11, audioFile, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 12, targetLanguage, -1, sqliteTransient)
 
             guard sqlite3_step(stmt) == SQLITE_DONE else {
                 throw DatabaseError.executeFailed(lastErrorMessage())
@@ -385,7 +389,8 @@ final class DatabaseStore: @unchecked Sendable {
                 asrMs: asrMs,
                 llmMs: llmMs,
                 audioDurationSeconds: audioDurationSeconds,
-                audioFile: audioFile
+                audioFile: audioFile,
+                targetLanguage: targetLanguage
             )
         }
     }
@@ -426,7 +431,7 @@ final class DatabaseStore: @unchecked Sendable {
             let sql = """
             SELECT id, created_at, app_name, bundle_id, mode,
                    raw_transcript, final_text, selected_text,
-                   asr_ms, llm_ms, audio_duration_s, audio_file
+                   asr_ms, llm_ms, audio_duration_s, audio_file, target_language
             FROM dictation_history
             ORDER BY created_at DESC, id DESC
             LIMIT ?
@@ -452,7 +457,58 @@ final class DatabaseStore: @unchecked Sendable {
                     asrMs: Int(sqlite3_column_int(stmt, 8)),
                     llmMs: Int(sqlite3_column_int(stmt, 9)),
                     audioDurationSeconds: sqlite3_column_double(stmt, 10),
-                    audioFile: columnText(stmt, 11)
+                    audioFile: columnText(stmt, 11),
+                    targetLanguage: columnText(stmt, 12)
+                ))
+            }
+            return results
+        }
+    }
+
+    struct AnalyticsHistoryRow: Sendable {
+        let createdAt: Date
+        let finalText: String
+        let audioDurationSeconds: Double
+        let appName: String
+        let bundleID: String
+    }
+
+    /// Lightweight query fetching analytics fields without a 500-row cap, skipping unrecognized empty recordings.
+    func listHistoryForAnalytics(since cutoff: Date? = nil) throws -> [AnalyticsHistoryRow] {
+        try queue.sync {
+            let sql: String
+            if cutoff != nil {
+                sql = """
+                SELECT created_at, final_text, audio_duration_s, app_name, bundle_id
+                FROM dictation_history
+                WHERE created_at >= ? AND final_text != ''
+                ORDER BY created_at DESC
+                """
+            } else {
+                sql = """
+                SELECT created_at, final_text, audio_duration_s, app_name, bundle_id
+                FROM dictation_history
+                WHERE final_text != ''
+                ORDER BY created_at DESC
+                """
+            }
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw DatabaseError.prepareFailed(lastErrorMessage())
+            }
+            defer { sqlite3_finalize(stmt) }
+            if let cutoff {
+                sqlite3_bind_double(stmt, 1, cutoff.timeIntervalSince1970)
+            }
+
+            var results: [AnalyticsHistoryRow] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                results.append(AnalyticsHistoryRow(
+                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
+                    finalText: columnText(stmt, 1),
+                    audioDurationSeconds: sqlite3_column_double(stmt, 2),
+                    appName: columnText(stmt, 3),
+                    bundleID: columnText(stmt, 4)
                 ))
             }
             return results
@@ -494,6 +550,16 @@ final class DatabaseStore: @unchecked Sendable {
                     guard sqlite3_step(stmt) == SQLITE_DONE else {
                         throw DatabaseError.executeFailed(lastErrorMessage())
                     }
+                }
+                // Drop unrecognized recordings whose audio file has been evicted (neither text nor audio remains).
+                guard sqlite3_exec(
+                    db,
+                    "DELETE FROM dictation_history WHERE raw_transcript = '' AND final_text = '' AND audio_file = '';",
+                    nil,
+                    nil,
+                    nil
+                ) == SQLITE_OK else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
                 }
                 try commitLocked()
             } catch {

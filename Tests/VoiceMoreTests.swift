@@ -649,15 +649,15 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "General & Privacy", value: nil, table: "Localizable"),
-            "常规与隐私"
+            "通用与隐私"
         )
         XCTAssertEqual(
-            zhBundle.localizedString(forKey: "Hotkeys & Translation", value: nil, table: "Localizable"),
+            zhBundle.localizedString(forKey: "Shortcuts & Translation", value: nil, table: "Localizable"),
             "快捷键与翻译"
         )
         XCTAssertEqual(
-            zhBundle.localizedString(forKey: "Input & Injection", value: nil, table: "Localizable"),
-            "输入与注入"
+            zhBundle.localizedString(forKey: "Input", value: nil, table: "Localizable"),
+            "输入"
         )
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "AI Models", value: nil, table: "Localizable"),
@@ -697,7 +697,7 @@ final class VoiceMoreTests: XCTestCase {
             value: nil,
             table: "InfoPlist"
         )
-        XCTAssertTrue(micUsageZh.contains("本地录制语音"), "Unexpected zh-Hans mic usage: \(micUsageZh)")
+        XCTAssertTrue(micUsageZh.contains("录制你的语音"), "Unexpected zh-Hans mic usage: \(micUsageZh)")
 
         let appleEventsZh = zhBundle.localizedString(
             forKey: "NSAppleEventsUsageDescription",
@@ -1698,5 +1698,176 @@ final class VoiceMoreTests: XCTestCase {
         let data = try JSONEncoder().encode(settings)
         let restored = try JSONDecoder().decode(AppSettings.self, from: data)
         XCTAssertEqual(restored, settings)
+    }
+
+    // MARK: - Redesign: Daily Words, TranscriptDiff, Upgrade Migration, Local Address & Unrecognized Recordings
+
+    func testDailyWordsCoversEmptyCrossMidnightMissingDaysAndOver500Records() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 0, minute: 10))!
+        let justBeforeMidnight = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 23, minute: 55))!
+        let fourDaysAgo = cal.date(byAdding: .day, value: -4, to: now)!
+
+        // Empty records still produce continuous zero-filled days
+        let empty7 = UsageAnalytics.dailyWords(from: [], days: 7, now: now, calendar: cal)
+        XCTAssertEqual(empty7.count, 7)
+        XCTAssertTrue(empty7.allSatisfy { $0.words == 0 })
+
+        // Cross-midnight & missing intermediate days
+        let sampleRecords = [
+            DictationRecord(
+                id: 1, createdAt: now, appName: "Notes", bundleID: "com.apple.Notes",
+                mode: .dictation, rawTranscript: "今天测试", finalText: "今天测试",
+                selectedText: "", asrMs: 100, llmMs: 100, audioDurationSeconds: 1.0
+            ),
+            DictationRecord(
+                id: 2, createdAt: justBeforeMidnight, appName: "Notes", bundleID: "com.apple.Notes",
+                mode: .dictation, rawTranscript: "昨天", finalText: "昨天",
+                selectedText: "", asrMs: 100, llmMs: 100, audioDurationSeconds: 1.0
+            ),
+            DictationRecord(
+                id: 3, createdAt: fourDaysAgo, appName: "Notes", bundleID: "com.apple.Notes",
+                mode: .dictation, rawTranscript: "hello world", finalText: "hello world",
+                selectedText: "", asrMs: 100, llmMs: 100, audioDurationSeconds: 1.0
+            ),
+            // Unrecognized recording must be skipped
+            DictationRecord(
+                id: 4, createdAt: now, appName: "Mail", bundleID: "com.apple.mail",
+                mode: .dictation, rawTranscript: "", finalText: "",
+                selectedText: "", asrMs: 0, llmMs: 0, audioDurationSeconds: 12.0, audioFile: "lost.m4a"
+            )
+        ]
+        let daily7 = UsageAnalytics.dailyWords(from: sampleRecords, days: 7, now: now, calendar: cal)
+        XCTAssertEqual(daily7.count, 7)
+        XCTAssertEqual(daily7[6].words, 4) // Dec 27
+        XCTAssertEqual(daily7[5].words, 2) // Dec 26 (just before midnight)
+        XCTAssertEqual(daily7[4].words, 0) // Dec 25 (missing gap)
+        XCTAssertEqual(daily7[3].words, 0) // Dec 24 (missing gap)
+        XCTAssertEqual(daily7[2].words, 2) // Dec 23
+
+        // > 500 records via SQLite analytics query (no 500-row cap)
+        let dbURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoiceMoreAnalytics600-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: dbURL) }
+        let db = try DatabaseStore(path: dbURL.path)
+        for i in 0..<620 {
+            let ts = cal.date(byAdding: .minute, value: -i * 30, to: now)!
+            try db.appendHistory(
+                appName: "Slack",
+                bundleID: "com.tinyspeck.slackmacgap",
+                mode: .dictation,
+                rawTranscript: "测试",
+                finalText: "测试",
+                selectedText: "",
+                asrMs: 100,
+                llmMs: 100,
+                audioDurationSeconds: 1.0,
+                audioFile: "",
+                targetLanguage: "",
+                createdAt: ts
+            )
+        }
+        let rows = try db.listHistoryForAnalytics()
+        XCTAssertEqual(rows.count, 620)
+        let stats = UsageAnalytics.compute(fromRows: rows, now: now, calendar: cal)
+        XCTAssertEqual(stats.totalWords, 1240)
+        XCTAssertEqual(stats.dailyWords30.reduce(0) { $0 + $1.words }, 1240)
+    }
+
+    func testTranscriptDiffCoversChineseMixedEnglishFullEditsAndNewlines() {
+        // Identical
+        XCTAssertEqual(TranscriptDiff.compare(raw: "今天天气不错", final: "今天天气不错"), [.same("今天天气不错")])
+        // Full delete
+        XCTAssertEqual(TranscriptDiff.compare(raw: "多余内容", final: ""), [.removed("多余内容")])
+        // Full add
+        XCTAssertEqual(TranscriptDiff.compare(raw: "", final: "新增内容"), [.added("新增内容")])
+
+        // Pure Chinese edit
+        let zhDiff = TranscriptDiff.compare(
+            raw: "嗯明天周三哦不对周四下午三点开会",
+            final: "周四下午三点开会。"
+        )
+        XCTAssertTrue(zhDiff.contains(where: { if case .removed(let t) = $0 { return t.contains("周三") }; return false }))
+        XCTAssertTrue(zhDiff.contains(where: { if case .same(let t) = $0 { return t.contains("周四下午三点开会") }; return false }))
+        XCTAssertTrue(zhDiff.contains(.added("。")))
+
+        // Mixed CJK + English
+        let mixedDiff = TranscriptDiff.compare(
+            raw: "voice more 的启动时间目前是两秒",
+            final: "VoiceMore 的启动时间目前在两秒。"
+        )
+        XCTAssertTrue(mixedDiff.contains(where: { if case .added(let t) = $0 { return t.contains("VoiceMore") }; return false }))
+
+        // Newlines are emitted as plain .same, never highlighted as .added/.removed
+        let nlDiff = TranscriptDiff.compare(
+            raw: "第一条苹果第二条香蕉",
+            final: "1. 苹果\n2. 香蕉"
+        )
+        for piece in nlDiff {
+            switch piece {
+            case .added(let t), .removed(let t):
+                XCTAssertFalse(t.contains("\n"), "Newline must not be highlighted in diff: \(piece)")
+            case .same:
+                break
+            }
+        }
+    }
+
+    func testLegacySettingsMigrationPreservesLocalMLXBackendForExistingUsers() throws {
+        // Legacy completed-onboarding user with no asrBackend / llmBackend keys -> stays .localMLX
+        let legacyJSON = #"{"hasCompletedOnboarding": true, "asrModelID": "mlx-community/Qwen3-ASR-1.7B-8bit"}"#
+        let legacy = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(legacy.asrBackend, .localMLX)
+        XCTAssertEqual(legacy.llmBackend, .localMLX)
+
+        // Independent per-key fallback: only asrBackend specified as omlx, llmBackend omitted -> llm stays .localMLX
+        let partialJSON = #"{"hasCompletedOnboarding": true, "asrBackend": "omlx"}"#
+        let partial = try JSONDecoder().decode(AppSettings.self, from: Data(partialJSON.utf8))
+        XCTAssertEqual(partial.asrBackend, .omlx)
+        XCTAssertEqual(partial.llmBackend, .localMLX)
+
+        // Brand-new user (hasCompletedOnboarding false) -> defaults to .omlx
+        let freshJSON = #"{"hasCompletedOnboarding": false}"#
+        let fresh = try JSONDecoder().decode(AppSettings.self, from: Data(freshJSON.utf8))
+        XCTAssertEqual(fresh.asrBackend, .omlx)
+        XCTAssertEqual(fresh.llmBackend, .omlx)
+    }
+
+    func testOMLXIsLocalAndUnrecognizedRecordingEviction() throws {
+        XCTAssertTrue(OMLXClient.isLocal("http://127.0.0.1:8000"))
+        XCTAssertTrue(OMLXClient.isLocal("http://localhost:8000/v1"))
+        XCTAssertTrue(OMLXClient.isLocal("http://[::1]:8000"))
+        XCTAssertFalse(OMLXClient.isLocal("http://192.168.1.42:8000"))
+        XCTAssertFalse(OMLXClient.isLocal("https://mlx.example.com"))
+
+        let dbURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoiceMoreUnrec-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: dbURL) }
+        let db = try DatabaseStore(path: dbURL.path)
+
+        let unrec = try db.appendHistory(
+            appName: "Mail", bundleID: "com.apple.mail", mode: .dictation,
+            rawTranscript: "", finalText: "", selectedText: "",
+            asrMs: 0, llmMs: 0, audioDurationSeconds: 5.0, audioFile: "orphan.m4a"
+        )
+        let trans = try db.appendHistory(
+            appName: "Slack", bundleID: "com.tinyspeck.slackmacgap", mode: .translation,
+            rawTranscript: "你好", finalText: "Hello", selectedText: "",
+            asrMs: 120, llmMs: 240, audioDurationSeconds: 2.0, audioFile: "ok.m4a", targetLanguage: "en"
+        )
+        XCTAssertTrue(unrec.isUnrecognized)
+        XCTAssertFalse(trans.isUnrecognized)
+
+        let listedBefore = try db.listHistory()
+        XCTAssertEqual(listedBefore.count, 2)
+        XCTAssertEqual(listedBefore.first(where: { $0.id == trans.id })?.targetLanguage, "en")
+
+        // Evicting orphan.m4a removes the unrecognized row completely while keeping ok.m4a's text row
+        try db.clearAudioFileReferences(["orphan.m4a", "ok.m4a"])
+        let listedAfter = try db.listHistory()
+        XCTAssertEqual(listedAfter.count, 1)
+        XCTAssertEqual(listedAfter.first?.id, trans.id)
+        XCTAssertEqual(listedAfter.first?.audioFile, "")
     }
 }

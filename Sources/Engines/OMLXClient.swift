@@ -118,6 +118,14 @@ struct OMLXClient: Sendable {
         return url
     }
 
+    /// Returns true when the URL targets the local machine (`127.0.0.1`, `localhost`, or `::1`).
+    static func isLocal(_ raw: String) -> Bool {
+        guard let host = normalizedRootURL(raw)?.host?.lowercased() else {
+            return true
+        }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+    }
+
     /// Converts an oMLX Hugging Face cache model ID like `mlx-community--Qwen3-ASR-1.7B-8bit`
     /// into canonical `org/repo` form so Model Cache Manager protects it from deletion.
     static func huggingFaceRepoID(fromOMLXModelID id: String) -> String? {

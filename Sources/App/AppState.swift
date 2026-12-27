@@ -1,6 +1,72 @@
 import AppKit
 import Foundation
 import Observation
+import OSLog
+
+private let appLogger = Logger(subsystem: "com.voicemore.app", category: "Pipeline")
+
+enum DashboardTab: String, CaseIterable, Identifiable, Sendable {
+    case overview = "Overview"
+    case history = "History"
+    case dictionary = "Dictionary"
+    case appStyles = "Writing Style"
+    case general = "General & Privacy"
+    case audio = "Audio"
+    case hotkeys = "Shortcuts & Translation"
+    case input = "Input"
+    case models = "AI Models"
+
+    static let workspaceTabs: [DashboardTab] = [.overview, .history, .dictionary, .appStyles]
+    static let settingsTabs: [DashboardTab] = [.general, .audio, .hotkeys, .input, .models]
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: String(localized: "Overview")
+        case .history: String(localized: "History")
+        case .dictionary: String(localized: "Dictionary")
+        case .appStyles: String(localized: "Writing Style")
+        case .general: String(localized: "General & Privacy")
+        case .audio: String(localized: "Audio")
+        case .hotkeys: String(localized: "Shortcuts & Translation")
+        case .input: String(localized: "Input")
+        case .models: String(localized: "AI Models")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .overview: "waveform"
+        case .history: "clock"
+        case .dictionary: "character.book.closed"
+        case .appStyles: "pencil.line"
+        case .general: "gearshape"
+        case .audio: "mic"
+        case .hotkeys: "keyboard"
+        case .input: "character.cursor.ibeam"
+        case .models: "cube"
+        }
+    }
+}
+
+enum HistoryModeFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case dictation
+    case translation
+    case selectionEdit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .dictation: String(localized: "history.filter.dictation", defaultValue: "Dictation")
+        case .translation: String(localized: "history.filter.translation", defaultValue: "Translation")
+        case .selectionEdit: String(localized: "Edit")
+        }
+    }
+}
 
 enum PipelinePhase: Equatable, Sendable {
     case idle
@@ -10,7 +76,9 @@ enum PipelinePhase: Equatable, Sendable {
     case rewriting
     case selectionPreview
     case completed(String)
-    case error(String)
+    case copied(String)
+    case keptRaw(final: String)
+    case error(String, fix: DashboardTab?)
 
     var isBusy: Bool {
         switch self {
@@ -20,14 +88,57 @@ enum PipelinePhase: Equatable, Sendable {
     }
 }
 
+struct AppSystemStatus: Equatable, Sendable {
+    enum Tone: Equatable, Sendable {
+        case ready
+        case warning
+        case progress
+        case neutral
+    }
+
+    let tone: Tone
+    let text: String
+    let downloadProgress: Double?
+}
+
+struct AppToast: Identifiable {
+    let id = UUID()
+    let text: String
+    let undo: (() -> Void)?
+}
+
+enum OnboardingModelState: Equatable, Sendable {
+    case checking
+    case foundOMLX
+    case downloadingBuiltIn(progress: Double, downloadedGB: Double, totalGB: Double)
+    case readyBuiltIn
+}
+
 @MainActor
 @Observable
 final class AppState {
     var settings: AppSettings
     var permissions: PermissionStatus = PermissionManager.currentStatus()
     var imeStatus: IMEInstallStatus = InputSourceSwitcher.status()
-    var phase: PipelinePhase = .idle
+    var phase: PipelinePhase = .idle {
+        didSet {
+            if phase != oldValue {
+                announcePhaseChangeIfNeeded(phase)
+            }
+        }
+    }
     var isHotkeyActive: Bool = false
+
+    // Main window navigation & shared UI state
+    var selectedTab: DashboardTab = .overview
+    var historyModeFilter: HistoryModeFilter = .all
+    var historySearchText: String = ""
+    var selectedHistoryID: Int64?
+    var toast: AppToast?
+    var showOnboardingWizard: Bool = false
+    var onboardingModelState: OnboardingModelState = .checking
+    var openDashboardWindow: (() -> Void)?
+    var openOnboardingWindow: (() -> Void)?
 
     var asrLoaded: Bool = false
     var vadLoaded: Bool = false
@@ -35,13 +146,16 @@ final class AppState {
     var isLoadingModels: Bool = false
     var modelStatusMessage: String = String(localized: "Models not loaded")
     var llmDownloadProgress: Double = 0
+    var asrDownloadProgress: Double = 0
+    var modelDownloadProgress: [String: Double] = [:]
 
-    var waveformLevels: [Float] = Array(repeating: 0.08, count: 16)
+    var waveformLevels: [Float] = Array(repeating: 0.08, count: 17)
     var activeContext: CapturedContext?
     var selectionEditSession: SelectionEditSession?
     var liveSegmentCount: Int = 0
     var livePreviewText: String = ""
     var isLiveCursorDraftActive: Bool = false
+    var isVoiceBarHovered: Bool = false
 
     var configuredTranslationLanguages: [TranslationLanguage] {
         TranslationCatalog.languages(forCodes: settings.translationTargetLanguages)
@@ -68,14 +182,90 @@ final class AppState {
     var retryingHistoryID: Int64?
     var audioArchiveBytes: Int64 = 0
     var usageStats: UsageStatistics = .empty
-    var showOnboardingWizard: Bool = false
     let audioPlayback = AudioPlaybackController()
 
     var dictionaryEntries: [DictionaryEntry] = []
     var appStyleRules: [AppStyleRule] = []
     var historyRecords: [DictationRecord] = []
 
+    /// Pending soft-deleted IDs kept invisible until their 5-second undo window commits.
+    var pendingDeletedHistoryIDs: Set<Int64> = []
+    var pendingDeletedDictionaryIDs: Set<Int64> = []
+
     var lastError: String?
+
+    var visibleHistoryRecords: [DictationRecord] {
+        if pendingDeletedHistoryIDs.isEmpty { return historyRecords }
+        return historyRecords.filter { !pendingDeletedHistoryIDs.contains($0.id) }
+    }
+
+    var visibleDictionaryEntries: [DictionaryEntry] {
+        if pendingDeletedDictionaryIDs.isEmpty { return dictionaryEntries }
+        return dictionaryEntries.filter { !pendingDeletedDictionaryIDs.contains($0.id) }
+    }
+
+    var usesOMLX: Bool {
+        settings.asrBackend == .omlx || settings.llmBackend == .omlx
+    }
+
+    var isOMLXAddressLocal: Bool {
+        OMLXClient.isLocal(settings.omlxBaseURL)
+    }
+
+    var activeDownloadFraction: Double? {
+        if !modelDownloadProgress.isEmpty {
+            let values = modelDownloadProgress.values
+            let avg = values.reduce(0, +) / Double(values.count)
+            return min(max(avg, 0), 1)
+        }
+        if case .downloadingBuiltIn(let progress, _, _) = onboardingModelState {
+            return min(max(progress, 0), 1)
+        }
+        return nil
+    }
+
+    /// Single source of truth for the sidebar footer and menu bar panel status row.
+    var appStatus: AppSystemStatus {
+        if !permissions.allGranted {
+            return AppSystemStatus(
+                tone: .warning,
+                text: String(localized: "Permission needed"),
+                downloadProgress: nil
+            )
+        }
+        if let progress = activeDownloadFraction {
+            let pct = Int((progress * 100).rounded())
+            return AppSystemStatus(
+                tone: .progress,
+                text: String(localized: "Downloading models \(pct)%"),
+                downloadProgress: progress
+            )
+        }
+        if usesOMLX {
+            if isCheckingOMLX && !omlxConnected {
+                return AppSystemStatus(
+                    tone: .neutral,
+                    text: String(localized: "Connecting to oMLX"),
+                    downloadProgress: nil
+                )
+            }
+            if !omlxConnected {
+                return AppSystemStatus(
+                    tone: .warning,
+                    text: String(localized: "oMLX offline"),
+                    downloadProgress: nil
+                )
+            }
+        }
+        let isLocalOnly = !usesOMLX || isOMLXAddressLocal
+        return AppSystemStatus(
+            tone: .ready,
+            text: isLocalOnly
+                ? String(localized: "Ready · On This Mac")
+                : String(localized: "Ready"),
+            downloadProgress: nil
+        )
+    }
 
     private let database: DatabaseStore?
     private let audioArchive: AudioArchiveStore?
@@ -87,9 +277,13 @@ final class AppState {
     private let omlxClient = OMLXClient()
     private var hotkeyMonitor: HotkeyMonitor?
     private var deviceObserver: AudioDeviceObserver?
-    private let capsuleController = FloatingCapsuleController()
+    let capsuleController = VoiceBarController()
     private var dismissTask: Task<Void, Never>?
+    private var pendingDismissSeconds: Double?
+    private var toastTask: Task<Void, Never>?
+    private var pendingCommitDeleteAction: (() -> Void)?
     private var modelLoadTask: Task<Void, Never>?
+    private var onboardingModelTask: Task<Void, Never>?
     private var permissionTimer: Timer?
     private var streamingTask: Task<Void, Never>?
     private var activeStreamingSessionID: UUID?
@@ -141,7 +335,7 @@ final class AppState {
     }
 
     var isModelCacheMutationBlocked: Bool {
-        isLoadingModels || phase.isBusy || isDistillingStyle || retryingHistoryID != nil
+        isLoadingModels || !modelDownloadProgress.isEmpty || phase.isBusy || isDistillingStyle || retryingHistoryID != nil
     }
 
     init() {
@@ -180,12 +374,232 @@ final class AppState {
             startPermissionPolling()
 
             refreshOMLXModels()
-            if settings.enableAutoPreload {
+            if settings.enableAutoPreload && settings.hasCompletedOnboarding {
                 startPreloadModels()
             }
         } else {
             self.database = nil
             self.audioArchive = nil
+        }
+    }
+
+    // MARK: - Navigation, Toast & Deferred Deletion
+
+    func navigate(to tab: DashboardTab) {
+        commitPendingDeletion()
+        dismissToast()
+        selectedTab = tab
+        openDashboardWindow?()
+    }
+
+    func openHistory(selecting id: Int64) {
+        commitPendingDeletion()
+        dismissToast()
+        historyModeFilter = .all
+        historySearchText = ""
+        selectedHistoryID = id
+        selectedTab = .history
+        openDashboardWindow?()
+    }
+
+    func openHistory(searching query: String) {
+        commitPendingDeletion()
+        dismissToast()
+        historyModeFilter = .all
+        historySearchText = query
+        selectedHistoryID = nil
+        selectedTab = .history
+        openDashboardWindow?()
+    }
+
+    func openSettingsFromVoiceBar(tab: DashboardTab) {
+        dismissTask?.cancel()
+        pendingDismissSeconds = nil
+        if !phase.isBusy {
+            phase = .idle
+            capsuleController.hide()
+        }
+        navigate(to: tab)
+    }
+
+    func showToast(_ text: String, undo: (() -> Void)? = nil) {
+        toastTask?.cancel()
+        let currentToast = AppToast(text: text, undo: undo)
+        let currentID = currentToast.id
+        toast = currentToast
+        let delay: Double = undo == nil ? 1.5 : 5.0
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            if self.toast?.id == currentID {
+                self.toast = nil
+                if undo != nil {
+                    self.commitPendingDeletion()
+                }
+            }
+        }
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
+    }
+
+    func commitPendingDeletion() {
+        let action = pendingCommitDeleteAction
+        pendingCommitDeleteAction = nil
+        action?()
+    }
+
+    func softDeleteHistory(id: Int64) {
+        commitPendingDeletion()
+        if audioPlayback.playingRecordID == id {
+            audioPlayback.stop()
+        }
+        pendingDeletedHistoryIDs.insert(id)
+        pendingCommitDeleteAction = { [weak self] in
+            guard let self else { return }
+            self.pendingDeletedHistoryIDs.remove(id)
+            self.deleteHistory(id: id)
+        }
+        showToast(String(localized: "Deleted")) { [weak self] in
+            guard let self else { return }
+            self.pendingCommitDeleteAction = nil
+            self.pendingDeletedHistoryIDs.remove(id)
+            self.selectedHistoryID = id
+            self.dismissToast()
+        }
+    }
+
+    func softDeleteDictionaryEntry(id: Int64) {
+        commitPendingDeletion()
+        pendingDeletedDictionaryIDs.insert(id)
+        pendingCommitDeleteAction = { [weak self] in
+            guard let self else { return }
+            self.pendingDeletedDictionaryIDs.remove(id)
+            self.deleteDictionaryEntry(id: id)
+        }
+        showToast(String(localized: "Deleted")) { [weak self] in
+            guard let self else { return }
+            self.pendingCommitDeleteAction = nil
+            self.pendingDeletedDictionaryIDs.remove(id)
+            self.dismissToast()
+        }
+    }
+
+    // MARK: - Onboarding Model Discovery
+
+    func prepareModelsForOnboarding() {
+        onboardingModelTask?.cancel()
+        onboardingModelState = .checking
+        let baseURL = settings.omlxBaseURL
+        let client = omlxClient
+
+        onboardingModelTask = Task { [weak self] in
+            guard let self else { return }
+            let healthy = await client.checkHealth(baseURL: baseURL)
+            guard !Task.isCancelled else { return }
+
+            if healthy {
+                self.omlxConnected = true
+                self.onboardingModelState = .foundOMLX
+                self.refreshOMLXModels()
+                return
+            }
+
+            self.omlxConnected = false
+            self.updateSettings { s in
+                s.asrBackend = .localMLX
+                s.llmBackend = .localMLX
+            }
+
+            let asrID = self.settings.asrModelID
+            let llmID = self.settings.llmModelID
+            let asrBytes = Double(ModelCatalog.asrPresets.first(where: { $0.id == asrID })?.estimatedBytes ?? 2_200_000_000)
+            let llmBytes = Double(ModelCatalog.llmPresets.first(where: { $0.id == llmID })?.estimatedBytes ?? 4_800_000_000)
+            let totalBytes = asrBytes + llmBytes
+            let totalGB = totalBytes / 1_000_000_000.0
+
+            self.onboardingModelState = .downloadingBuiltIn(progress: 0, downloadedGB: 0, totalGB: totalGB)
+            self.modelDownloadProgress[asrID] = 0
+            self.modelDownloadProgress[llmID] = 0
+
+            do {
+                try await LocalASREngine.downloadModelSnapshot(modelID: asrID) { [weak self] frac in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        let clamped = min(max(frac, 0), 1)
+                        self.modelDownloadProgress[asrID] = clamped
+                        let doneBytes = clamped * asrBytes
+                        self.onboardingModelState = .downloadingBuiltIn(
+                            progress: doneBytes / totalBytes,
+                            downloadedGB: doneBytes / 1_000_000_000.0,
+                            totalGB: totalGB
+                        )
+                    }
+                }
+                self.modelDownloadProgress.removeValue(forKey: asrID)
+                try Task.checkCancellation()
+
+                try await LocalLLMEngine.downloadModelSnapshot(modelID: llmID) { [weak self] frac in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        let clamped = min(max(frac, 0), 1)
+                        self.modelDownloadProgress[llmID] = clamped
+                        let doneBytes = asrBytes + clamped * llmBytes
+                        self.onboardingModelState = .downloadingBuiltIn(
+                            progress: doneBytes / totalBytes,
+                            downloadedGB: doneBytes / 1_000_000_000.0,
+                            totalGB: totalGB
+                        )
+                    }
+                }
+                self.modelDownloadProgress.removeValue(forKey: llmID)
+                self.onboardingModelState = .readyBuiltIn
+                self.refreshModelCache()
+            } catch {
+                self.modelDownloadProgress.removeValue(forKey: asrID)
+                self.modelDownloadProgress.removeValue(forKey: llmID)
+                if !(error is CancellationError) {
+                    self.lastError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Downloads a built-in model to the local cache without switching active selection or loading into RAM.
+    func downloadBuiltInModel(id: String, isASR: Bool) {
+        guard modelDownloadProgress[id] == nil else { return }
+        modelDownloadProgress[id] = 0.01
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                if isASR {
+                    try await LocalASREngine.downloadModelSnapshot(modelID: id) { [weak self] frac in
+                        Task { @MainActor in
+                            self?.modelDownloadProgress[id] = min(max(frac, 0), 1)
+                        }
+                    }
+                } else {
+                    try await LocalLLMEngine.downloadModelSnapshot(modelID: id) { [weak self] frac in
+                        Task { @MainActor in
+                            self?.modelDownloadProgress[id] = min(max(frac, 0), 1)
+                        }
+                    }
+                }
+                self.modelDownloadProgress.removeValue(forKey: id)
+                self.refreshModelCache()
+            } catch {
+                self.modelDownloadProgress.removeValue(forKey: id)
+                self.lastError = error.localizedDescription
+            }
+        }
+    }
+
+    func switchBothEnginesToBuiltIn() {
+        updateSettings { s in
+            s.asrBackend = .localMLX
+            s.llmBackend = .localMLX
         }
     }
 
@@ -220,6 +634,7 @@ final class AppState {
         DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: visible)
         if !visible {
             stopMicrophoneTest()
+            commitPendingDeletion()
         }
     }
 
@@ -237,7 +652,7 @@ final class AppState {
 
     func startMicrophoneTest() {
         guard !phase.isBusy else { return }
-        permissions = PermissionManager.currentStatus()
+        refreshPermissions()
         guard permissions.microphone else {
             lastError = String(localized: "Microphone permission required")
             return
@@ -301,7 +716,17 @@ final class AppState {
     }
 
     func refreshAnalytics() {
-        usageStats = UsageAnalytics.compute(from: historyRecords)
+        guard let database else {
+            usageStats = UsageAnalytics.compute(from: historyRecords)
+            return
+        }
+        Task.detached(priority: .utility) {
+            let rows = (try? database.listHistoryForAnalytics()) ?? []
+            let computed = UsageAnalytics.compute(fromRows: rows)
+            await MainActor.run { [weak self] in
+                self?.usageStats = computed
+            }
+        }
     }
 
     func startHotkeyMonitor() {
@@ -455,7 +880,6 @@ final class AppState {
                 vadLoaded = false
                 Task { await asrEngine.unload() }
             } else if settings.asrBackend == .omlx {
-                // Switching to oMLX immediately frees any in-process MLX ASR weights while keeping 2 MB SileroVAD warm.
                 Task {
                     try? await asrEngine.load(
                         modelID: settings.effectiveASRModelID,
@@ -495,7 +919,7 @@ final class AppState {
 
     // MARK: - Models & Cache Management
 
-    func refreshOMLXModels() {
+    func refreshOMLXModels(onConnected: (() -> Void)? = nil) {
         guard !isCheckingOMLX else { return }
         isCheckingOMLX = true
         let baseURL = settings.omlxBaseURL
@@ -511,6 +935,7 @@ final class AppState {
                 await MainActor.run {
                     self?.omlxAvailableModels = models
                     self?.omlxConnected = true
+                    onConnected?()
                 }
             } catch {
                 await MainActor.run {
@@ -540,6 +965,7 @@ final class AppState {
         isLoadingModels = true
         lastError = nil
         llmDownloadProgress = 0
+        asrDownloadProgress = 0
         defer {
             isLoadingModels = false
             modelLoadTask = nil
@@ -551,7 +977,7 @@ final class AppState {
             if settings.enableStreamingVAD {
                 modelStatusMessage = String(localized: "Loading Silero VAD…")
                 if case .idle = phase {
-                    phase = .loadingModels(modelStatusMessage)
+                    phase = .loadingModels(String(localized: "Preparing models"))
                 }
                 try await asrEngine.loadVAD(modelID: settings.vadModelID)
                 try Task.checkCancellation()
@@ -564,16 +990,26 @@ final class AppState {
                 ? String(localized: "Connecting oMLX ASR (\(asrShortName))…")
                 : String(localized: "Loading ASR (\(asrShortName))…")
             if case .idle = phase {
-                phase = .loadingModels(modelStatusMessage)
+                phase = .loadingModels(String(localized: "Preparing models"))
             }
             try await asrEngine.load(
                 modelID: activeASRID,
                 backend: settings.asrBackend,
                 omlxBaseURL: settings.omlxBaseURL,
                 warmUpRemote: settings.asrBackend == .omlx
-            )
+            ) { [weak self] progress in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.asrDownloadProgress = progress
+                    if self.settings.asrBackend == .localMLX && progress < 1.0 {
+                        self.modelDownloadProgress[activeASRID] = progress
+                    }
+                }
+            }
+            modelDownloadProgress.removeValue(forKey: activeASRID)
             try Task.checkCancellation()
             asrLoaded = true
+            asrDownloadProgress = 1.0
             if settings.asrBackend == .omlx {
                 omlxConnected = true
             }
@@ -585,7 +1021,7 @@ final class AppState {
                     ? String(localized: "Connecting oMLX LLM (\(llmShortName))…")
                     : String(localized: "Loading LLM (\(llmShortName))…")
                 if case .loadingModels = phase {
-                    phase = .loadingModels(modelStatusMessage)
+                    phase = .loadingModels(String(localized: "Preparing models"))
                 }
                 try await llmEngine.load(
                     modelID: activeLLMID,
@@ -593,9 +1029,14 @@ final class AppState {
                     omlxBaseURL: settings.omlxBaseURL
                 ) { [weak self] progress in
                     Task { @MainActor in
-                        self?.llmDownloadProgress = progress
+                        guard let self else { return }
+                        self.llmDownloadProgress = progress
+                        if self.settings.llmBackend == .localMLX && progress < 1.0 {
+                            self.modelDownloadProgress[activeLLMID] = progress
+                        }
                     }
                 }
+                modelDownloadProgress.removeValue(forKey: activeLLMID)
                 try Task.checkCancellation()
                 llmLoaded = true
                 llmDownloadProgress = 1.0
@@ -603,8 +1044,6 @@ final class AppState {
                     omlxConnected = true
                 }
 
-                // Pre-warm kernels and populate the static system-prompt KV-cache prefix
-                // so the very first dictation avoids cold-start prefill latency.
                 let warmContext = CapturedContext(
                     bundleID: "",
                     appName: "Notes",
@@ -642,16 +1081,20 @@ final class AppState {
             }
         } catch is CancellationError {
             llmDownloadProgress = 0
+            asrDownloadProgress = 0
+            modelDownloadProgress.removeAll()
             modelStatusMessage = String(localized: "Model loading cancelled")
             if case .loadingModels = phase {
                 phase = .idle
             }
         } catch {
+            modelDownloadProgress.removeAll()
             lastError = error.localizedDescription
             modelStatusMessage = String(localized: "Load failed: \(error.localizedDescription)")
             if case .loadingModels = phase {
-                phase = .error(String(localized: "Model load failed"))
-                scheduleCapsuleDismiss(after: 2.6)
+                let (msg, fix) = shortError(for: error, stage: .asr, savedAudio: false)
+                phase = .error(msg, fix: fix)
+                scheduleCapsuleDismiss(after: 4.2)
             }
         }
     }
@@ -663,6 +1106,7 @@ final class AppState {
         vadLoaded = false
         llmLoaded = false
         llmDownloadProgress = 0
+        asrDownloadProgress = 0
         modelStatusMessage = String(localized: "Models unloaded from memory")
     }
 
@@ -757,6 +1201,34 @@ final class AppState {
         cancelRecording()
     }
 
+    func copyKeptRawFinalText(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        phase = .copied(String(localized: "Copied. Press ⌘V to paste"))
+        capsuleController.show()
+        scheduleCapsuleDismiss(after: 2.4)
+    }
+
+    func setVoiceBarHovered(_ hovered: Bool) {
+        isVoiceBarHovered = hovered
+        if hovered {
+            switch phase {
+            case .keptRaw, .error:
+                dismissTask?.cancel()
+            default:
+                break
+            }
+        } else if let seconds = pendingDismissSeconds {
+            switch phase {
+            case .keptRaw, .error:
+                scheduleCapsuleDismiss(after: seconds)
+            default:
+                break
+            }
+        }
+    }
+
     func startSelectionFollowUpRecording() {
         guard case .selectionPreview = phase, selectionEditSession != nil else { return }
         beginRecording(mode: .dictation, locked: true)
@@ -784,9 +1256,6 @@ final class AppState {
 
             var deliveredByPaste = false
             if session.context.isFloatingOverlay {
-                // Ephemeral overlays (Spotlight, Raycast, Alfred, popovers) auto-dismiss on blur.
-                // Never call targetApp.activate() — paste only if the overlay still holds focus,
-                // otherwise copy to clipboard to avoid pasting into an underlying document.
                 if ContextCapture.isTargetStillFocused(for: session.context) {
                     TextInjector.inject(finalText)
                     deliveredByPaste = true
@@ -833,6 +1302,7 @@ final class AppState {
                 asrMs: session.totalAsrMs,
                 llmMs: session.totalLlmMs,
                 audioDuration: session.totalAudioDuration,
+                targetLanguage: "",
                 samples: audioSamples
             )
 
@@ -840,13 +1310,15 @@ final class AppState {
             self.liveSegmentCount = 0
             self.livePreviewText = ""
             self.isLiveCursorDraftActive = false
-            self.phase = .completed(
-                deliveredByPaste
-                    ? "\(session.totalLlmMs) ms"
-                    : String(localized: "Copied to clipboard")
-            )
-            self.capsuleController.show()
-            self.scheduleCapsuleDismiss(after: deliveredByPaste ? 1.0 : 2.0)
+            if deliveredByPaste {
+                self.phase = .completed(String(localized: "Replaced"))
+                self.capsuleController.show()
+                self.scheduleCapsuleDismiss(after: 1.2)
+            } else {
+                self.phase = .copied(String(localized: "Copied. Press ⌘V to paste"))
+                self.capsuleController.show()
+                self.scheduleCapsuleDismiss(after: 2.4)
+            }
         }
     }
 
@@ -871,13 +1343,14 @@ final class AppState {
             asrMs: session.totalAsrMs,
             llmMs: session.totalLlmMs,
             audioDuration: session.totalAudioDuration,
+            targetLanguage: "",
             samples: audioSamples
         )
 
         activeContext = nil
-        phase = .completed(String(localized: "Copied"))
+        phase = .copied(String(localized: "Copied"))
         capsuleController.show()
-        scheduleCapsuleDismiss(after: 1.0)
+        scheduleCapsuleDismiss(after: 1.2)
     }
 
     func cancelSelectionEditSession() {
@@ -934,21 +1407,22 @@ final class AppState {
         editObserver.cancel()
         audioPlayback.stop()
         dismissTask?.cancel()
+        pendingDismissSeconds = nil
         permissions = PermissionManager.currentStatus()
         guard permissions.microphone else {
             hotkeyMonitor?.notifyRecordingEndedExternally()
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
-            phase = .error(String(localized: "Microphone permission required"))
+            phase = .error(String(localized: "Microphone permission required"), fix: .general)
             capsuleController.show()
-            scheduleCapsuleDismiss(after: 2.4)
+            scheduleCapsuleDismiss(after: 4.2)
             return
         }
         guard permissions.accessibility else {
             hotkeyMonitor?.notifyRecordingEndedExternally()
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
-            phase = .error(String(localized: "Accessibility permission required"))
+            phase = .error(String(localized: "Accessibility permission required"), fix: .general)
             capsuleController.show()
-            scheduleCapsuleDismiss(after: 2.6)
+            scheduleCapsuleDismiss(after: 4.2)
             return
         }
 
@@ -956,7 +1430,6 @@ final class AppState {
         if case .selectionPreview = phase,
            mode == .dictation,
            let existing = selectionEditSession {
-            // Follow-up voice instruction round on the active Selection Edit draft.
             captured = existing.context
         } else {
             selectionEditSession = nil
@@ -970,7 +1443,7 @@ final class AppState {
             )
         }
         activeContext = captured
-        waveformLevels = Array(repeating: 0.08, count: 16)
+        waveformLevels = Array(repeating: 0.08, count: 17)
         liveSegmentCount = 0
         livePreviewText = ""
 
@@ -997,7 +1470,6 @@ final class AppState {
             }
             isLiveCursorDraftActive = (liveDraftSession != nil)
 
-            // Start live SileroVAD chunked + interim transcription if models are warm in memory.
             if settings.enableStreamingVAD && asrLoaded && vadLoaded {
                 usingStreamingForCurrentRecording = true
                 startStreamingLoop(captured: captured)
@@ -1007,10 +1479,11 @@ final class AppState {
         } catch {
             hotkeyMonitor?.notifyRecordingEndedExternally()
             lastError = error.localizedDescription
+            appLogger.error("Recording failed to start: \(error.localizedDescription, privacy: .public)")
             SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
-            phase = .error(String(localized: "Audio capture failed"))
+            phase = .error(String(localized: "Couldn’t start recording"), fix: .audio)
             capsuleController.show()
-            scheduleCapsuleDismiss(after: 2.2)
+            scheduleCapsuleDismiss(after: 4.2)
         }
     }
 
@@ -1072,7 +1545,6 @@ final class AppState {
                         }
                     }
 
-                    // Only sleep when fewer than one VAD frame (32 ms) has accumulated during inference.
                     if !Task.isCancelled && self.streamingLoopRunning {
                         try? await Task.sleep(for: .milliseconds(25))
                     }
@@ -1109,10 +1581,9 @@ final class AppState {
         liveSegmentCount = 0
         livePreviewText = ""
         isLiveCursorDraftActive = false
-        waveformLevels = Array(repeating: 0.08, count: 16)
+        waveformLevels = Array(repeating: 0.08, count: 17)
 
         if selectionEditSession != nil {
-            // Cancelling a follow-up round returns cleanly to the existing selection draft card.
             phase = .selectionPreview
             capsuleController.show()
         } else {
@@ -1159,7 +1630,6 @@ final class AppState {
         let settingsSnapshot = settings
 
         if useStreaming {
-            // Suppress any queued throwaway interim ASR pass so release jumps straight to the final tail pass.
             asrEngine.markReleasePending()
             let (remainingSamples, allSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
             guard totalDuration >= 0.25 else {
@@ -1204,7 +1674,13 @@ final class AppState {
                         self.pendingRewriteDraftSession = nil
                     }
                     await activeDraft?.cancel()
-                    self.handlePipelineError(error)
+                    self.handleASRFailure(
+                        error: error,
+                        samples: allSamples,
+                        audioDuration: totalDuration,
+                        captured: captured,
+                        settingsSnapshot: settingsSnapshot
+                    )
                 }
             }
         } else {
@@ -1256,10 +1732,49 @@ final class AppState {
                         self.pendingRewriteDraftSession = nil
                     }
                     await activeDraft?.cancel()
-                    self.handlePipelineError(error)
+                    self.handleASRFailure(
+                        error: error,
+                        samples: recorded.samples,
+                        audioDuration: recorded.durationSeconds,
+                        captured: captured,
+                        settingsSnapshot: settingsSnapshot
+                    )
                 }
             }
         }
+    }
+
+    private func handleASRFailure(
+        error: Error,
+        samples: [Float],
+        audioDuration: Double,
+        captured: CapturedContext,
+        settingsSnapshot: AppSettings
+    ) {
+        if case OMLXError.serverUnreachable = error {
+            omlxConnected = false
+        }
+        var keptRecording = false
+        if captured.effectiveMode != .selectionEdit,
+           settingsSnapshot.shouldSaveHistory,
+           !samples.isEmpty {
+            let saved = persistHistoryRecord(
+                appName: captured.appName,
+                bundleID: captured.bundleID,
+                mode: captured.effectiveMode,
+                rawTranscript: "",
+                finalText: "",
+                selectedText: captured.selectedText,
+                asrMs: 0,
+                llmMs: 0,
+                audioDuration: audioDuration,
+                targetLanguage: captured.translationTargetLanguage?.code ?? "",
+                samples: samples
+            )
+            keptRecording = saved
+        }
+        let (msg, fix) = shortError(for: error, stage: .asr, savedAudio: keptRecording)
+        handlePipelineError(error, shortMessage: msg, fix: fix)
     }
 
     private func finishAfterASR(
@@ -1289,45 +1804,47 @@ final class AppState {
             return
         }
 
-        do {
-            // Re-sync the latest selected translation target language in case the user switched it on the Voice Bar mid-speech.
-            var effectiveContext = captured
-            if effectiveContext.effectiveMode == .translation {
-                effectiveContext.translationTargetLanguage = activeContext?.translationTargetLanguage ?? settings.activeTranslationLanguage
+        var effectiveContext = captured
+        if effectiveContext.effectiveMode == .translation {
+            effectiveContext.translationTargetLanguage = activeContext?.translationTargetLanguage ?? settings.activeTranslationLanguage
+        }
+        let targetLangCode = effectiveContext.effectiveMode == .translation
+            ? (effectiveContext.translationTargetLanguage?.code ?? "")
+            : ""
+
+        livePreviewText = asr.text
+        if let draftSession, draftSession.insertedText != asr.text {
+            let applied = await draftSession.apply(targetText: asr.text)
+            if !applied && !draftSession.isIMEAvailable {
+                isLiveCursorDraftActive = false
             }
+        }
 
-            // Immediately show the complete raw transcript at the cursor before LLM polishing begins.
-            livePreviewText = asr.text
-            if let draftSession, draftSession.insertedText != asr.text {
-                let applied = await draftSession.apply(targetText: asr.text)
-                if !applied && !draftSession.isIMEAvailable {
-                    isLiveCursorDraftActive = false
-                }
-            }
+        var finalText = asr.text
+        var llmMs = 0
+        var polishError: Error?
 
-            var finalText = asr.text
-            var llmMs = 0
+        let shouldRunLLM = settingsSnapshot.enableLLMRewrite
+            || effectiveContext.effectiveMode == .translation
+            || effectiveContext.effectiveMode == .selectionEdit
 
-            let shouldRunLLM = settingsSnapshot.enableLLMRewrite
-                || effectiveContext.effectiveMode == .translation
-                || effectiveContext.effectiveMode == .selectionEdit
-
-            if shouldRunLLM {
-                phase = .rewriting
-                let priorTurns = (effectiveContext.effectiveMode == .selectionEdit)
-                    ? (selectionEditSession?.turns ?? [])
-                    : []
-                let personalSummary = settingsSnapshot.enablePersonalStyleLearning
-                    ? styleProfile.styleSummary
-                    : ""
-                let prompts = PromptBuilder.buildRewritePrompts(
-                    rawTranscript: asr.text,
-                    context: effectiveContext,
-                    dictionary: dictionarySnapshot,
-                    globalInstruction: settingsSnapshot.customGlobalInstruction,
-                    selectionPriorTurns: priorTurns,
-                    personalStyleSummary: personalSummary
-                )
+        if shouldRunLLM {
+            phase = .rewriting
+            let priorTurns = (effectiveContext.effectiveMode == .selectionEdit)
+                ? (selectionEditSession?.turns ?? [])
+                : []
+            let personalSummary = settingsSnapshot.enablePersonalStyleLearning
+                ? styleProfile.styleSummary
+                : ""
+            let prompts = PromptBuilder.buildRewritePrompts(
+                rawTranscript: asr.text,
+                context: effectiveContext,
+                dictionary: dictionarySnapshot,
+                globalInstruction: settingsSnapshot.customGlobalInstruction,
+                selectionPriorTurns: priorTurns,
+                personalStyleSummary: personalSummary
+            )
+            do {
                 let llm = try await llmEngine.rewrite(
                     prompts: prompts,
                     modelID: settingsSnapshot.effectiveLLMModelID,
@@ -1343,137 +1860,225 @@ final class AppState {
                 if !llm.text.isEmpty {
                     finalText = llm.text
                 }
-            }
+            } catch {
+                if case OMLXError.serverUnreachable = error {
+                    omlxConnected = false
+                }
+                polishError = error
+                lastError = error.localizedDescription
+                appLogger.error("LLM polish failed: \(error.localizedDescription, privacy: .public)")
 
-            // Multi-turn Selection Voice Edit: present interactive preview card so the user can iterate or confirm replace.
-            if effectiveContext.effectiveMode == .selectionEdit {
-                activeSelectionAudioSamples = recordedSamples
-                let turn = SelectionEditTurn(
-                    instruction: asr.text,
-                    result: finalText,
-                    asrMs: asr.tailElapsedMs,
-                    llmMs: llmMs,
-                    audioDurationSeconds: audioDuration
-                )
-                if var existing = selectionEditSession {
-                    existing.turns.append(turn)
-                    selectionEditSession = existing
-                } else {
-                    selectionEditSession = SelectionEditSession(
-                        targetPID: effectiveContext.targetPID,
-                        context: effectiveContext,
-                        originalSelection: effectiveContext.selectedText,
-                        turns: [turn]
+                if effectiveContext.effectiveMode == .selectionEdit {
+                    let (msg, fix) = shortError(for: error, stage: .polishOther, savedAudio: false)
+                    handlePipelineError(error, shortMessage: msg, fix: fix)
+                    return
+                }
+                if effectiveContext.effectiveMode == .translation {
+                    await draftSession?.cancel()
+                    persistHistoryRecord(
+                        appName: effectiveContext.appName,
+                        bundleID: effectiveContext.bundleID,
+                        mode: .translation,
+                        rawTranscript: asr.text,
+                        finalText: asr.text,
+                        selectedText: effectiveContext.selectedText,
+                        asrMs: asr.tailElapsedMs,
+                        llmMs: 0,
+                        audioDuration: audioDuration,
+                        targetLanguage: targetLangCode,
+                        samples: recordedSamples
                     )
+                    let (msg, fix) = shortError(for: error, stage: .polishOther, savedAudio: false)
+                    handlePipelineError(error, shortMessage: msg, fix: fix)
+                    return
                 }
-                liveSegmentCount = 0
-                livePreviewText = ""
-                isLiveCursorDraftActive = false
-                phase = .selectionPreview
-                capsuleController.show()
-                return
+                // Dictation fallback: continue with raw transcript as finalText.
+                finalText = asr.text
             }
+        }
 
-            var rewriteSkippedByUser = false
-            var didDeliverFinalText = false
-            var copiedInsteadOfInjected = false
-
-            if let draftSession {
-                let committedInPlace = await draftSession.commit(finalText: finalText)
-                let outcome = LiveDraftSession.resolveCommitOutcome(
-                    committedInPlace: committedInPlace,
-                    hasUserIntervened: draftSession.hasUserIntervened,
-                    hadInsertedDraft: !draftSession.insertedText.isEmpty,
-                    isTargetFrontmost: ContextCapture.isTargetStillFocused(for: effectiveContext)
-                )
-                switch outcome {
-                case .committedInPlace:
-                    didDeliverFinalText = true
-                case .skippedByUser:
-                    rewriteSkippedByUser = true
-                case .fallbackToPaste:
-                    TextInjector.inject(finalText)
-                    didDeliverFinalText = true
-                case .fallbackToClipboard:
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(finalText, forType: .string)
-                    copiedInsteadOfInjected = true
-                }
-            } else {
-                if ContextCapture.isTargetStillFocused(for: effectiveContext) {
-                    TextInjector.inject(finalText)
-                    didDeliverFinalText = true
-                } else {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(finalText, forType: .string)
-                    copiedInsteadOfInjected = true
-                }
-            }
-
-            persistHistoryRecord(
-                appName: effectiveContext.appName,
-                bundleID: effectiveContext.bundleID,
-                mode: effectiveContext.effectiveMode,
-                rawTranscript: asr.text,
-                finalText: finalText,
-                selectedText: effectiveContext.selectedText,
+        // Multi-turn Selection Voice Edit preview card
+        if effectiveContext.effectiveMode == .selectionEdit {
+            activeSelectionAudioSamples = recordedSamples
+            let turn = SelectionEditTurn(
+                instruction: asr.text,
+                result: finalText,
                 asrMs: asr.tailElapsedMs,
                 llmMs: llmMs,
-                audioDuration: audioDuration,
-                samples: recordedSamples
+                audioDurationSeconds: audioDuration
             )
-
-            // Schedule 12-second Accessibility diff check only when finalText was actually delivered
-            // into a regular app (skips ephemeral floating overlays and aborted deliveries).
-            if didDeliverFinalText,
-               effectiveContext.effectiveMode == .dictation,
-               !effectiveContext.isFloatingOverlay,
-               settingsSnapshot.enableAutoDictionaryLearning,
-               !rewriteSkippedByUser {
-                editObserver.scheduleObservation(
+            if var existing = selectionEditSession {
+                existing.turns.append(turn)
+                selectionEditSession = existing
+            } else {
+                selectionEditSession = SelectionEditSession(
                     targetPID: effectiveContext.targetPID,
-                    bundleID: effectiveContext.bundleID,
-                    insertedText: finalText
-                ) { [weak self] corrections in
-                    self?.recordAutoLearnedCorrections(corrections)
+                    context: effectiveContext,
+                    originalSelection: effectiveContext.selectedText,
+                    turns: [turn]
+                )
+            }
+            liveSegmentCount = 0
+            livePreviewText = ""
+            isLiveCursorDraftActive = false
+            phase = .selectionPreview
+            capsuleController.show()
+            return
+        }
+
+        var rewriteSkippedByUser = false
+        var didDeliverFinalText = false
+        var copiedInsteadOfInjected = false
+
+        if let draftSession {
+            let committedInPlace = await draftSession.commit(finalText: finalText)
+            let outcome = LiveDraftSession.resolveCommitOutcome(
+                committedInPlace: committedInPlace,
+                hasUserIntervened: draftSession.hasUserIntervened,
+                hadInsertedDraft: !draftSession.insertedText.isEmpty,
+                isTargetFrontmost: ContextCapture.isTargetStillFocused(for: effectiveContext)
+            )
+            switch outcome {
+            case .committedInPlace:
+                didDeliverFinalText = true
+            case .skippedByUser:
+                rewriteSkippedByUser = true
+            case .fallbackToPaste:
+                TextInjector.inject(finalText)
+                didDeliverFinalText = true
+            case .fallbackToClipboard:
+                if polishError == nil {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(finalText, forType: .string)
+                    copiedInsteadOfInjected = true
                 }
             }
-
-            if rewriteSkippedByUser || (!didDeliverFinalText && !copiedInsteadOfInjected) {
-                resetIdleUI()
-            } else {
-                let perceivedMs = asr.tailElapsedMs + llmMs
-                phase = .completed(
-                    copiedInsteadOfInjected
-                        ? String(localized: "Copied to clipboard")
-                        : "\(perceivedMs) ms"
-                )
-                activeContext = nil
-                liveSegmentCount = 0
-                livePreviewText = ""
-                isLiveCursorDraftActive = false
-                scheduleCapsuleDismiss(after: copiedInsteadOfInjected ? 2.0 : 1.0)
+        } else {
+            if ContextCapture.isTargetStillFocused(for: effectiveContext) {
+                TextInjector.inject(finalText)
+                didDeliverFinalText = true
+            } else if polishError == nil {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(finalText, forType: .string)
+                copiedInsteadOfInjected = true
             }
-        } catch {
-            draftSession?.finish()
-            handlePipelineError(error)
         }
-    }
 
-    private func handlePipelineError(_ error: Error) {
-        lastError = error.localizedDescription
-        SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
-        phase = .error(String(localized: "Failed: \(error.localizedDescription)"))
+        persistHistoryRecord(
+            appName: effectiveContext.appName,
+            bundleID: effectiveContext.bundleID,
+            mode: effectiveContext.effectiveMode,
+            rawTranscript: asr.text,
+            finalText: finalText,
+            selectedText: effectiveContext.selectedText,
+            asrMs: asr.tailElapsedMs,
+            llmMs: llmMs,
+            audioDuration: audioDuration,
+            targetLanguage: targetLangCode,
+            samples: recordedSamples
+        )
+
+        if didDeliverFinalText,
+           polishError == nil,
+           effectiveContext.effectiveMode == .dictation,
+           !effectiveContext.isFloatingOverlay,
+           settingsSnapshot.enableAutoDictionaryLearning,
+           !rewriteSkippedByUser {
+            editObserver.scheduleObservation(
+                targetPID: effectiveContext.targetPID,
+                bundleID: effectiveContext.bundleID,
+                insertedText: finalText
+            ) { [weak self] corrections in
+                self?.recordAutoLearnedCorrections(corrections)
+            }
+        }
+
         activeContext = nil
         liveSegmentCount = 0
         livePreviewText = ""
         isLiveCursorDraftActive = false
-        scheduleCapsuleDismiss(after: 2.8)
+
+        if let polishError {
+            let stage: ErrorStage = didDeliverFinalText ? .polishDictation : .polishOther
+            let (msg, fix) = shortError(for: polishError, stage: stage, savedAudio: false)
+            handlePipelineError(polishError, shortMessage: msg, fix: fix)
+            return
+        }
+
+        if rewriteSkippedByUser {
+            phase = .keptRaw(final: finalText)
+            capsuleController.show()
+            scheduleCapsuleDismiss(after: 3.2)
+        } else if copiedInsteadOfInjected {
+            phase = .copied(String(localized: "Copied. Press ⌘V to paste"))
+            capsuleController.show()
+            scheduleCapsuleDismiss(after: 2.4)
+        } else if didDeliverFinalText {
+            let perceivedMs = asr.tailElapsedMs + llmMs
+            let seconds = String(format: "%.1f", max(0.1, Double(perceivedMs) / 1000.0))
+            phase = .completed(String(localized: "\(seconds) s"))
+            capsuleController.show()
+            scheduleCapsuleDismiss(after: 1.0)
+        } else {
+            resetIdleUI()
+        }
+    }
+
+    private enum ErrorStage {
+        case asr
+        case polishDictation
+        case polishOther
+    }
+
+    private func shortError(for error: Error, stage: ErrorStage, savedAudio: Bool) -> (String, DashboardTab?) {
+        if let omlxError = error as? OMLXError {
+            switch omlxError {
+            case .serverUnreachable, .invalidBaseURL:
+                switch stage {
+                case .asr:
+                    return (
+                        savedAudio
+                            ? String(localized: "Can’t reach oMLX. Recording kept")
+                            : String(localized: "Can’t reach oMLX"),
+                        .models
+                    )
+                case .polishDictation:
+                    return (String(localized: "Can’t reach oMLX. Inserted as spoken"), .models)
+                case .polishOther:
+                    return (String(localized: "Can’t reach oMLX"), .models)
+                }
+            case .modelNotFound:
+                return (String(localized: "This model isn’t on oMLX"), .models)
+            case .httpError, .invalidResponse:
+                break
+            }
+        }
+        switch stage {
+        case .asr:
+            return (String(localized: "Transcription failed"), .models)
+        case .polishDictation, .polishOther:
+            return (String(localized: "Polishing failed"), .models)
+        }
+    }
+
+    private func handlePipelineError(_ error: Error, shortMessage: String, fix: DashboardTab?) {
+        lastError = error.localizedDescription
+        appLogger.error("Pipeline error: \(error.localizedDescription, privacy: .public)")
+        SoundFeedback.play(.error, enabled: settings.enableInteractionSounds)
+        phase = .error(shortMessage, fix: fix)
+        activeContext = nil
+        liveSegmentCount = 0
+        livePreviewText = ""
+        isLiveCursorDraftActive = false
+        capsuleController.show()
+        scheduleCapsuleDismiss(after: 4.2)
     }
 
     private func resetIdleUI() {
+        dismissTask?.cancel()
+        pendingDismissSeconds = nil
         phase = .idle
         activeContext = nil
         liveSegmentCount = 0
@@ -1489,14 +2094,52 @@ final class AppState {
     }
 
     private func scheduleCapsuleDismiss(after seconds: Double) {
+        pendingDismissSeconds = seconds
         dismissTask?.cancel()
+        if isVoiceBarHovered {
+            switch phase {
+            case .keptRaw, .error:
+                return
+            default:
+                break
+            }
+        }
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self else { return }
             if !self.phase.isBusy {
+                self.pendingDismissSeconds = nil
                 self.phase = .idle
                 self.capsuleController.hide()
             }
+        }
+    }
+
+    private func announcePhaseChangeIfNeeded(_ phase: PipelinePhase) {
+        let message: String? = switch phase {
+        case .recording(let locked):
+            locked ? String(localized: "Locked") : String(localized: "Recording")
+        case .transcribing:
+            String(localized: "Transcribing…")
+        case .rewriting:
+            activeContext?.effectiveMode == .translation
+                ? String(localized: "Translating…")
+                : (activeContext?.effectiveMode == .selectionEdit
+                    ? String(localized: "Rewriting…")
+                    : String(localized: "Polishing…"))
+        case .completed(let detail):
+            detail
+        case .copied(let detail):
+            detail
+        case .keptRaw:
+            String(localized: "Kept your words")
+        case .error(let msg, _):
+            msg
+        case .idle, .loadingModels, .selectionPreview:
+            nil
+        }
+        if let message {
+            AccessibilityNotification.Announcement(message).post()
         }
     }
 
@@ -1527,6 +2170,7 @@ final class AppState {
         return audioArchive?.fileURL(for: record.audioFile)
     }
 
+    @discardableResult
     private func persistHistoryRecord(
         appName: String,
         bundleID: String,
@@ -1537,11 +2181,11 @@ final class AppState {
         asrMs: Int,
         llmMs: Int,
         audioDuration: Double,
+        targetLanguage: String,
         samples: [Float]
-    ) {
-        guard settings.shouldSaveHistory, let database else { return }
+    ) -> Bool {
+        guard settings.shouldSaveHistory, let database else { return false }
 
-        // Periodically enforce history retention for long-running menu-bar sessions (hourly).
         let nowUptime = ProcessInfo.processInfo.systemUptime
         if settings.historyRetention.cutoffDate() != nil, (nowUptime - lastRetentionPruneAt) >= 3_600 {
             applyHistoryRetentionPolicy()
@@ -1564,6 +2208,7 @@ final class AppState {
             for idx in historyRecords.indices where evictedSet.contains(historyRecords[idx].audioFile) {
                 historyRecords[idx].audioFile = ""
             }
+            historyRecords.removeAll { $0.rawTranscript.isEmpty && $0.finalText.isEmpty && $0.audioFile.isEmpty }
         }
 
         if let record = try? database.appendHistory(
@@ -1576,13 +2221,14 @@ final class AppState {
             asrMs: asrMs,
             llmMs: llmMs,
             audioDurationSeconds: audioDuration,
-            audioFile: savedAudioFilename
+            audioFile: savedAudioFilename,
+            targetLanguage: targetLanguage
         ) {
             historyRecords.insert(record, at: 0)
             refreshAnalytics()
             refreshStyleBaseline()
 
-            let dictationCount = historyRecords.filter { $0.mode == .dictation }.count
+            let dictationCount = historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
             if settings.enablePersonalStyleLearning,
                llmLoaded,
                !isDistillingStyle,
@@ -1594,10 +2240,12 @@ final class AppState {
                     await self?.distillPersonalStyle()
                 }
             }
+            return true
         } else if !savedAudioFilename.isEmpty {
             audioArchive?.delete(filename: savedAudioFilename)
             refreshAudioArchiveSize()
         }
+        return false
     }
 
     func applyHistoryRetentionPolicy() {
@@ -1628,6 +2276,7 @@ final class AppState {
                     for idx in self.historyRecords.indices where evictedSet.contains(self.historyRecords[idx].audioFile) {
                         self.historyRecords[idx].audioFile = ""
                     }
+                    self.historyRecords.removeAll { $0.rawTranscript.isEmpty && $0.finalText.isEmpty && $0.audioFile.isEmpty }
                 }
             }
         }
@@ -1644,6 +2293,9 @@ final class AppState {
                 windowTitle: "",
                 overrides: appStyleRules
             )
+            let resolvedLang = !record.targetLanguage.isEmpty
+                ? TranslationCatalog.language(forCode: record.targetLanguage)
+                : settings.activeTranslationLanguage
             let context = CapturedContext(
                 bundleID: record.bundleID,
                 appName: record.appName,
@@ -1652,7 +2304,7 @@ final class AppState {
                 customInstruction: classified.customInstruction,
                 selectedText: record.selectedText,
                 requestedMode: record.mode == .translation ? .translation : nil,
-                translationTargetLanguage: record.mode == .translation ? settings.activeTranslationLanguage : nil
+                translationTargetLanguage: record.mode == .translation ? resolvedLang : nil
             )
 
             var rawText = record.rawTranscript
@@ -1673,12 +2325,28 @@ final class AppState {
                 if !asrResult.text.isEmpty {
                     rawText = asrResult.text
                     asrMs = asrResult.elapsedMs
+                    // Persist raw transcript immediately so a subsequent polish failure never loses the transcription.
+                    try database?.updateHistoryResult(
+                        id: record.id,
+                        rawTranscript: rawText,
+                        finalText: rawText,
+                        asrMs: asrMs,
+                        llmMs: 0
+                    )
+                    if let idx = historyRecords.firstIndex(where: { $0.id == record.id }) {
+                        historyRecords[idx].rawTranscript = rawText
+                        historyRecords[idx].finalText = rawText
+                        historyRecords[idx].asrMs = asrMs
+                        historyRecords[idx].llmMs = 0
+                    }
+                    refreshAnalytics()
+                    refreshStyleBaseline()
                 }
             }
 
             var finalText = rawText
             var llmMs = 0
-            if settings.enableLLMRewrite || record.mode != .dictation {
+            if !rawText.isEmpty && (settings.enableLLMRewrite || record.mode != .dictation) {
                 let prompts = PromptBuilder.buildRewritePrompts(
                     rawTranscript: rawText,
                     context: context,
@@ -1697,25 +2365,32 @@ final class AppState {
                 if !llm.text.isEmpty {
                     finalText = llm.text
                 }
-            }
 
-            try database?.updateHistoryResult(
-                id: record.id,
-                rawTranscript: rawText,
-                finalText: finalText,
-                asrMs: asrMs,
-                llmMs: llmMs
-            )
+                try database?.updateHistoryResult(
+                    id: record.id,
+                    rawTranscript: rawText,
+                    finalText: finalText,
+                    asrMs: asrMs,
+                    llmMs: llmMs
+                )
 
-            if let idx = historyRecords.firstIndex(where: { $0.id == record.id }) {
-                historyRecords[idx].rawTranscript = rawText
-                historyRecords[idx].finalText = finalText
-                historyRecords[idx].asrMs = asrMs
-                historyRecords[idx].llmMs = llmMs
+                if let idx = historyRecords.firstIndex(where: { $0.id == record.id }) {
+                    historyRecords[idx].rawTranscript = rawText
+                    historyRecords[idx].finalText = finalText
+                    historyRecords[idx].asrMs = asrMs
+                    historyRecords[idx].llmMs = llmMs
+                }
+                refreshAnalytics()
+                refreshStyleBaseline()
             }
             lastError = nil
         } catch {
+            if case OMLXError.serverUnreachable = error {
+                omlxConnected = false
+            }
             lastError = error.localizedDescription
+            let (msg, _) = shortError(for: error, stage: reTranscribeAudio ? .asr : .polishOther, savedAudio: false)
+            showToast(msg)
         }
     }
 
@@ -1815,7 +2490,7 @@ final class AppState {
 
     func distillPersonalStyle() async {
         guard !isDistillingStyle, !phase.isBusy else { return }
-        let totalDictations = historyRecords.filter { $0.mode == .dictation }.count
+        let totalDictations = historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
         let samples = historyRecords
             .filter { $0.mode == .dictation && $0.finalText.count >= 8 }
             .prefix(24)
@@ -1840,7 +2515,6 @@ final class AppState {
                 omlxBaseURL: settings.omlxBaseURL
             )
             llmLoaded = true
-            // Do not overwrite if the user clicked "Reset Profile" or "Clear All" while distillation was in flight.
             guard styleProfileGeneration == startGen else { return }
 
             let base = StyleLearner.analyzeBaseline(
@@ -1901,11 +2575,14 @@ final class AppState {
 
     func clearHistory() {
         guard let database else { return }
+        pendingCommitDeleteAction = nil
+        pendingDeletedHistoryIDs.removeAll()
         audioPlayback.stop()
         audioArchive?.deleteAll()
         audioArchiveBytes = 0
         try? database.clearHistory()
         historyRecords.removeAll()
+        selectedHistoryID = nil
         styleProfileGeneration &+= 1
         PersonalStyleProfile.clear()
         styleProfile = PersonalStyleProfile()

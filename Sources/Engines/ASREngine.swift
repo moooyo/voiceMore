@@ -1,4 +1,5 @@
 import Foundation
+import HuggingFace
 import MLX
 import MLXAudioCore
 import MLXAudioSTT
@@ -104,12 +105,14 @@ actor LocalASREngine {
         modelID: String,
         backend: InferenceBackend = .localMLX,
         omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
-        warmUpRemote: Bool = false
+        warmUpRemote: Bool = false,
+        onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
         switch backend {
         case .omlx:
             let normalizedURL = omlxBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             if loadedBackend == .omlx, loadedID == modelID, loadedOMLXBaseURL == normalizedURL {
+                onProgress?(1.0)
                 return
             }
             if model != nil {
@@ -123,9 +126,11 @@ actor LocalASREngine {
             loadedBackend = .omlx
             loadedOMLXBaseURL = normalizedURL
             loadedID = modelID
+            onProgress?(1.0)
 
         case .localMLX:
             if loadedBackend == .localMLX, loadedID == modelID, model != nil {
+                onProgress?(1.0)
                 return
             }
             model = nil
@@ -134,16 +139,50 @@ actor LocalASREngine {
             loadedOMLXBaseURL = nil
             MLX.Memory.clearCache()
 
+            let modelDir = try await Self.downloadModelSnapshot(modelID: modelID, onProgress: onProgress)
             if modelID.lowercased().contains("glm-asr") {
-                let loaded = try await GLMASRModel.fromPretrained(modelID)
+                let loaded = try await GLMASRModel.fromModelDirectory(modelDir)
                 self.model = .glm(loaded)
             } else {
-                let loaded = try await Qwen3ASRModel.fromPretrained(modelID)
+                let loaded = try await Qwen3ASRModel.fromModelDirectory(modelDir)
                 self.model = .qwen3(loaded)
             }
             self.loadedBackend = .localMLX
             self.loadedID = modelID
+            onProgress?(1.0)
         }
+    }
+
+    /// Downloads an ASR model snapshot into the Hugging Face / mlx-audio cache without loading it into memory.
+    @discardableResult
+    static func downloadModelSnapshot(
+        modelID: String,
+        onProgress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> URL {
+        guard let repoID = HuggingFace.Repo.ID(rawValue: modelID) else {
+            throw NSError(
+                domain: "LocalASREngine",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid repository ID: \(modelID)"]
+            )
+        }
+        let hfToken: String? = ProcessInfo.processInfo.environment["HF_TOKEN"]
+            ?? Bundle.main.object(forInfoDictionaryKey: "HF_TOKEN") as? String
+        let client: HuggingFace.HubClient
+        if let hfToken, !hfToken.isEmpty {
+            client = HuggingFace.HubClient(host: HuggingFace.HubClient.defaultHost, bearerToken: hfToken, cache: .default)
+        } else {
+            client = HuggingFace.HubClient(cache: .default)
+        }
+        return try await ModelUtils.resolveOrDownloadModel(
+            client: client,
+            cache: client.cache ?? .default,
+            repoID: repoID,
+            requiredExtension: "safetensors",
+            progressHandler: { @MainActor progress in
+                onProgress?(progress.fractionCompleted)
+            }
+        )
     }
 
     func loadVAD(modelID: String = ModelCatalog.defaultVADID) async throws {

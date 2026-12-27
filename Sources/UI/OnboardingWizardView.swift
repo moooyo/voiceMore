@@ -1,393 +1,729 @@
+import AppKit
 import SwiftUI
+
+/// Configures the standalone Onboarding NSWindow so only Close is enabled (matching the design spec).
+private struct OnboardingWindowConfigurator: NSViewRepresentable {
+    let onClose: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onClose: onClose)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            guard let window = view?.window else { return }
+            window.styleMask.insert(.fullSizeContentView)
+            window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
+            window.standardWindowButton(.zoomButton)?.isEnabled = false
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.toolbar = nil
+            window.isMovableByWindowBackground = true
+            window.delegate = context.coordinator
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onClose = onClose
+    }
+
+    final class Coordinator: NSObject, NSWindowDelegate {
+        var onClose: () -> Void
+        init(onClose: @escaping () -> Void) {
+            self.onClose = onClose
+        }
+        func windowWillClose(_ notification: Notification) {
+            onClose()
+        }
+    }
+}
 
 struct OnboardingWizardView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
     let appState: AppState
 
     @State private var step = 0
     @State private var sandboxText = ""
+    @State private var meterLevels: [Float] = Array(repeating: 0.10, count: 27)
+    @State private var didCompleteTryIt = false
+    @State private var lastTryDiffPieces: [DiffPiece] = []
+    @State private var showTryDiffHighlight = false
+    @State private var baselineHistoryCount = 0
+    @FocusState private var isTryFieldFocused: Bool
 
     private let totalSteps = 4
 
+    private var primaryShortcutLabel: String {
+        appState.settings.dictationShortcuts.first?.compactDisplayName ?? "fn"
+    }
+
+    private var isLocalMode: Bool {
+        !appState.usesOMLX || appState.isOMLXAddressLocal
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                HStack(spacing: 10) {
-                    Image(systemName: "waveform.badge.mic")
-                        .font(.title2)
-                        .foregroundStyle(.blue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Welcome to Voice More")
-                            .font(.headline)
-                        Text("Step \(step + 1) of \(totalSteps)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                HStack(spacing: 6) {
-                    ForEach(0..<totalSteps, id: \.self) { idx in
-                        Capsule()
-                            .fill(idx <= step ? Color.blue : Color.secondary.opacity(0.25))
-                            .frame(width: idx == step ? 24 : 8, height: 6)
-                            .animation(.easeOut(duration: 0.2), value: step)
-                    }
+            // Content body centered in 640x540 window
+            VStack(spacing: 22) {
+                switch step {
+                case 0: permissionsStep
+                case 1: microphoneStep
+                case 2: shortcutsStep
+                default: tryItStep
                 }
             }
-            .padding(20)
-
-            Divider()
-
-            // Body
-            ScrollView {
-                Group {
-                    switch step {
-                    case 0: permissionsStep
-                    case 1: audioStep
-                    case 2: shortcutsStep
-                    default: practiceStep
-                    }
-                }
-                .padding(24)
-            }
+            .padding(.horizontal, 60)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
 
-            // Footer
-            HStack {
-                Button("Skip Setup") {
-                    finishOnboarding()
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .font(.callout)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .focusable(false)
+            // Persistent Footer Bar
+            HStack(spacing: 12) {
+                // Left: Model discovery / download status
+                modelFooterStatus
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
-
-                if step > 0 {
-                    Button("Back") {
-                        step -= 1
+                // Center: 4 step dots
+                HStack(spacing: 7) {
+                    ForEach(0..<totalSteps, id: \.self) { idx in
+                        Circle()
+                            .fill(idx == step ? Color.accentColor : Color.primary.opacity(0.18))
+                            .frame(width: 7, height: 7)
                     }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Step \(step + 1) of \(totalSteps)")
 
-                if step < totalSteps - 1 {
-                    Button("Continue") {
-                        step += 1
+                // Right: Navigation buttons
+                HStack(spacing: 8) {
+                    if step == 0 {
+                        Button("Skip") {
+                            completeOnboarding(openMain: true)
+                        }
+                        .controlSize(.large)
+                    } else {
+                        Button("Back") {
+                            step -= 1
+                        }
+                        .controlSize(.large)
                     }
-                    .buttonStyle(.borderedProminent)
-                } else {
-                    Button("Finish Setup") {
-                        finishOnboarding()
+
+                    if step < totalSteps - 1 {
+                        if step == 0 && !appState.permissions.allGranted {
+                            Button("Continue") {
+                                step += 1
+                            }
+                            .controlSize(.large)
+                        } else {
+                            Button("Continue") {
+                                step += 1
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                        }
+                    } else {
+                        Button("Get Started") {
+                            completeOnboarding(openMain: true)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(16)
+            .padding(.horizontal, 20)
+            .frame(height: 60)
         }
-        .frame(width: 610, height: 520)
+        .frame(width: 640, height: 540)
+        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        .background(OnboardingWindowConfigurator {
+            if !appState.settings.hasCompletedOnboarding {
+                appState.stopMicrophoneTest()
+                appState.updateSettings { $0.hasCompletedOnboarding = true }
+            }
+        })
         .onAppear {
             appState.refreshPermissions()
             appState.refreshMicrophones()
+            appState.prepareModelsForOnboarding()
+            baselineHistoryCount = appState.historyRecords.count
+        }
+        .onChange(of: step) { _, newStep in
+            if newStep == 1 {
+                appState.refreshPermissions()
+                if appState.permissions.microphone {
+                    appState.startMicrophoneTest()
+                    applyMeterLevel(appState.micTestLevel)
+                }
+            } else {
+                appState.stopMicrophoneTest()
+            }
+            if newStep == 3 {
+                baselineHistoryCount = appState.historyRecords.count
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    isTryFieldFocused = true
+                }
+            }
+        }
+        .onChange(of: appState.permissions.microphone) { _, granted in
+            if step == 1 && granted && !appState.isTestingMicrophone {
+                appState.startMicrophoneTest()
+                applyMeterLevel(appState.micTestLevel)
+            }
+        }
+        .onChange(of: appState.micTestLevel, initial: true) { _, level in
+            guard step == 1, appState.isTestingMicrophone else { return }
+            applyMeterLevel(level)
+        }
+        .onChange(of: appState.historyRecords.count) { _, newCount in
+            guard step == 3, newCount > baselineHistoryCount,
+                  let newest = appState.historyRecords.first,
+                  !newest.isUnrecognized else { return }
+            baselineHistoryCount = newCount
+            didCompleteTryIt = true
+            if !newest.rawTranscript.isEmpty && newest.rawTranscript != newest.finalText {
+                lastTryDiffPieces = TranscriptDiff.compare(raw: newest.rawTranscript, final: newest.finalText)
+                showTryDiffHighlight = true
+                sandboxText = newest.finalText
+                Task {
+                    try? await Task.sleep(for: .seconds(1.6))
+                    showTryDiffHighlight = false
+                }
+            }
         }
         .onDisappear {
             appState.stopMicrophoneTest()
         }
     }
 
-    private func finishOnboarding() {
+    private func applyMeterLevel(_ level: Float) {
+        let clamped = max(0, min(1, level))
+        guard clamped > 0.01 else {
+            meterLevels = Array(repeating: 0.10, count: 27)
+            return
+        }
+        meterLevels = (0..<27).map { i -> Float in
+            let center = 1.0 - abs(Float(i) - 13.0) / 15.0
+            let jitter = Float(((i * 37) % 13) + 5) / 17.0
+            return max(0.10, min(1.0, clamped * (0.38 + center * 0.82) * jitter))
+        }
+    }
+
+    private func completeOnboarding(openMain: Bool) {
         appState.stopMicrophoneTest()
         appState.updateSettings { $0.hasCompletedOnboarding = true }
+        appState.showOnboardingWizard = false
         dismiss()
+        if openMain {
+            appState.setDashboardVisible(true)
+            openWindow(id: "dashboard")
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
-    // MARK: - Step 1: Permissions
+    @ViewBuilder
+    private var modelFooterStatus: some View {
+        switch appState.onboardingModelState {
+        case .checking:
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.secondary)
+                    .frame(width: 7.5, height: 7.5)
+                Text("Connecting to oMLX")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+        case .foundOMLX:
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 7.5, height: 7.5)
+                Text("Found oMLX. Nothing to download")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+        case .downloadingBuiltIn(let progress, let doneGB, let totalGB):
+            HStack(spacing: 7) {
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .controlSize(.mini)
+                    .frame(width: 46)
+                let doneStr = String(format: "%.1f", doneGB)
+                let totalStr = String(format: "%.1f GB", totalGB)
+                Text(String(localized: "Downloading models \(doneStr) / \(totalStr)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+        case .readyBuiltIn:
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 7.5, height: 7.5)
+                Text("Models ready")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    // MARK: - Step 1: Permissions & Optional IME
 
     private var permissionsStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Grant macOS Permissions")
-                .font(.title3.weight(.semibold))
-            Text("Voice More runs 100% locally on Apple Silicon. Grant these three permissions so global shortcuts and instant text insertion work in every app.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        VStack(spacing: 20) {
+            VStack(spacing: 6) {
+                AppGlyphIcon(size: 72)
 
-            VStack(spacing: 12) {
-                onboardingPermissionRow(
-                    title: "Microphone",
-                    subtitle: "Captures local audio for offline speech recognition.",
-                    granted: appState.permissions.microphone,
-                    actionTitle: "Request"
-                ) {
-                    Task {
-                        _ = await PermissionManager.requestMicrophone()
-                        appState.refreshPermissions()
+                Text("Welcome to Voice More")
+                    .font(.title.bold())
+                    .padding(.top, 4)
+
+                Text(
+                    isLocalMode
+                        ? String(localized: "Speak to type. Everything stays on this Mac")
+                        : String(localized: "Speak to type")
+                )
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+
+            GroupedCard {
+                VStack(spacing: 0) {
+                    permissionRow(
+                        symbol: "mic",
+                        title: String(localized: "Microphone"),
+                        subtitle: String(localized: "Records what you say"),
+                        granted: appState.permissions.microphone,
+                        doneLabel: String(localized: "Granted"),
+                        buttonLabel: String(localized: "Allow…"),
+                        isOptional: false
+                    ) {
+                        Task {
+                            _ = await PermissionManager.requestMicrophone()
+                            appState.refreshPermissions()
+                        }
+                    }
+
+                    Divider().padding(.horizontal, 14)
+
+                    permissionRow(
+                        symbol: "accessibility",
+                        title: String(localized: "Accessibility"),
+                        subtitle: String(localized: "Types at your cursor"),
+                        granted: appState.permissions.accessibility,
+                        doneLabel: String(localized: "Granted"),
+                        buttonLabel: String(localized: "Allow…"),
+                        isOptional: false
+                    ) {
+                        PermissionManager.requestAccessibility()
+                    }
+
+                    Divider().padding(.horizontal, 14)
+
+                    permissionRow(
+                        symbol: "keyboard",
+                        title: String(localized: "Input Monitoring"),
+                        subtitle: String(localized: "Lets shortcuts work in any app"),
+                        granted: appState.permissions.inputMonitoring,
+                        doneLabel: String(localized: "Granted"),
+                        buttonLabel: String(localized: "Allow…"),
+                        isOptional: false
+                    ) {
+                        PermissionManager.requestInputMonitoring()
+                    }
+
+                    Divider().padding(.horizontal, 14)
+
+                    permissionRow(
+                        symbol: "character.cursor.ibeam",
+                        title: String(localized: "Voice More Input Method"),
+                        subtitle: appState.imeStatus == .installedDisabled
+                            ? String(localized: "Installed. Turn it on in Keyboard settings")
+                            : String(localized: "Shows your draft at the cursor as you speak"),
+                        granted: appState.imeStatus.isReady,
+                        doneLabel: String(localized: "ime.status.on", defaultValue: "On"),
+                        buttonLabel: appState.imeStatus == .installedDisabled
+                            ? String(localized: "Turn On…")
+                            : String(localized: "Install…"),
+                        isOptional: appState.imeStatus == .notInstalled
+                    ) {
+                        appState.installAndEnableIME()
                     }
                 }
-                Divider()
-                onboardingPermissionRow(
-                    title: "Accessibility",
-                    subtitle: "Reads selected text for voice editing and inserts polished text at cursor.",
-                    granted: appState.permissions.accessibility,
-                    actionTitle: "Open Settings"
-                ) {
-                    PermissionManager.requestAccessibility()
-                }
-                Divider()
-                onboardingPermissionRow(
-                    title: "Input Monitoring",
-                    subtitle: "Listens for your global dictation shortcut across all apps.",
-                    granted: appState.permissions.inputMonitoring,
-                    actionTitle: "Open Settings"
-                ) {
-                    PermissionManager.requestInputMonitoring()
-                }
-            }
-            .padding(14)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-
-            HStack {
-                HStack(spacing: 4) {
-                    Image(systemName: "globe")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Recommended: In System Settings → Keyboard, set \"Press Globe key to\" → \"Do Nothing\".")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Keyboard Settings") {
-                    PermissionManager.openKeyboardGlobeSettings()
-                }
-                .controlSize(.small)
             }
         }
     }
 
-    private func onboardingPermissionRow(
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
+    private func permissionRow(
+        symbol: String,
+        title: String,
+        subtitle: String,
         granted: Bool,
-        actionTitle: LocalizedStringKey,
+        doneLabel: String,
+        buttonLabel: String,
+        isOptional: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        HStack {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(granted ? .green : .orange)
-                .font(.title3)
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 24)
+
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.medium))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(title)
+                    .font(.body.weight(.semibold))
+                Text(subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
+
             Spacer()
+
+            if isOptional {
+                Text("Optional")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             if granted {
-                Text("Granted")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
-                    .frame(minWidth: 104, alignment: .trailing)
-            } else {
-                Button(action: action) {
-                    Text(actionTitle)
-                        .frame(minWidth: 92)
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(doneLabel)
                 }
-                .controlSize(.small)
+                .foregroundStyle(Color("StatusGreenText"))
+            } else {
+                Button(buttonLabel, action: action)
             }
         }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
     }
 
-    // MARK: - Step 2: Microphone & Audio
+    // MARK: - Step 2: Microphone Test
 
-    private var audioStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Choose Microphone & Audio Processing")
-                .font(.title3.weight(.semibold))
-            Text("Pick your preferred microphone and test input levels. Tip: if you wear Bluetooth headphones for music, select your Mac's built-in mic to keep audio quality crystal clear.")
-                .font(.callout)
+    private var microphoneStep: some View {
+        let hasMic = appState.permissions.microphone
+
+        return VStack(spacing: 22) {
+            VStack(spacing: 4) {
+                Text(hasMic ? String(localized: "Say something") : String(localized: "Allow the microphone first"))
+                    .font(.title.bold())
+                Text(
+                    hasMic
+                        ? String(localized: "If the bars move, your microphone works")
+                        : String(localized: "Then these bars will move with your voice")
+                )
+                .font(.system(size: 14))
                 .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
 
-            VStack(alignment: .leading, spacing: 12) {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                    GridRow {
+            HStack(spacing: 7) {
+                ForEach(Array(meterLevels.enumerated()), id: \.offset) { _, lvl in
+                    let h: CGFloat = hasMic ? max(8, CGFloat(lvl) * 86) : 8
+                    Capsule()
+                        .fill(hasMic ? Color.accentColor : Color.secondary.opacity(0.35))
+                        .frame(width: 7, height: h)
+                        .animation(.easeOut(duration: 0.08), value: h)
+                }
+            }
+            .frame(height: 92)
+            .accessibilityHidden(true)
+
+            GroupedCard {
+                VStack(spacing: 0) {
+                    if !hasMic {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Microphone Permission")
+                                    .font(.body.weight(.medium))
+                                Text("Voice More can’t hear you without it")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Allow…") {
+                                Task {
+                                    _ = await PermissionManager.requestMicrophone()
+                                    appState.refreshPermissions()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        Divider().padding(.horizontal, 14)
+                    }
+
+                    HStack {
                         Text("Microphone")
-                            .font(.subheadline.weight(.medium))
-                            .gridColumnAlignment(.leading)
+                        Spacer()
                         Picker("Microphone", selection: Binding(
                             get: { appState.settings.selectedMicrophoneUID },
                             set: { uid in appState.updateSettings { $0.selectedMicrophoneUID = uid } }
                         )) {
-                            Text("System Default (Auto-detect)").tag("")
+                            Text(String(localized: "audio.mic.systemDefault", defaultValue: "System Default")).tag("")
                             ForEach(appState.availableMicrophones) { device in
                                 Text(device.name).tag(device.uid)
                             }
                         }
                         .labelsHidden()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize()
                     }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
 
-                    GridRow {
-                        Text("Background Audio")
-                            .font(.subheadline.weight(.medium))
-                        Picker("Background Audio", selection: Binding(
-                            get: { appState.settings.backgroundAudioMode },
-                            set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
-                        )) {
-                            ForEach(BackgroundAudioProcessingMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
+                    Divider().padding(.horizontal, 14)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Quiet Voice")
+                            Text("Boosts soft speech in quiet places")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { appState.settings.enableWhisperMode },
+                            set: { val in appState.updateSettings { $0.enableWhisperMode = val } }
+                        ))
                         .labelsHidden()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .toggleStyle(.switch)
                     }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
                 }
-
-                HStack(spacing: 12) {
-                    Button(appState.isTestingMicrophone ? String(localized: "Stop Test") : String(localized: "Test Microphone")) {
-                        appState.toggleMicrophoneTest()
-                    }
-                    .controlSize(.small)
-
-                    GeometryReader { geo in
-                        let clamped = CGFloat(min(max(appState.isTestingMicrophone ? appState.micTestLevel : 0, 0), 1))
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.quaternary)
-                            Capsule()
-                                .fill(clamped > 0.85 ? Color.orange : Color.blue)
-                                .frame(width: max(clamped > 0.01 ? 6 : 0, geo.size.width * clamped))
-                                .animation(.easeOut(duration: 0.07), value: clamped)
-                        }
-                    }
-                    .frame(height: 10)
-                }
-
-                Divider()
-
-                Toggle("Whisper Mode (Quiet Speech)", isOn: Binding(
-                    get: { appState.settings.enableWhisperMode },
-                    set: { val in appState.updateSettings { $0.enableWhisperMode = val } }
-                ))
-
-                Toggle("Interaction Sounds", isOn: Binding(
-                    get: { appState.settings.enableInteractionSounds },
-                    set: { val in appState.updateSettings { $0.enableInteractionSounds = val } }
-                ))
             }
-            .padding(14)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
-    // MARK: - Step 3: Shortcuts & Modes
+    // MARK: - Step 3: Shortcuts Overview
 
     private var shortcutsStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Set Your Shortcuts & Trigger Style")
-                .font(.title3.weight(.semibold))
-            Text("Use Dictation anywhere you type, Live Translation to speak in your native language and output another, or select text and speak an edit command.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        let dictKeys = appState.settings.dictationShortcuts.first?.keycapParts ?? ["fn"]
+        let transKeys = appState.settings.translationShortcuts.first?.keycapParts ?? ["fn", "⇧"]
 
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("Activation Mode", selection: Binding(
-                    get: { appState.settings.hotkeyActivationMode },
-                    set: { mode in appState.updateSettings { $0.hotkeyActivationMode = mode } }
-                )) {
-                    ForEach(HotkeyActivationMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-
-                Divider()
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Dictation")
-                            .font(.subheadline.weight(.semibold))
-                        Text(appState.settings.dictationShortcuts.map(\.displayName).joined(separator: "  ·  "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShortcutRecorderButton(
-                        title: "Add Shortcut",
-                        onBeginRecording: { appState.setHotkeysSuspended(true) },
-                        onEndRecording: { appState.setHotkeysSuspended(false) },
-                        onCaptured: { binding in appState.addShortcut(binding, for: .dictation) }
-                    )
-                }
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Live Translation")
-                            .font(.subheadline.weight(.semibold))
-                        Text(appState.settings.translationShortcuts.map(\.displayName).joined(separator: "  ·  "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShortcutRecorderButton(
-                        title: "Add Shortcut",
-                        onBeginRecording: { appState.setHotkeysSuspended(true) },
-                        onEndRecording: { appState.setHotkeysSuspended(false) },
-                        onCaptured: { binding in appState.addShortcut(binding, for: .translation) }
-                    )
-                }
+        return VStack(spacing: 22) {
+            VStack(spacing: 4) {
+                Text("One key is all you need")
+                    .font(.title.bold())
+                Text("You can change it later in Settings")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
             }
-            .padding(14)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            .multilineTextAlignment(.center)
+
+            HStack(spacing: 12) {
+                shortcutCard(
+                    keys: dictKeys,
+                    title: String(localized: "history.filter.dictation", defaultValue: "Dictation"),
+                    detail: String(localized: "Hold and speak, release to insert")
+                )
+                shortcutCard(
+                    keys: [dictKeys.first ?? "fn", dictKeys.first ?? "fn"],
+                    title: String(localized: "Hands-Free"),
+                    detail: String(localized: "Double-press to lock, press again to finish")
+                )
+                shortcutCard(
+                    keys: transKeys,
+                    title: String(localized: "history.filter.translation", defaultValue: "Translation"),
+                    detail: String(localized: "Speak one language, write another")
+                )
+            }
+
+            GroupedCard {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Globe Key")
+                            .font(.body.weight(.medium))
+                        Text("Set it to “Do Nothing” in Keyboard settings so the emoji panel stays closed")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Keyboard Settings…") {
+                        PermissionManager.openKeyboardGlobeSettings()
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+            }
         }
     }
 
-    // MARK: - Step 4: Try It Live
-
-    private var practiceStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Try Dictating Right Here")
-                .font(.title3.weight(.semibold))
-            Text("Click the box below, hold \(appState.settings.primaryDictationShortcutDisplay), and speak naturally—even with filler words or mid-sentence corrections.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            if !appState.asrLoaded {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Local MLX models are not loaded yet")
-                            .font(.subheadline.weight(.medium))
-                        Text(appState.modelStatusMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if appState.isLoadingModels {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Button("Download & Load") {
-                            appState.startPreloadModels()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+    private func shortcutCard(keys: [String], title: String, detail: String) -> some View {
+        GroupedCard {
+            VStack(spacing: 14) {
+                HStack(spacing: 5) {
+                    ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                        KeycapView(label: key, size: .large)
                     }
                 }
-                .padding(12)
-                .background(.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                .frame(height: 42)
+
+                VStack(spacing: 3) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
-
-            TextEditor(text: $sandboxText)
-                .font(.body)
-                .frame(height: appState.asrLoaded ? 160 : 120)
-                .padding(8)
-                .background(.background, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.quaternary, lineWidth: 1)
-                )
-
-            Text("Try saying: \"Um, let's move Wednesday's—actually Thursday's—sync to 3 PM.\"")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    // MARK: - Step 4: Try It
+
+    private var tryItStep: some View {
+        let canSpeak = appState.permissions.allGranted
+        let isRecordingNow: Bool = {
+            if case .recording = appState.phase { return true }
+            return false
+        }()
+
+        return VStack(spacing: 22) {
+            VStack(spacing: 4) {
+                Text("Give it a try")
+                    .font(.title.bold())
+                Text("Fillers and second thoughts are fine")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.30) : Color(nsColor: .textBackgroundColor))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.15), lineWidth: 0.75)
+                    )
+
+                if showTryDiffHighlight && !lastTryDiffPieces.isEmpty {
+                    Text(buildOnboardingDiffAttributedString(lastTryDiffPieces))
+                        .font(.title3)
+                        .lineSpacing(6)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    if sandboxText.isEmpty {
+                        Text(String(
+                            localized: "onboarding.try.placeholder",
+                            defaultValue: "Um, let’s move Wednesday’s—actually Thursday’s—sync to 3 PM"
+                        ))
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                        .lineSpacing(6)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .allowsHitTesting(false)
+                    }
+
+                    TextField("", text: $sandboxText, axis: .vertical)
+                        .font(.title3)
+                        .lineSpacing(6)
+                        .lineLimit(3...5)
+                        .textFieldStyle(.plain)
+                        .focused($isTryFieldFocused)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            .frame(height: 112)
+
+            VStack(spacing: 10) {
+                Text(primaryShortcutLabel)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(canSpeak ? .primary : .secondary)
+                    .frame(width: 132, height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.32) : Color(nsColor: .controlBackgroundColor))
+                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.40 : 0.15), radius: isRecordingNow ? 0.5 : 1.5, y: isRecordingNow ? 0.5 : 1.5)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                isRecordingNow ? Color.accentColor : Color.primary.opacity(0.16),
+                                lineWidth: isRecordingNow ? 1.5 : 0.75
+                            )
+                    )
+                    .offset(y: isRecordingNow ? 2 : 0)
+                    .opacity(canSpeak ? 1 : 0.55)
+                    .animation(.easeOut(duration: 0.08), value: isRecordingNow)
+
+                if !canSpeak {
+                    HStack(spacing: 10) {
+                        Text(String(localized: "Without permission, \(primaryShortcutLabel) won’t do anything"))
+                            .foregroundStyle(.secondary)
+                        Button("Review Permissions") {
+                            step = 0
+                        }
+                    }
+                } else {
+                    Text(tryItStatusHint)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var tryItStatusHint: String {
+        switch appState.phase {
+        case .recording:
+            return String(localized: "Release when you’re done")
+        case .transcribing:
+            return String(localized: "Transcribing…")
+        case .rewriting:
+            return String(localized: "Polishing…")
+        case .loadingModels:
+            return String(localized: "Preparing models")
+        default:
+            if didCompleteTryIt {
+                return String(localized: "That’s it. It works in any app")
+            }
+            return String(localized: "Hold to Talk")
+        }
+    }
+
+    private func buildOnboardingDiffAttributedString(_ pieces: [DiffPiece]) -> AttributedString {
+        var result = AttributedString()
+        for piece in pieces {
+            switch piece {
+            case .same(let str):
+                result.append(AttributedString(str))
+            case .removed(let str):
+                var part = AttributedString(str)
+                part.foregroundColor = Color("DiffRemovedText")
+                part.strikethroughStyle = .single
+                result.append(part)
+            case .added(let str):
+                var part = AttributedString(str)
+                part.foregroundColor = Color("DiffAddedText")
+                result.append(part)
+            }
+        }
+        return result
     }
 }

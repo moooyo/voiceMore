@@ -18,27 +18,23 @@ struct ShortcutRecorderButton: View {
     @State private var peakKeyCode: Int64?
 
     var body: some View {
-        Button {
+        Group {
             if isRecording {
-                stopRecording()
-            } else {
-                startRecording()
-            }
-        } label: {
-            if isRecording {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(.red)
-                        .frame(width: 7, height: 7)
-                    Text("Press shortcut… (Esc to cancel)")
+                Button {
+                    stopRecording()
+                } label: {
+                    Text("Press shortcut…")
                 }
+                .buttonStyle(.borderedProminent)
             } else {
-                Text(title)
+                Button {
+                    startRecording()
+                } label: {
+                    Text(title)
+                }
+                .buttonStyle(.bordered)
             }
         }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-        .tint(isRecording ? .red : nil)
         .onDisappear {
             if isRecording {
                 stopRecording()
@@ -96,13 +92,11 @@ struct ShortcutRecorderButton: View {
 
         if event.type == .flagsChanged {
             if !cgFlags.isEmpty {
-                // Track the peak modifier chord held down before release.
                 if countModifiers(cgFlags) >= countModifiers(peakModifierMask) {
                     peakModifierMask = cgFlags
                     peakKeyCode = keyCode
                 }
             } else if !peakModifierMask.isEmpty, let capturedKey = peakKeyCode {
-                // All modifiers released: commit the single modifier or modifier chord.
                 let binding = ShortcutBinding(
                     keyCode: capturedKey,
                     modifierMask: peakModifierMask.rawValue,

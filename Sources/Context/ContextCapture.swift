@@ -75,6 +75,16 @@ enum SceneClassifier {
         "com.linear"
     ]
 
+    static func builtInBundleIDs(for scene: WritingScene) -> [String] {
+        switch scene {
+        case .general: []
+        case .chat: Array(chatBundles).sorted()
+        case .email: Array(emailBundles).sorted()
+        case .code: Array(codeBundles).sorted()
+        case .document: Array(documentBundles).sorted()
+        }
+    }
+
     static func classify(
         bundleID: String,
         windowTitle: String,

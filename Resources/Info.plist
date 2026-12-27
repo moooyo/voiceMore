@@ -29,6 +29,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Voice More records your voice locally on your Mac for offline speech-to-text dictation. Audio never leaves your device.</string>
+	<string>Voice More records your voice for speech-to-text dictation using built-in on-device models or the oMLX server you configure.</string>
 </dict>
 </plist>

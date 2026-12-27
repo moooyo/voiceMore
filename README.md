@@ -1,10 +1,10 @@
 # Voice More
 
-A 100% local, offline macOS AI voice dictation app built with native Swift, SwiftUI, and Apple Silicon MLX.
+A native macOS AI voice dictation app built with Swift, SwiftUI Liquid Glass, and Apple Silicon MLX (running built-in on-device models or connecting to your oMLX server).
 
 ## Highlights
 
-- **Zero cloud dependency**: Audio capture, speech recognition, and LLM rewriting all run on-device via Apple Silicon MLX.
+- **On-device MLX or oMLX server**: Run speech recognition and LLM polishing locally on Apple Silicon via built-in MLX models or reuse models served by oMLX (with explicit warning whenever a non-localhost server address is configured).
 - **Left Fn (Globe) push-to-talk**:
   - Hold **Left Fn** to speak, release to polish and insert at cursor.
   - Double-tap **Left Fn** to lock hands-free continuous dictation; tap again to commit.
@@ -20,7 +20,7 @@ A 100% local, offline macOS AI voice dictation app built with native Swift, Swif
 
 ## Build & Install
 
-Requires Apple Silicon Mac, macOS 15+, Xcode (with Metal Toolchain), `xcodegen`, and a local `Apple Development` signing certificate so macOS TCC permissions persist across rebuilds.
+Requires Apple Silicon Mac, macOS 26+, Xcode (with Metal Toolchain), `xcodegen`, and a local `Apple Development` signing certificate so macOS TCC permissions persist across rebuilds.
 
 ```bash
 ./scripts/build.sh Release

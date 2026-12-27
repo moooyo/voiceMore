@@ -2,8 +2,21 @@ import Foundation
 
 struct AppUsageSummary: Identifiable, Equatable, Sendable {
     let appName: String
+    let bundleID: String
     let count: Int
     var id: String { appName }
+
+    init(appName: String, bundleID: String = "", count: Int) {
+        self.appName = appName
+        self.bundleID = bundleID
+        self.count = count
+    }
+}
+
+struct DailyWordCount: Identifiable, Equatable, Sendable {
+    let date: Date
+    let words: Int
+    var id: Date { date }
 }
 
 struct UsageStatistics: Equatable, Sendable {
@@ -15,6 +28,29 @@ struct UsageStatistics: Equatable, Sendable {
     let estimatedTimeSavedSeconds: Double
     let currentStreakDays: Int
     let topApps: [AppUsageSummary]
+    let dailyWords30: [DailyWordCount]
+
+    init(
+        totalDictations: Int,
+        totalWords: Int,
+        todayWords: Int,
+        totalAudioSeconds: Double,
+        averageWPM: Int,
+        estimatedTimeSavedSeconds: Double,
+        currentStreakDays: Int,
+        topApps: [AppUsageSummary],
+        dailyWords30: [DailyWordCount] = []
+    ) {
+        self.totalDictations = totalDictations
+        self.totalWords = totalWords
+        self.todayWords = todayWords
+        self.totalAudioSeconds = totalAudioSeconds
+        self.averageWPM = averageWPM
+        self.estimatedTimeSavedSeconds = estimatedTimeSavedSeconds
+        self.currentStreakDays = currentStreakDays
+        self.topApps = topApps
+        self.dailyWords30 = dailyWords30
+    }
 
     static let empty = UsageStatistics(
         totalDictations: 0,
@@ -24,8 +60,19 @@ struct UsageStatistics: Equatable, Sendable {
         averageWPM: 0,
         estimatedTimeSavedSeconds: 0,
         currentStreakDays: 0,
-        topApps: []
+        topApps: [],
+        dailyWords30: []
     )
+
+    static func formatTimeSaved(_ seconds: Double) -> String {
+        let totalMinutes = max(0, Int((seconds / 60.0).rounded()))
+        if totalMinutes < 60 {
+            return String(localized: "overview.minutes", defaultValue: "\(totalMinutes) min")
+        }
+        let hours = totalMinutes / 60
+        let remMin = totalMinutes % 60
+        return String(localized: "overview.hoursMinutes", defaultValue: "\(hours) hr \(remMin) min")
+    }
 
     var formattedTimeSaved: String {
         let totalMinutes = Int((estimatedTimeSavedSeconds / 60.0).rounded())
@@ -55,17 +102,47 @@ enum UsageAnalytics {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> UsageStatistics {
-        guard !records.isEmpty else { return .empty }
+        let rows = records.filter { !$0.isUnrecognized && !$0.finalText.isEmpty }.map {
+            DatabaseStore.AnalyticsHistoryRow(
+                createdAt: $0.createdAt,
+                finalText: $0.finalText,
+                audioDurationSeconds: $0.audioDurationSeconds,
+                appName: $0.appName,
+                bundleID: $0.bundleID
+            )
+        }
+        return compute(fromRows: rows, now: now, calendar: calendar)
+    }
+
+    static func compute(
+        fromRows rows: [DatabaseStore.AnalyticsHistoryRow],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> UsageStatistics {
+        let validRows = rows.filter { !$0.finalText.isEmpty }
+        guard !validRows.isEmpty else {
+            return UsageStatistics(
+                totalDictations: 0,
+                totalWords: 0,
+                todayWords: 0,
+                totalAudioSeconds: 0,
+                averageWPM: 0,
+                estimatedTimeSavedSeconds: 0,
+                currentStreakDays: 0,
+                topApps: [],
+                dailyWords30: dailyWords(fromRows: [], days: 30, now: now, calendar: calendar)
+            )
+        }
 
         var totalWords = 0
         var todayWords = 0
         var totalAudioSeconds = 0.0
-        var appCounts: [String: Int] = [:]
+        var appCounts: [String: (count: Int, bundleID: String)] = [:]
         var activeDays: Set<Date> = []
 
         let startOfToday = calendar.startOfDay(for: now)
 
-        for rec in records {
+        for rec in validRows {
             let words = countWords(in: rec.finalText)
             totalWords += words
             totalAudioSeconds += max(0, rec.audioDurationSeconds)
@@ -77,7 +154,9 @@ enum UsageAnalytics {
             }
 
             if !rec.appName.isEmpty && rec.appName != "Unknown" {
-                appCounts[rec.appName, default: 0] += 1
+                let prev = appCounts[rec.appName]
+                let bundle = !rec.bundleID.isEmpty ? rec.bundleID : (prev?.bundleID ?? "")
+                appCounts[rec.appName] = ((prev?.count ?? 0) + 1, bundle)
             }
         }
 
@@ -94,23 +173,81 @@ enum UsageAnalytics {
 
         let streak = computeStreak(activeDays: activeDays, startOfToday: startOfToday, calendar: calendar)
         let topApps = appCounts
-            .map { AppUsageSummary(appName: $0.key, count: $0.value) }
+            .map { AppUsageSummary(appName: $0.key, bundleID: $0.value.bundleID, count: $0.value.count) }
             .sorted { lhs, rhs in
                 if lhs.count != rhs.count { return lhs.count > rhs.count }
                 return lhs.appName < rhs.appName
             }
-            .prefix(3)
+            .prefix(4)
+
+        let daily30 = dailyWords(fromRows: validRows, days: 30, now: now, calendar: calendar)
 
         return UsageStatistics(
-            totalDictations: records.count,
+            totalDictations: validRows.count,
             totalWords: totalWords,
             todayWords: todayWords,
             totalAudioSeconds: totalAudioSeconds,
             averageWPM: averageWPM,
             estimatedTimeSavedSeconds: timeSavedSeconds,
             currentStreakDays: streak,
-            topApps: Array(topApps)
+            topApps: Array(topApps),
+            dailyWords30: daily30
         )
+    }
+
+    static func dailyWords(
+        from records: [DictationRecord],
+        days: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [DailyWordCount] {
+        let rows = records.filter { !$0.isUnrecognized && !$0.finalText.isEmpty }.map {
+            DatabaseStore.AnalyticsHistoryRow(
+                createdAt: $0.createdAt,
+                finalText: $0.finalText,
+                audioDurationSeconds: $0.audioDurationSeconds,
+                appName: $0.appName,
+                bundleID: $0.bundleID
+            )
+        }
+        return dailyWords(fromRows: rows, days: days, now: now, calendar: calendar)
+    }
+
+    static func dailyWords(
+        fromRows rows: [DatabaseStore.AnalyticsHistoryRow],
+        days: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [DailyWordCount] {
+        guard days > 0 else { return [] }
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let earliestDay = calendar.date(byAdding: .day, value: -(days - 1), to: startOfToday) else {
+            return []
+        }
+
+        var bucket: [Date: Int] = [:]
+        for row in rows where !row.finalText.isEmpty {
+            let day = calendar.startOfDay(for: row.createdAt)
+            if day >= earliestDay && day <= startOfToday {
+                bucket[day, default: 0] += countWords(in: row.finalText)
+            }
+        }
+
+        var result: [DailyWordCount] = []
+        result.reserveCapacity(days)
+        for offset in 0..<days {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: earliestDay) else { continue }
+            result.append(DailyWordCount(date: day, words: bucket[day] ?? 0))
+        }
+        return result
+    }
+
+    static func estimatedTimeSavedSeconds(words: Int, averageWPM: Int) -> Double {
+        guard words > 0 else { return 0 }
+        let speakingWPM = max(Double(averageWPM > 0 ? averageWPM : 150), baselineTypingWPM + 1)
+        let typingSec = (Double(words) / baselineTypingWPM) * 60.0
+        let speakingSec = (Double(words) / speakingWPM) * 60.0
+        return max(0, typingSec - speakingSec)
     }
 
     /// Counts CJK ideographs individually and contiguous Latin/numeric tokens as words.

@@ -322,7 +322,9 @@ final class AudioArchiveStore: @unchecked Sendable {
 @Observable
 final class AudioPlaybackController: NSObject, AVAudioPlayerDelegate {
     var playingRecordID: Int64?
+    var progress: Double = 0
     private var player: AVAudioPlayer?
+    private var progressTimer: Timer?
 
     func togglePlay(recordID: Int64, url: URL) {
         if playingRecordID == recordID {
@@ -340,15 +342,30 @@ final class AudioPlaybackController: NSObject, AVAudioPlayerDelegate {
             }
             self.player = audioPlayer
             self.playingRecordID = recordID
+            self.progress = 0
+            startProgressTimer()
         } catch {
             stop()
         }
     }
 
     func stop() {
+        progressTimer?.invalidate()
+        progressTimer = nil
         player?.stop()
         player = nil
         playingRecordID = nil
+        progress = 0
+    }
+
+    private func startProgressTimer() {
+        progressTimer?.invalidate()
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let player = self.player, player.duration > 0 else { return }
+                self.progress = min(max(player.currentTime / player.duration, 0), 1)
+            }
+        }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -363,9 +380,83 @@ final class AudioPlaybackController: NSObject, AVAudioPlayerDelegate {
         let finishedID = ObjectIdentifier(target)
         Task { @MainActor in
             if let current = self.player, ObjectIdentifier(current) == finishedID {
+                self.progressTimer?.invalidate()
+                self.progressTimer = nil
                 self.player = nil
                 self.playingRecordID = nil
+                self.progress = 0
             }
+        }
+    }
+}
+
+extension AudioArchiveStore {
+    /// Extracts normalized per-bar RMS amplitudes (0.18...1.0) from an archived recording
+    /// using 92nd-percentile normalization + gentle compression so speech bursts look crisp and natural.
+    static func waveformBars(for url: URL, barCount: Int = 48) -> [CGFloat] {
+        guard barCount > 0,
+              let file = try? AVAudioFile(forReading: url),
+              file.length > 0 else {
+            return fallbackWaveformBars(seed: url.lastPathComponent.hashValue, barCount: barCount)
+        }
+        let format = file.processingFormat
+        let totalFrames = Int(file.length)
+        let chunkFrames = max(1, min(totalFrames, 16_384))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunkFrames)) else {
+            return fallbackWaveformBars(seed: url.lastPathComponent.hashValue, barCount: barCount)
+        }
+
+        var sumSquares = Array(repeating: Double(0), count: barCount)
+        var counts = Array(repeating: Int(0), count: barCount)
+        let framesPerBar = max(1, totalFrames / barCount)
+        var frameOffset = 0
+
+        while file.framePosition < file.length {
+            let remaining = Int(file.length - file.framePosition)
+            let toRead = AVAudioFrameCount(min(chunkFrames, remaining))
+            buffer.frameLength = 0
+            do {
+                try file.read(into: buffer, frameCount: toRead)
+            } catch {
+                break
+            }
+            let readCount = Int(buffer.frameLength)
+            guard readCount > 0, let channel = buffer.floatChannelData?[0] else { break }
+
+            let step = 4
+            var idx = 0
+            while idx < readCount {
+                let sample = Double(channel[idx])
+                let barIndex = min(barCount - 1, (frameOffset + idx) / framesPerBar)
+                sumSquares[barIndex] += sample * sample
+                counts[barIndex] += 1
+                idx += step
+            }
+            frameOffset += readCount
+        }
+
+        let rmsValues: [Double] = (0..<barCount).map { i in
+            counts[i] > 0 ? sqrt(sumSquares[i] / Double(counts[i])) : 0
+        }
+        let sortedNonZero = rmsValues.filter { $0 > 0.0001 }.sorted()
+        guard !sortedNonZero.isEmpty else {
+            return fallbackWaveformBars(seed: url.lastPathComponent.hashValue, barCount: barCount)
+        }
+        let refIndex = min(sortedNonZero.count - 1, Int(Double(sortedNonZero.count - 1) * 0.92))
+        let refLevel = max(sortedNonZero[refIndex], 0.001)
+
+        return rmsValues.map { rms in
+            let norm = min(1.0, rms / refLevel)
+            let curved = pow(norm, 0.55)
+            return CGFloat(0.18 + curved * 0.82)
+        }
+    }
+
+    static func fallbackWaveformBars(seed: Int, barCount: Int = 56) -> [CGFloat] {
+        let base = Double(abs(seed % 997) + 1)
+        return (0..<barCount).map { i in
+            let v = abs(sin(Double(i) * 0.85 + base) * cos(Double(i) * 0.37 + base * 1.7))
+            return CGFloat(0.16 + v * 0.84)
         }
     }
 }

@@ -227,6 +227,25 @@ actor LocalLLMEngine {
         }
     }
 
+    /// Downloads an LLM model snapshot into the local Hugging Face cache without loading it into memory.
+    @discardableResult
+    static func downloadModelSnapshot(
+        modelID: String,
+        onProgress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> URL {
+        guard let repoID = HuggingFace.Repo.ID(rawValue: modelID) else {
+            throw HubBridgeError.invalidRepositoryID(modelID)
+        }
+        return try await HuggingFace.HubClient.default.downloadSnapshot(
+            of: repoID,
+            revision: "main",
+            matching: ["*.safetensors", "*.json", "tokenizer*", "*.model", "*.txt"],
+            progressHandler: { @MainActor progress in
+                onProgress?(progress.fractionCompleted)
+            }
+        )
+    }
+
     func unload() {
         cachedSession = nil
         speculativeConfig = nil

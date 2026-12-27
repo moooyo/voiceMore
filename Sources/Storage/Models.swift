@@ -19,15 +19,20 @@ enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// Short badge label displayed inside the compact floating capsule.
-    var badgeName: String {
+    /// Short label used in Writing Style tabs, scene pickers, and Voice Bar.
+    var shortName: String {
         switch self {
         case .general: String(localized: "General")
         case .chat: String(localized: "Chat")
         case .email: String(localized: "Email")
         case .code: String(localized: "Code")
-        case .document: String(localized: "Docs")
+        case .document: String(localized: "Documents")
         }
+    }
+
+    /// Short badge label displayed inside the compact Voice Bar.
+    var badgeName: String {
+        shortName
     }
 
     /// Invariant English scene name sent to the local LLM system prompt.
@@ -43,11 +48,48 @@ enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var symbolName: String {
         switch self {
-        case .general: "text.bubble"
-        case .chat: "message"
+        case .general: "text.alignleft"
+        case .chat: "bubble.left"
         case .email: "envelope"
         case .code: "chevron.left.forwardslash.chevron.right"
         case .document: "doc.text"
+        }
+    }
+
+    static var exampleSpokenText: String {
+        String(
+            localized: "style.example.spoken",
+            defaultValue: "Um I looked at the API changes, and I think there’s still an issue with the user id part, could you take another look"
+        )
+    }
+
+    var exampleWrittenText: String {
+        switch self {
+        case .general:
+            String(
+                localized: "style.example.general",
+                defaultValue: "I reviewed the API changes. There still seems to be an issue with the user id part—please take another look."
+            )
+        case .chat:
+            String(
+                localized: "style.example.chat",
+                defaultValue: "Looked at the API changes—still seeing an issue with the user id part, mind taking another look?"
+            )
+        case .email:
+            String(
+                localized: "style.example.email",
+                defaultValue: "Hi,\n\nI’ve reviewed the API changes, and there still appears to be an issue with the user id handling. Could you please double-check it when you have a moment?\n\nThanks!"
+            )
+        case .code:
+            String(
+                localized: "style.example.code",
+                defaultValue: "Reviewed the API changes; userID still appears to have an issue—please check."
+            )
+        case .document:
+            String(
+                localized: "style.example.document",
+                defaultValue: "API changes reviewed. The user id handling still has an open issue and requires another check."
+            )
         }
     }
 
@@ -112,6 +154,8 @@ struct ModelPreset: Identifiable, Hashable, Sendable {
     let id: String
     let displayName: String
     let subtitle: String
+    let sizeLabel: String
+    let estimatedBytes: Int64
 }
 
 enum ModelCatalog {
@@ -141,23 +185,31 @@ enum ModelCatalog {
         [
             ModelPreset(
                 id: "mlx-community/Qwen3-ASR-1.7B-8bit",
-                displayName: "Qwen3-ASR 1.7B (8-bit)",
-                subtitle: String(localized: "Quality-first · ~2.2 GB · ZH/EN + 22 dialects")
+                displayName: String(localized: "model.qwen3asr17b8", defaultValue: "Qwen3-ASR 1.7B · 8-bit"),
+                subtitle: String(localized: "model.qwen3asr17b8.note", defaultValue: "Most accurate, Chinese/English & 22 dialects"),
+                sizeLabel: "2.2 GB",
+                estimatedBytes: 2_200_000_000
             ),
             ModelPreset(
                 id: "mlx-community/Qwen3-ASR-1.7B-4bit",
-                displayName: "Qwen3-ASR 1.7B (4-bit)",
-                subtitle: String(localized: "Balanced · ~1.2 GB · ZH/EN + 22 dialects")
+                displayName: String(localized: "model.qwen3asr17b4", defaultValue: "Qwen3-ASR 1.7B · 4-bit"),
+                subtitle: String(localized: "model.qwen3asr17b4.note", defaultValue: "Balanced"),
+                sizeLabel: "1.2 GB",
+                estimatedBytes: 1_200_000_000
             ),
             ModelPreset(
                 id: "mlx-community/Qwen3-ASR-0.6B-8bit",
-                displayName: "Qwen3-ASR 0.6B (8-bit)",
-                subtitle: String(localized: "Fastest · ~0.9 GB · ZH/EN + 22 dialects")
+                displayName: String(localized: "model.qwen3asr06b8", defaultValue: "Qwen3-ASR 0.6B · 8-bit"),
+                subtitle: String(localized: "model.qwen3asr06b8.note", defaultValue: "Fastest"),
+                sizeLabel: "0.9 GB",
+                estimatedBytes: 900_000_000
             ),
             ModelPreset(
                 id: "mlx-community/GLM-ASR-Nano-2512-4bit",
-                displayName: "GLM-ASR Nano 2512 (4-bit)",
-                subtitle: String(localized: "Quiet-speech tuned · ~1.1 GB · ZH/EN/Cantonese")
+                displayName: "GLM-ASR Nano",
+                subtitle: String(localized: "model.glmasr.note", defaultValue: "Great for quiet speech, supports Cantonese"),
+                sizeLabel: "1.1 GB",
+                estimatedBytes: 1_100_000_000
             )
         ]
     }
@@ -166,18 +218,24 @@ enum ModelCatalog {
         [
             ModelPreset(
                 id: "mlx-community/Qwen3-8B-4bit",
-                displayName: "Qwen3 8B (4-bit)",
-                subtitle: String(localized: "Quality-first · ~4.8 GB · Fast non-thinking rewrite")
+                displayName: String(localized: "model.qwen38b4", defaultValue: "Qwen3 8B · 4-bit"),
+                subtitle: String(localized: "model.qwen38b4.note", defaultValue: "Recommended"),
+                sizeLabel: "4.8 GB",
+                estimatedBytes: 4_800_000_000
             ),
             ModelPreset(
                 id: "mlx-community/Qwen3-8B-6bit",
-                displayName: "Qwen3 8B (6-bit)",
-                subtitle: String(localized: "Ultra quality · ~6.8 GB · Best for 48 GB+ Macs")
+                displayName: String(localized: "model.qwen38b6", defaultValue: "Qwen3 8B · 6-bit"),
+                subtitle: String(localized: "model.qwen38b6.note", defaultValue: "Highest quality, 48 GB+ RAM recommended"),
+                sizeLabel: "6.8 GB",
+                estimatedBytes: 6_800_000_000
             ),
             ModelPreset(
                 id: "mlx-community/Qwen3-4B-4bit",
-                displayName: "Qwen3 4B (4-bit)",
-                subtitle: String(localized: "Low latency · ~2.5 GB · Ultra-fast rewrite")
+                displayName: String(localized: "model.qwen34b4", defaultValue: "Qwen3 4B · 4-bit"),
+                subtitle: String(localized: "model.qwen34b4.note", defaultValue: "Lowest latency"),
+                sizeLabel: "2.5 GB",
+                estimatedBytes: 2_500_000_000
             )
         ]
     }
@@ -274,6 +332,11 @@ struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
     var llmMs: Int
     var audioDurationSeconds: Double
     var audioFile: String = ""
+    var targetLanguage: String = ""
+
+    var isUnrecognized: Bool {
+        rawTranscript.isEmpty && finalText.isEmpty && !audioFile.isEmpty
+    }
 }
 
 enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -338,8 +401,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     var audioArchiveMaxMB: Int = 500
     var enableAutoDictionaryLearning: Bool = true
     var enablePersonalStyleLearning: Bool = true
-    // Onboarding
+    // Onboarding & Notices
     var hasCompletedOnboarding: Bool = false
+    var hideIMENotice: Bool = false
 
     var shouldSaveHistory: Bool {
         !incognitoMode && historyRetention != .never
@@ -393,9 +457,13 @@ struct AppSettings: Codable, Equatable, Sendable {
         asrModelID = try c.decodeIfPresent(String.self, forKey: .asrModelID) ?? ModelCatalog.defaultASRID
         llmModelID = try c.decodeIfPresent(String.self, forKey: .llmModelID) ?? ModelCatalog.defaultLLMID
         vadModelID = try c.decodeIfPresent(String.self, forKey: .vadModelID) ?? ModelCatalog.defaultVADID
+        let completedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        hasCompletedOnboarding = completedOnboarding
+        hideIMENotice = try c.decodeIfPresent(Bool.self, forKey: .hideIMENotice) ?? false
         omlxBaseURL = try c.decodeIfPresent(String.self, forKey: .omlxBaseURL) ?? ModelCatalog.defaultOMLXBaseURL
-        asrBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .asrBackend) ?? .omlx
-        llmBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .llmBackend) ?? .omlx
+        let legacyFallbackBackend: InferenceBackend = completedOnboarding ? .localMLX : .omlx
+        asrBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .asrBackend) ?? legacyFallbackBackend
+        llmBackend = try c.decodeIfPresent(InferenceBackend.self, forKey: .llmBackend) ?? legacyFallbackBackend
         omlxASRModelID = try c.decodeIfPresent(String.self, forKey: .omlxASRModelID) ?? ModelCatalog.defaultOMLXASRID
         omlxLLMModelID = try c.decodeIfPresent(String.self, forKey: .omlxLLMModelID) ?? ModelCatalog.defaultOMLXLLMID
         enableStreamingVAD = try c.decodeIfPresent(Bool.self, forKey: .enableStreamingVAD) ?? true
@@ -417,7 +485,6 @@ struct AppSettings: Codable, Equatable, Sendable {
         audioArchiveMaxMB = max(50, try c.decodeIfPresent(Int.self, forKey: .audioArchiveMaxMB) ?? 500)
         enableAutoDictionaryLearning = try c.decodeIfPresent(Bool.self, forKey: .enableAutoDictionaryLearning) ?? true
         enablePersonalStyleLearning = try c.decodeIfPresent(Bool.self, forKey: .enablePersonalStyleLearning) ?? true
-        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
     }
 
     static func load() -> AppSettings {

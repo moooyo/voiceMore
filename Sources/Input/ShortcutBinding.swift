@@ -153,6 +153,52 @@ struct ShortcutBinding: Identifiable, Hashable, Codable, Sendable {
         return normalized.isSuperset(of: requiredFlags) && !requiredFlags.isEmpty
     }
 
+    /// Compact keycap symbols for visual keycap rendering (e.g. `["fn"]`, `["fn", "⇧"]`, `["⌘", "⇧", "L"]`).
+    var keycapParts: [String] {
+        if isSingleModifier {
+            return [Self.compactModifierSymbol(for: keyCode)]
+        }
+
+        var parts: [String] = []
+        let f = requiredFlags
+        if isModifierOnly {
+            if f.contains(.maskSecondaryFn) { parts.append("fn") }
+            if f.contains(.maskControl) { parts.append("⌃") }
+            if f.contains(.maskAlternate) { parts.append("⌥") }
+            if f.contains(.maskShift) { parts.append("⇧") }
+            if f.contains(.maskCommand) { parts.append("⌘") }
+            return parts.isEmpty ? [Self.compactModifierSymbol(for: keyCode)] : parts
+        } else {
+            if f.contains(.maskSecondaryFn) { parts.append("fn") }
+            if f.contains(.maskControl) { parts.append("⌃") }
+            if f.contains(.maskAlternate) { parts.append("⌥") }
+            if f.contains(.maskShift) { parts.append("⇧") }
+            if f.contains(.maskCommand) { parts.append("⌘") }
+            parts.append(Self.keyDisplayName(for: keyCode))
+            return parts
+        }
+    }
+
+    var compactDisplayName: String {
+        keycapParts.joined(separator: " ")
+    }
+
+    private static func compactModifierSymbol(for keyCode: Int64) -> String {
+        switch keyCode {
+        case 63: "fn"
+        case 61: "R⌥"
+        case 58: "L⌥"
+        case 54: "R⌘"
+        case 55: "L⌘"
+        case 56: "L⇧"
+        case 60: "R⇧"
+        case 59: "L⌃"
+        case 62: "R⌃"
+        case 57: "⇪"
+        default: keyDisplayName(for: keyCode)
+        }
+    }
+
     var displayName: String {
         if isSingleModifier {
             return Self.singleModifierDisplayName(for: keyCode)

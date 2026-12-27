@@ -12,6 +12,8 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
     var matchProgress: Double = 0.0
     /// Concise, abstract English style directive injected into the local LLM rewrite prompt (never stores verbatim messages).
     var styleSummary: String = ""
+    /// Optional UI-language explanation displayed in Writing Style › My Habits.
+    var localizedSummary: String = ""
     /// Short abstract trait labels displayed in the Personalization Match Report.
     var traits: [String] = []
     /// Counts per WritingScene rawValue.
@@ -27,6 +29,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
         concisenessScore: Double = 0.5,
         matchProgress: Double = 0.0,
         styleSummary: String = "",
+        localizedSummary: String = "",
         traits: [String] = [],
         sceneCounts: [String: Int] = [:]
     ) {
@@ -37,6 +40,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
         self.concisenessScore = concisenessScore
         self.matchProgress = matchProgress
         self.styleSummary = styleSummary
+        self.localizedSummary = localizedSummary
         self.traits = traits
         self.sceneCounts = sceneCounts
     }
@@ -50,6 +54,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
         concisenessScore = try c.decodeIfPresent(Double.self, forKey: .concisenessScore) ?? 0.5
         matchProgress = try c.decodeIfPresent(Double.self, forKey: .matchProgress) ?? 0.0
         styleSummary = try c.decodeIfPresent(String.self, forKey: .styleSummary) ?? ""
+        localizedSummary = try c.decodeIfPresent(String.self, forKey: .localizedSummary) ?? ""
         traits = try c.decodeIfPresent([String].self, forKey: .traits) ?? []
         sceneCounts = try c.decodeIfPresent([String: Int].self, forKey: .sceneCounts) ?? [:]
     }
@@ -86,6 +91,7 @@ enum StyleLearner {
         let formality: Double?
         let conciseness: Double?
         let summary: String?
+        let summary_ui: String?
         let traits: [String]?
     }
 
@@ -208,12 +214,15 @@ enum StyleLearner {
             "\(idx + 1). \(String(text.prefix(180)))"
         }.joined(separator: "\n")
 
+        let preferredLang = Locale.preferredLanguages.first ?? "en"
+        let uiLanguageName = preferredLang.lowercased().hasPrefix("zh") ? "Simplified Chinese" : "English"
+
         let system = """
         You analyze abstract writing style patterns from a user's recent dictated texts.
         Privacy rule: NEVER include names, projects, dates, personal facts, or verbatim quotes from the samples.
         Extract ONLY general writing preferences (formality, conciseness, punctuation habits, tone, code-switching preference).
         Respond with strict JSON only:
-        {"formality": 0.0-1.0, "conciseness": 0.0-1.0, "summary": "one short English style directive under 30 words", "traits": ["3 short trait labels"]}
+        {"formality": 0.0-1.0, "conciseness": 0.0-1.0, "summary": "one short English style directive under 30 words", "summary_ui": "one concise user-facing sentence in \(uiLanguageName)", "traits": ["3 short trait labels"]}
         """
 
         let user = """
@@ -245,6 +254,9 @@ enum StyleLearner {
         }
         if let summary = payload.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
             updated.styleSummary = String(summary.prefix(220))
+        }
+        if let uiSummary = payload.summary_ui?.trimmingCharacters(in: .whitespacesAndNewlines), !uiSummary.isEmpty {
+            updated.localizedSummary = String(uiSummary.prefix(220))
         }
         if let traits = payload.traits?.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).filter({ !$0.isEmpty }),
            !traits.isEmpty {
