@@ -200,7 +200,7 @@ struct WritingStyleView: View {
                             Divider().padding(.horizontal, 14)
                         }
 
-                        addAppRow
+                        addAppRow(assignedBundleIDs: Set(apps.map(\.bundleID)))
                     }
                 }
             }
@@ -296,15 +296,14 @@ struct WritingStyleView: View {
         .frame(minHeight: 48)
     }
 
-    private var candidateRunningApps: [NSRunningApplication] {
-        let assignedInScene = Set(resolvedApps(for: selectedScene).map(\.bundleID))
+    private func candidateRunningApps(excluding assignedBundleIDs: Set<String>) -> [NSRunningApplication] {
         var seen = Set<String>()
         return NSWorkspace.shared.runningApplications
             .filter { app in
                 guard app.activationPolicy == .regular,
                       let bid = app.bundleIdentifier,
                       bid != IMEBridge.hostBundleID,
-                      !assignedInScene.contains(bid),
+                      !assignedBundleIDs.contains(bid),
                       seen.insert(bid).inserted else {
                     return false
                 }
@@ -313,20 +312,27 @@ struct WritingStyleView: View {
             .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
     }
 
-    private var addAppRow: some View {
-        HStack {
+    private func addAppRow(assignedBundleIDs: Set<String>) -> some View {
+        let candidates = candidateRunningApps(excluding: assignedBundleIDs)
+        return HStack {
             Menu {
-                if candidateRunningApps.isEmpty {
+                if candidates.isEmpty {
                     Text("No running apps available")
                 } else {
-                    ForEach(candidateRunningApps, id: \.processIdentifier) { app in
+                    ForEach(candidates, id: \.processIdentifier) { app in
                         if let bid = app.bundleIdentifier {
                             Button(app.localizedName ?? bid) {
+                                pendingSaveTasks[bid]?.cancel()
+                                pendingSaveTasks.removeValue(forKey: bid)
+                                pendingRules.removeValue(forKey: bid)
+                                let existingInstruction = draftInstructions[bid]
+                                    ?? appState.appStyleRules.first(where: { $0.bundleID == bid })?.customInstruction
+                                    ?? ""
                                 appState.saveAppStyleRule(AppStyleRule(
                                     bundleID: bid,
                                     appName: app.localizedName ?? bid,
                                     scene: selectedScene,
-                                    customInstruction: ""
+                                    customInstruction: existingInstruction
                                 ))
                             }
                         }

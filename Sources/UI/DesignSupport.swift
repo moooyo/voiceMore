@@ -52,23 +52,32 @@ struct AppGlyphIcon: View {
 
 @MainActor
 enum AppIconResolver {
-    private static var cache: [String: NSImage] = [:]
+    private enum IconCacheEntry {
+        case image(NSImage)
+        case missing
+    }
+
+    private static var cache: [String: IconCacheEntry] = [:]
+    private static var displayNameCache: [String: String?] = [:]
 
     static func icon(bundleID: String, appName: String) -> NSImage? {
-        let key = !bundleID.isEmpty ? bundleID : appName
-        guard !key.isEmpty else { return nil }
+        guard !bundleID.isEmpty || !appName.isEmpty else { return nil }
+        let key = "\(bundleID)\u{0}\(appName)"
         if let cached = cache[key] {
-            return cached
+            switch cached {
+            case .image(let img): return img
+            case .missing: return nil
+            }
         }
         if !bundleID.isEmpty && !bundleID.hasSuffix("*") {
             if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
                let img = running.icon {
-                cache[key] = img
+                cache[key] = .image(img)
                 return img
             }
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                 let img = NSWorkspace.shared.icon(forFile: url.path)
-                cache[key] = img
+                cache[key] = .image(img)
                 return img
             }
         }
@@ -76,7 +85,7 @@ enum AppIconResolver {
             if let running = NSWorkspace.shared.runningApplications.first(where: {
                 $0.localizedName?.localizedCaseInsensitiveCompare(appName) == .orderedSame
             }), let img = running.icon {
-                cache[key] = img
+                cache[key] = .image(img)
                 return img
             }
             let appPaths = [
@@ -86,23 +95,31 @@ enum AppIconResolver {
             ]
             for path in appPaths where FileManager.default.fileExists(atPath: path) {
                 let img = NSWorkspace.shared.icon(forFile: path)
-                cache[key] = img
+                cache[key] = .image(img)
                 return img
             }
         }
+        cache[key] = .missing
         return nil
     }
 
     static func displayName(forBundleID bundleID: String) -> String? {
         guard !bundleID.isEmpty, !bundleID.hasSuffix("*") else { return nil }
+        if let entry = displayNameCache[bundleID] {
+            return entry
+        }
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
            let name = running.localizedName, !name.isEmpty {
+            displayNameCache.updateValue(name, forKey: bundleID)
             return name
         }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return FileManager.default.displayName(atPath: url.path)
+            let name = FileManager.default.displayName(atPath: url.path)
                 .replacingOccurrences(of: ".app", with: "")
+            displayNameCache.updateValue(name, forKey: bundleID)
+            return name
         }
+        displayNameCache.updateValue(nil, forKey: bundleID)
         return nil
     }
 }

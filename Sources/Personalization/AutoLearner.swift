@@ -35,8 +35,9 @@ enum CorrectionExtractor {
 
     private static func locateEditedWindow(inserted: String, in field: String) -> String? {
         let trimmedField = field.trimmingCharacters(in: .whitespacesAndNewlines)
-        // If field length is close to inserted text, compare directly.
-        if abs(trimmedField.count - inserted.count) <= max(24, inserted.count / 2) {
+        // If field length is close to inserted text and shares its line shape, compare directly.
+        let lineShapeMatches = inserted.contains(where: \.isNewline) || !trimmedField.contains(where: \.isNewline)
+        if lineShapeMatches && abs(trimmedField.count - inserted.count) <= max(24, inserted.count / 2) {
             return trimmedField
         }
 
@@ -51,9 +52,13 @@ enum CorrectionExtractor {
                 inserted.count + 24
             )
             let endIdx = field.index(startRange.lowerBound, offsetBy: maxEndOffset)
-            let slice = String(field[startRange.lowerBound..<endIdx])
+            var slice = String(field[startRange.lowerBound..<endIdx])
             if let suffixRange = slice.range(of: suffixAnchor, options: .backwards) {
                 return String(slice[..<suffixRange.upperBound])
+            }
+            if !inserted.contains(where: \.isNewline),
+               let newlineIdx = slice.firstIndex(where: \.isNewline) {
+                slice = String(slice[..<newlineIdx])
             }
             return slice.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -105,9 +110,11 @@ enum CorrectionExtractor {
         let spokenRaw = String(origChars[origStart..<origEnd]).trimmingCharacters(in: punctuationSet)
         let writtenRaw = String(editChars[editStart..<editEnd]).trimmingCharacters(in: punctuationSet)
 
-        // Filter out pure deletions, pure insertions, punctuation-only tweaks, or long sentence rewrites.
+        // Filter out pure deletions, pure insertions, multiline spans, punctuation-only tweaks, or long sentence rewrites.
         guard !spokenRaw.isEmpty,
               !writtenRaw.isEmpty,
+              !spokenRaw.contains(where: \.isNewline),
+              !writtenRaw.contains(where: \.isNewline),
               spokenRaw != writtenRaw,
               spokenRaw.count <= 24,
               writtenRaw.count <= 24,
@@ -124,6 +131,21 @@ enum CorrectionExtractor {
             || spokenLower.hasPrefix(writtenLower + " ")
             || spokenLower.hasSuffix(" " + writtenLower) {
             return []
+        }
+
+        // Guard against unrelated word substitutions or multi-word continuations while preserving
+        // ASCII spacing/typo fixes ("voice more" -> "VoiceMore") and compact cross-script term fixes ("库伯内提斯" -> "Kubernetes").
+        let spokenIsASCII = spokenRaw.unicodeScalars.allSatisfy(\.isASCII)
+        let writtenIsASCII = writtenRaw.unicodeScalars.allSatisfy(\.isASCII)
+        let spokenWords = spokenRaw.split(whereSeparator: \.isWhitespace).count
+        let writtenWords = writtenRaw.split(whereSeparator: \.isWhitespace).count
+        if spokenIsASCII && writtenIsASCII {
+            guard writtenWords <= spokenWords else { return [] }
+            let compactSpoken = spokenLower.filter { !$0.isWhitespace }
+            let compactWritten = writtenLower.filter { !$0.isWhitespace }
+            guard hasReasonableSimilarity(compactSpoken, compactWritten) else { return [] }
+        } else if spokenIsASCII != writtenIsASCII {
+            guard writtenWords <= 2 else { return [] }
         }
 
         // Require meaningful shared surrounding context unless the entire dictation was a single
@@ -178,6 +200,12 @@ enum CorrectionExtractor {
 /// via macOS Accessibility and automatically propose/add them to the Personal Dictionary.
 @MainActor
 final class PostDictationEditObserver {
+    private struct SendableAXElement: @unchecked Sendable {
+        let element: AXUIElement
+    }
+
+    private nonisolated static let axMessagingTimeoutSeconds: Float = 0.15
+
     private static let excludedBundles: Set<String> = [
         "com.apple.Terminal",
         "com.googlecode.iterm2",
@@ -211,9 +239,13 @@ final class PostDictationEditObserver {
             return
         }
 
-        let initialElement = Self.copyFocusedElement(pid: targetPID)
-
         observationTask = Task { [weak self] in
+            // Capture the focused AXUIElement off MainActor immediately before waiting so UI never stalls.
+            let initialElement = await Task.detached(priority: .utility) {
+                Self.copyFocusedElement(pid: targetPID).map(SendableAXElement.init)
+            }.value
+            guard !Task.isCancelled, self != nil, let initialElement else { return }
+
             try? await Task.sleep(for: .seconds(delaySeconds))
             guard !Task.isCancelled, self != nil else { return }
 
@@ -223,9 +255,8 @@ final class PostDictationEditObserver {
             }
 
             // Perform cross-process AX IPC off MainActor so a stalled Electron/browser window never freezes UI.
-            nonisolated(unsafe) let capturedInitialElement = initialElement
             let fieldValue = await Task.detached(priority: .utility) {
-                Self.readFocusedFieldValue(pid: targetPID, expectedElement: capturedInitialElement)
+                Self.readFocusedFieldValue(pid: targetPID, expectedElement: initialElement.element)
             }.value
             guard !Task.isCancelled, let fieldValue else { return }
 
@@ -240,18 +271,22 @@ final class PostDictationEditObserver {
 
     private nonisolated static func copyFocusedElement(pid: pid_t) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, axMessagingTimeoutSeconds)
         var focusedValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             appElement,
             kAXFocusedUIElementAttribute as CFString,
             &focusedValue
-        ) == .success, let focusedValue else {
+        ) == .success,
+              let focusedValue,
+              CFGetTypeID(focusedValue) == AXUIElementGetTypeID() else {
             return nil
         }
         return (focusedValue as! AXUIElement)
     }
 
     private nonisolated static func isSecureTextElement(_ element: AXUIElement) -> Bool {
+        AXUIElementSetMessagingTimeout(element, axMessagingTimeoutSeconds)
         var subroleValue: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleValue) == .success,
            let subrole = subroleValue as? String,
@@ -269,20 +304,47 @@ final class PostDictationEditObserver {
 
     private nonisolated static func readFocusedFieldValue(
         pid: pid_t,
-        expectedElement: AXUIElement?
+        expectedElement: AXUIElement
     ) -> String? {
         guard let element = copyFocusedElement(pid: pid) else {
             return nil
         }
+        AXUIElementSetMessagingTimeout(element, axMessagingTimeoutSeconds)
 
         // If the user moved focus to a different text box in the same app (e.g. URL bar / another chat), skip.
-        if let expectedElement, !CFEqual(expectedElement, element) {
+        guard CFEqual(expectedElement, element) else {
             return nil
         }
 
         // Never inspect password / secure fields (AXSecureTextField is a Subrole on AXTextField).
         if isSecureTextElement(element) {
             return nil
+        }
+
+        // Avoid fetching multi-MB AXValue payloads over Mach IPC for large documents.
+        var charCountRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(
+            element,
+            kAXNumberOfCharactersAttribute as CFString,
+            &charCountRef
+        ) == .success,
+           let charCount = (charCountRef as? NSNumber)?.intValue,
+           charCount > 20_000 {
+            var range = CFRange(location: max(0, charCount - 4_000), length: min(4_000, charCount))
+            guard let rangeValue = AXValueCreate(.cfRange, &range) else {
+                return nil
+            }
+            var sliceRef: CFTypeRef?
+            guard AXUIElementCopyParameterizedAttributeValue(
+                element,
+                kAXStringForRangeParameterizedAttribute as CFString,
+                rangeValue,
+                &sliceRef
+            ) == .success,
+                  let slice = sliceRef as? String else {
+                return nil
+            }
+            return slice
         }
 
         var valueRef: CFTypeRef?

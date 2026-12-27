@@ -11,33 +11,138 @@ private struct OnboardingWindowConfigurator: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        DispatchQueue.main.async { [weak view] in
-            guard let window = view?.window else { return }
-            window.styleMask.insert(.fullSizeContentView)
-            window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
-            window.standardWindowButton(.zoomButton)?.isEnabled = false
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-            window.toolbar = nil
-            window.isMovableByWindowBackground = true
-            window.delegate = context.coordinator
+        let coordinator = context.coordinator
+        DispatchQueue.main.async { [weak view, weak coordinator] in
+            guard let window = view?.window, let coordinator else { return }
+            Self.configure(window: window, coordinator: coordinator)
         }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.onClose = onClose
+        if let window = nsView.window {
+            Self.configure(window: window, coordinator: context.coordinator)
+        }
     }
 
-    final class Coordinator: NSObject, NSWindowDelegate {
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.invalidate()
+    }
+
+    @MainActor
+    private static func configure(window: NSWindow, coordinator: Coordinator) {
+        guard !coordinator.isInvalidated, !coordinator.isObserving(window) else { return }
+        window.styleMask.insert(.fullSizeContentView)
+        window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.toolbar = nil
+        window.isMovableByWindowBackground = true
+        coordinator.observeClose(of: window)
+    }
+
+    @MainActor
+    final class Coordinator {
         var onClose: () -> Void
+        private(set) var isInvalidated = false
+        private weak var observedWindow: NSWindow?
+        nonisolated(unsafe) private var closeObserver: NSObjectProtocol?
+
         init(onClose: @escaping () -> Void) {
             self.onClose = onClose
         }
-        func windowWillClose(_ notification: Notification) {
-            onClose()
+
+        func isObserving(_ window: NSWindow) -> Bool {
+            observedWindow === window && closeObserver != nil
         }
+
+        func observeClose(of window: NSWindow) {
+            if observedWindow === window && closeObserver != nil {
+                return
+            }
+            detachObserver()
+            observedWindow = window
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onClose()
+                }
+            }
+        }
+
+        func invalidate() {
+            isInvalidated = true
+            detachObserver()
+        }
+
+        private func detachObserver() {
+            if let observer = closeObserver {
+                NotificationCenter.default.removeObserver(observer)
+                closeObserver = nil
+            }
+            observedWindow = nil
+        }
+
+        deinit {
+            if let observer = closeObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+    }
+}
+
+private struct OnboardingMicTestSample: Equatable {
+    let tick: UInt64
+    let level: Float
+}
+
+/// Isolated microphone test bar meter so high-frequency audio callbacks only re-render the bars.
+private struct OnboardingMicMeterView: View {
+    let appState: AppState
+    let hasMicrophonePermission: Bool
+
+    @State private var meterLevels: [Float] = Array(repeating: 0.10, count: 27)
+
+    var body: some View {
+        let sample = OnboardingMicTestSample(
+            tick: appState.micTestTick,
+            level: appState.micTestLevel
+        )
+
+        HStack(spacing: 7) {
+            ForEach(Array(meterLevels.enumerated()), id: \.offset) { _, lvl in
+                let h: CGFloat = hasMicrophonePermission ? max(8, CGFloat(lvl) * 86) : 8
+                Capsule()
+                    .fill(hasMicrophonePermission ? Color.accentColor : Color.secondary.opacity(0.35))
+                    .frame(width: 7, height: h)
+                    .animation(.easeOut(duration: 0.08), value: h)
+            }
+        }
+        .frame(height: 92)
+        .accessibilityHidden(true)
+        .onChange(of: sample, initial: true) { _, newSample in
+            guard appState.isTestingMicrophone else { return }
+            pushMeterLevel(newSample.level)
+        }
+        .onChange(of: appState.isTestingMicrophone) { _, testing in
+            if !testing {
+                meterLevels = Array(repeating: 0.10, count: 27)
+            }
+        }
+    }
+
+    private func pushMeterLevel(_ level: Float) {
+        let clamped = max(0, min(1, level))
+        if meterLevels.count >= 27 {
+            meterLevels.removeFirst(meterLevels.count - 26)
+        }
+        meterLevels.append(max(0.10, clamped))
     }
 }
 
@@ -49,10 +154,10 @@ struct OnboardingWizardView: View {
 
     @State private var step = 0
     @State private var sandboxText = ""
-    @State private var meterLevels: [Float] = Array(repeating: 0.10, count: 27)
     @State private var didCompleteTryIt = false
     @State private var lastTryDiffPieces: [DiffPiece] = []
     @State private var showTryDiffHighlight = false
+    @State private var tryDiffTask: Task<Void, Never>?
     @State private var baselineHistoryCount = 0
     @FocusState private var isTryFieldFocused: Bool
 
@@ -142,8 +247,11 @@ struct OnboardingWizardView: View {
         .frame(width: 640, height: 540)
         .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
         .background(OnboardingWindowConfigurator {
+            tryDiffTask?.cancel()
+            tryDiffTask = nil
+            appState.showOnboardingWizard = false
+            appState.stopMicrophoneTest()
             if !appState.settings.hasCompletedOnboarding {
-                appState.stopMicrophoneTest()
                 appState.updateSettings { $0.hasCompletedOnboarding = true }
             }
         })
@@ -159,7 +267,6 @@ struct OnboardingWizardView: View {
                 appState.refreshPermissions()
                 if appState.permissions.microphone {
                     appState.startMicrophoneTest()
-                    applyMeterLevel(appState.micTestLevel)
                 }
             } else {
                 appState.stopMicrophoneTest()
@@ -169,17 +276,16 @@ struct OnboardingWizardView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     isTryFieldFocused = true
                 }
+            } else {
+                tryDiffTask?.cancel()
+                tryDiffTask = nil
+                showTryDiffHighlight = false
             }
         }
         .onChange(of: appState.permissions.microphone) { _, granted in
             if step == 1 && granted && !appState.isTestingMicrophone {
                 appState.startMicrophoneTest()
-                applyMeterLevel(appState.micTestLevel)
             }
-        }
-        .onChange(of: appState.micTestLevel, initial: true) { _, level in
-            guard step == 1, appState.isTestingMicrophone else { return }
-            applyMeterLevel(level)
         }
         .onChange(of: appState.historyRecords.count) { _, newCount in
             guard step == 3, newCount > baselineHistoryCount,
@@ -187,32 +293,46 @@ struct OnboardingWizardView: View {
                   !newest.isUnrecognized else { return }
             baselineHistoryCount = newCount
             didCompleteTryIt = true
-            if !newest.rawTranscript.isEmpty && newest.rawTranscript != newest.finalText {
-                lastTryDiffPieces = TranscriptDiff.compare(raw: newest.rawTranscript, final: newest.finalText)
-                showTryDiffHighlight = true
-                sandboxText = newest.finalText
-                Task {
+            let raw = newest.rawTranscript
+            let final = newest.finalText
+            tryDiffTask?.cancel()
+            tryDiffTask = nil
+            if !raw.isEmpty && raw != final {
+                tryDiffTask = Task {
+                    let diffTask = Task.detached(priority: .userInitiated) {
+                        TranscriptDiff.compare(raw: raw, final: final)
+                    }
+                    let pieces = await withTaskCancellationHandler {
+                        await diffTask.value
+                    } onCancel: {
+                        diffTask.cancel()
+                    }
+                    guard !Task.isCancelled else { return }
+                    lastTryDiffPieces = pieces
+                    showTryDiffHighlight = true
+                    if sandboxText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        sandboxText = final
+                    }
                     try? await Task.sleep(for: .seconds(1.6))
+                    guard !Task.isCancelled else { return }
                     showTryDiffHighlight = false
+                    isTryFieldFocused = true
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !Task.isCancelled, step == 3 else { return }
+                    if !isTryFieldFocused {
+                        isTryFieldFocused = true
+                    }
                 }
+            } else if showTryDiffHighlight {
+                showTryDiffHighlight = false
+                isTryFieldFocused = true
             }
         }
         .onDisappear {
+            tryDiffTask?.cancel()
+            tryDiffTask = nil
             appState.showOnboardingWizard = false
             appState.stopMicrophoneTest()
-        }
-    }
-
-    private func applyMeterLevel(_ level: Float) {
-        let clamped = max(0, min(1, level))
-        guard clamped > 0.01 else {
-            meterLevels = Array(repeating: 0.10, count: 27)
-            return
-        }
-        meterLevels = (0..<27).map { i -> Float in
-            let center = 1.0 - abs(Float(i) - 13.0) / 15.0
-            let jitter = Float(((i * 37) % 13) + 5) / 17.0
-            return max(0.10, min(1.0, clamped * (0.38 + center * 0.82) * jitter))
         }
     }
 
@@ -424,17 +544,7 @@ struct OnboardingWizardView: View {
             }
             .multilineTextAlignment(.center)
 
-            HStack(spacing: 7) {
-                ForEach(Array(meterLevels.enumerated()), id: \.offset) { _, lvl in
-                    let h: CGFloat = hasMic ? max(8, CGFloat(lvl) * 86) : 8
-                    Capsule()
-                        .fill(hasMic ? Color.accentColor : Color.secondary.opacity(0.35))
-                        .frame(width: 7, height: h)
-                        .animation(.easeOut(duration: 0.08), value: h)
-                }
-            }
-            .frame(height: 92)
-            .accessibilityHidden(true)
+            OnboardingMicMeterView(appState: appState, hasMicrophonePermission: hasMic)
 
             GroupedCard {
                 VStack(spacing: 0) {

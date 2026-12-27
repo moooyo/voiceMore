@@ -20,6 +20,7 @@ enum DatabaseError: Error, LocalizedError {
 final class DatabaseStore: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.voicemore.database")
     private var db: OpaquePointer?
+    private var historyClearEpoch: UInt64 = 0
 
     static func defaultDatabaseURL() throws -> URL {
         let appSupport = try FileManager.default.url(
@@ -89,7 +90,8 @@ final class DatabaseStore: @unchecked Sendable {
             llm_ms INTEGER NOT NULL,
             audio_duration_s REAL NOT NULL,
             audio_file TEXT NOT NULL DEFAULT '',
-            target_language TEXT NOT NULL DEFAULT ''
+            target_language TEXT NOT NULL DEFAULT '',
+            word_count INTEGER NOT NULL DEFAULT -1
         );
 
         CREATE INDEX IF NOT EXISTS idx_history_created_at ON dictation_history(created_at DESC);
@@ -101,6 +103,9 @@ final class DatabaseStore: @unchecked Sendable {
         try ensureColumn(table: "dictionary_entries", column: "category", definition: "TEXT NOT NULL DEFAULT ''")
         try ensureColumn(table: "dictation_history", column: "audio_file", definition: "TEXT NOT NULL DEFAULT ''")
         try ensureColumn(table: "dictation_history", column: "target_language", definition: "TEXT NOT NULL DEFAULT ''")
+        try ensureColumn(table: "dictation_history", column: "word_count", definition: "INTEGER NOT NULL DEFAULT -1")
+
+        try execute("CREATE INDEX IF NOT EXISTS idx_history_audio_file ON dictation_history(audio_file) WHERE audio_file != '';")
     }
 
     private func ensureColumn(table: String, column: String, definition: String) throws {
@@ -111,9 +116,16 @@ final class DatabaseStore: @unchecked Sendable {
                 throw DatabaseError.prepareFailed(lastErrorMessage())
             }
             defer { sqlite3_finalize(stmt) }
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                if columnText(stmt, 1) == column {
-                    return true
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_ROW {
+                    if columnText(stmt, 1) == column {
+                        return true
+                    }
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
                 }
             }
             return false
@@ -125,12 +137,16 @@ final class DatabaseStore: @unchecked Sendable {
 
     private func execute(_ sql: String) throws {
         try queue.sync {
-            var errMsg: UnsafeMutablePointer<CChar>?
-            if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
-                let message = errMsg.map { String(cString: $0) } ?? lastErrorMessage()
-                sqlite3_free(errMsg)
-                throw DatabaseError.executeFailed(message)
-            }
+            try executeLocked(sql)
+        }
+    }
+
+    private func executeLocked(_ sql: String) throws {
+        var errMsg: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
+            let message = errMsg.map { String(cString: $0) } ?? lastErrorMessage()
+            sqlite3_free(errMsg)
+            throw DatabaseError.executeFailed(message)
         }
     }
 
@@ -154,18 +170,87 @@ final class DatabaseStore: @unchecked Sendable {
             defer { sqlite3_finalize(stmt) }
 
             var results: [DictionaryEntry] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                results.append(DictionaryEntry(
-                    id: sqlite3_column_int64(stmt, 0),
-                    spokenForm: columnText(stmt, 1),
-                    writtenForm: columnText(stmt, 2),
-                    notes: columnText(stmt, 3),
-                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4)),
-                    source: DictionaryEntrySource(rawValue: columnText(stmt, 5)) ?? .manual,
-                    category: columnText(stmt, 6)
-                ))
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_ROW {
+                    results.append(DictionaryEntry(
+                        id: sqlite3_column_int64(stmt, 0),
+                        spokenForm: columnText(stmt, 1),
+                        writtenForm: columnText(stmt, 2),
+                        notes: columnText(stmt, 3),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4)),
+                        source: DictionaryEntrySource(rawValue: columnText(stmt, 5)) ?? .manual,
+                        category: columnText(stmt, 6)
+                    ))
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
+                }
             }
             return results
+        }
+    }
+
+    @discardableResult
+    func addDictionaryEntriesBatch(
+        _ items: [DictionaryImportItem],
+        source: DictionaryEntrySource = .manual
+    ) throws -> [DictionaryEntry] {
+        guard !items.isEmpty else { return [] }
+        return try queue.sync {
+            try beginImmediateLocked()
+            do {
+                let sql = """
+                INSERT INTO dictionary_entries (spoken_form, written_form, notes, created_at, source, category)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                    throw DatabaseError.prepareFailed(lastErrorMessage())
+                }
+                defer { sqlite3_finalize(stmt) }
+
+                let now = Date()
+                let nowTimestamp = now.timeIntervalSince1970
+                var created: [DictionaryEntry] = []
+                created.reserveCapacity(items.count)
+
+                for item in items {
+                    let trimmedSpoken = item.spokenForm.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedWritten = item.writtenForm.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedNotes = item.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedCategory = item.category.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                    sqlite3_reset(stmt)
+                    sqlite3_clear_bindings(stmt)
+                    sqlite3_bind_text(stmt, 1, trimmedSpoken, -1, sqliteTransient)
+                    sqlite3_bind_text(stmt, 2, trimmedWritten, -1, sqliteTransient)
+                    sqlite3_bind_text(stmt, 3, trimmedNotes, -1, sqliteTransient)
+                    sqlite3_bind_double(stmt, 4, nowTimestamp)
+                    sqlite3_bind_text(stmt, 5, source.rawValue, -1, sqliteTransient)
+                    sqlite3_bind_text(stmt, 6, trimmedCategory, -1, sqliteTransient)
+
+                    guard sqlite3_step(stmt) == SQLITE_DONE else {
+                        throw DatabaseError.executeFailed(lastErrorMessage())
+                    }
+                    let rowID = sqlite3_last_insert_rowid(db)
+                    created.append(DictionaryEntry(
+                        id: rowID,
+                        spokenForm: trimmedSpoken,
+                        writtenForm: trimmedWritten,
+                        notes: trimmedNotes,
+                        createdAt: now,
+                        source: source,
+                        category: trimmedCategory
+                    ))
+                }
+                try commitLocked()
+                return created
+            } catch {
+                rollbackLocked()
+                throw error
+            }
         }
     }
 
@@ -274,14 +359,21 @@ final class DatabaseStore: @unchecked Sendable {
             defer { sqlite3_finalize(stmt) }
 
             var results: [AppStyleRule] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                let sceneRaw = columnText(stmt, 2)
-                results.append(AppStyleRule(
-                    bundleID: columnText(stmt, 0),
-                    appName: columnText(stmt, 1),
-                    scene: WritingScene(rawValue: sceneRaw) ?? .general,
-                    customInstruction: columnText(stmt, 3)
-                ))
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_ROW {
+                    let sceneRaw = columnText(stmt, 2)
+                    results.append(AppStyleRule(
+                        bundleID: columnText(stmt, 0),
+                        appName: columnText(stmt, 1),
+                        scene: WritingScene(rawValue: sceneRaw) ?? .general,
+                        customInstruction: columnText(stmt, 3)
+                    ))
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
+                }
             }
             return results
         }
@@ -331,6 +423,10 @@ final class DatabaseStore: @unchecked Sendable {
 
     // MARK: - History
 
+    func currentHistoryClearEpoch() -> UInt64 {
+        queue.sync { historyClearEpoch }
+    }
+
     @discardableResult
     func appendHistory(
         appName: String,
@@ -347,39 +443,7 @@ final class DatabaseStore: @unchecked Sendable {
         createdAt: Date = Date()
     ) throws -> DictationRecord {
         try queue.sync {
-            let sql = """
-            INSERT INTO dictation_history (
-                created_at, app_name, bundle_id, mode,
-                raw_transcript, final_text, selected_text,
-                asr_ms, llm_ms, audio_duration_s, audio_file, target_language
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-                throw DatabaseError.prepareFailed(lastErrorMessage())
-            }
-            defer { sqlite3_finalize(stmt) }
-
-            sqlite3_bind_double(stmt, 1, createdAt.timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 2, appName, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 3, bundleID, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 4, mode.rawValue, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 5, rawTranscript, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 6, finalText, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 7, selectedText, -1, sqliteTransient)
-            sqlite3_bind_int(stmt, 8, Int32(asrMs))
-            sqlite3_bind_int(stmt, 9, Int32(llmMs))
-            sqlite3_bind_double(stmt, 10, audioDurationSeconds)
-            sqlite3_bind_text(stmt, 11, audioFile, -1, sqliteTransient)
-            sqlite3_bind_text(stmt, 12, targetLanguage, -1, sqliteTransient)
-
-            guard sqlite3_step(stmt) == SQLITE_DONE else {
-                throw DatabaseError.executeFailed(lastErrorMessage())
-            }
-            let rowID = sqlite3_last_insert_rowid(db)
-            return DictationRecord(
-                id: rowID,
-                createdAt: createdAt,
+            try appendHistoryLocked(
                 appName: appName,
                 bundleID: bundleID,
                 mode: mode,
@@ -390,9 +454,109 @@ final class DatabaseStore: @unchecked Sendable {
                 llmMs: llmMs,
                 audioDurationSeconds: audioDurationSeconds,
                 audioFile: audioFile,
-                targetLanguage: targetLanguage
+                targetLanguage: targetLanguage,
+                createdAt: createdAt
             )
         }
+    }
+
+    @discardableResult
+    func appendHistoryIfCurrent(
+        appName: String,
+        bundleID: String,
+        mode: DictationMode,
+        rawTranscript: String,
+        finalText: String,
+        selectedText: String,
+        asrMs: Int,
+        llmMs: Int,
+        audioDurationSeconds: Double,
+        audioFile: String = "",
+        targetLanguage: String = "",
+        createdAt: Date = Date(),
+        expectedClearEpoch: UInt64
+    ) throws -> DictationRecord? {
+        try queue.sync {
+            guard historyClearEpoch == expectedClearEpoch else { return nil }
+            return try appendHistoryLocked(
+                appName: appName,
+                bundleID: bundleID,
+                mode: mode,
+                rawTranscript: rawTranscript,
+                finalText: finalText,
+                selectedText: selectedText,
+                asrMs: asrMs,
+                llmMs: llmMs,
+                audioDurationSeconds: audioDurationSeconds,
+                audioFile: audioFile,
+                targetLanguage: targetLanguage,
+                createdAt: createdAt
+            )
+        }
+    }
+
+    private func appendHistoryLocked(
+        appName: String,
+        bundleID: String,
+        mode: DictationMode,
+        rawTranscript: String,
+        finalText: String,
+        selectedText: String,
+        asrMs: Int,
+        llmMs: Int,
+        audioDurationSeconds: Double,
+        audioFile: String,
+        targetLanguage: String,
+        createdAt: Date
+    ) throws -> DictationRecord {
+        let sql = """
+        INSERT INTO dictation_history (
+            created_at, app_name, bundle_id, mode,
+            raw_transcript, final_text, selected_text,
+            asr_ms, llm_ms, audio_duration_s, audio_file, target_language, word_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw DatabaseError.prepareFailed(lastErrorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        let wordCount = UsageAnalytics.countWords(in: finalText)
+
+        sqlite3_bind_double(stmt, 1, createdAt.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 2, appName, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 3, bundleID, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 4, mode.rawValue, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 5, rawTranscript, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 6, finalText, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 7, selectedText, -1, sqliteTransient)
+        sqlite3_bind_int(stmt, 8, Int32(asrMs))
+        sqlite3_bind_int(stmt, 9, Int32(llmMs))
+        sqlite3_bind_double(stmt, 10, audioDurationSeconds)
+        sqlite3_bind_text(stmt, 11, audioFile, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 12, targetLanguage, -1, sqliteTransient)
+        sqlite3_bind_int(stmt, 13, Int32(wordCount))
+
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw DatabaseError.executeFailed(lastErrorMessage())
+        }
+        let rowID = sqlite3_last_insert_rowid(db)
+        return DictationRecord(
+            id: rowID,
+            createdAt: createdAt,
+            appName: appName,
+            bundleID: bundleID,
+            mode: mode,
+            rawTranscript: rawTranscript,
+            finalText: finalText,
+            selectedText: selectedText,
+            asrMs: asrMs,
+            llmMs: llmMs,
+            audioDurationSeconds: audioDurationSeconds,
+            audioFile: audioFile,
+            targetLanguage: targetLanguage
+        )
     }
 
     func updateHistoryResult(
@@ -405,7 +569,7 @@ final class DatabaseStore: @unchecked Sendable {
         try queue.sync {
             let sql = """
             UPDATE dictation_history
-            SET raw_transcript = ?, final_text = ?, asr_ms = ?, llm_ms = ?
+            SET raw_transcript = ?, final_text = ?, asr_ms = ?, llm_ms = ?, word_count = ?
             WHERE id = ?
             """
             var stmt: OpaquePointer?
@@ -414,11 +578,14 @@ final class DatabaseStore: @unchecked Sendable {
             }
             defer { sqlite3_finalize(stmt) }
 
+            let wordCount = UsageAnalytics.countWords(in: finalText)
+
             sqlite3_bind_text(stmt, 1, rawTranscript, -1, sqliteTransient)
             sqlite3_bind_text(stmt, 2, finalText, -1, sqliteTransient)
             sqlite3_bind_int(stmt, 3, Int32(asrMs))
             sqlite3_bind_int(stmt, 4, Int32(llmMs))
-            sqlite3_bind_int64(stmt, 5, id)
+            sqlite3_bind_int(stmt, 5, Int32(wordCount))
+            sqlite3_bind_int64(stmt, 6, id)
 
             guard sqlite3_step(stmt) == SQLITE_DONE else {
                 throw DatabaseError.executeFailed(lastErrorMessage())
@@ -444,33 +611,74 @@ final class DatabaseStore: @unchecked Sendable {
             sqlite3_bind_int(stmt, 1, Int32(limit))
 
             var results: [DictationRecord] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                results.append(DictationRecord(
-                    id: sqlite3_column_int64(stmt, 0),
-                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
-                    appName: columnText(stmt, 2),
-                    bundleID: columnText(stmt, 3),
-                    mode: DictationMode(rawValue: columnText(stmt, 4)) ?? .dictation,
-                    rawTranscript: columnText(stmt, 5),
-                    finalText: columnText(stmt, 6),
-                    selectedText: columnText(stmt, 7),
-                    asrMs: Int(sqlite3_column_int(stmt, 8)),
-                    llmMs: Int(sqlite3_column_int(stmt, 9)),
-                    audioDurationSeconds: sqlite3_column_double(stmt, 10),
-                    audioFile: columnText(stmt, 11),
-                    targetLanguage: columnText(stmt, 12)
-                ))
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_ROW {
+                    results.append(DictationRecord(
+                        id: sqlite3_column_int64(stmt, 0),
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+                        appName: columnText(stmt, 2),
+                        bundleID: columnText(stmt, 3),
+                        mode: DictationMode(rawValue: columnText(stmt, 4)) ?? .dictation,
+                        rawTranscript: columnText(stmt, 5),
+                        finalText: columnText(stmt, 6),
+                        selectedText: columnText(stmt, 7),
+                        asrMs: Int(sqlite3_column_int(stmt, 8)),
+                        llmMs: Int(sqlite3_column_int(stmt, 9)),
+                        audioDurationSeconds: sqlite3_column_double(stmt, 10),
+                        audioFile: columnText(stmt, 11),
+                        targetLanguage: columnText(stmt, 12)
+                    ))
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
+                }
             }
             return results
+        }
+    }
+
+    func countValidDictations(afterID minID: Int64 = 0) throws -> Int {
+        try queue.sync {
+            let sql = "SELECT COUNT(*) FROM dictation_history WHERE mode = 'dictation' AND final_text != '' AND id > ?"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw DatabaseError.prepareFailed(lastErrorMessage())
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, minID)
+            let rc = sqlite3_step(stmt)
+            guard rc == SQLITE_ROW else {
+                throw DatabaseError.executeFailed(lastErrorMessage())
+            }
+            return Int(sqlite3_column_int64(stmt, 0))
         }
     }
 
     struct AnalyticsHistoryRow: Sendable {
         let createdAt: Date
         let finalText: String
+        let wordCount: Int
         let audioDurationSeconds: Double
         let appName: String
         let bundleID: String
+
+        init(
+            createdAt: Date,
+            finalText: String,
+            wordCount: Int = -1,
+            audioDurationSeconds: Double,
+            appName: String,
+            bundleID: String
+        ) {
+            self.createdAt = createdAt
+            self.finalText = finalText
+            self.wordCount = wordCount
+            self.audioDurationSeconds = audioDurationSeconds
+            self.appName = appName
+            self.bundleID = bundleID
+        }
     }
 
     /// Lightweight query fetching analytics fields without a 500-row cap, skipping unrecognized empty recordings.
@@ -479,17 +687,15 @@ final class DatabaseStore: @unchecked Sendable {
             let sql: String
             if cutoff != nil {
                 sql = """
-                SELECT created_at, final_text, audio_duration_s, app_name, bundle_id
+                SELECT created_at, CASE WHEN word_count >= 0 THEN '' ELSE final_text END, word_count, audio_duration_s, app_name, bundle_id
                 FROM dictation_history
                 WHERE created_at >= ? AND final_text != ''
-                ORDER BY created_at DESC
                 """
             } else {
                 sql = """
-                SELECT created_at, final_text, audio_duration_s, app_name, bundle_id
+                SELECT created_at, CASE WHEN word_count >= 0 THEN '' ELSE final_text END, word_count, audio_duration_s, app_name, bundle_id
                 FROM dictation_history
                 WHERE final_text != ''
-                ORDER BY created_at DESC
                 """
             }
             var stmt: OpaquePointer?
@@ -502,14 +708,22 @@ final class DatabaseStore: @unchecked Sendable {
             }
 
             var results: [AnalyticsHistoryRow] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                results.append(AnalyticsHistoryRow(
-                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
-                    finalText: columnText(stmt, 1),
-                    audioDurationSeconds: sqlite3_column_double(stmt, 2),
-                    appName: columnText(stmt, 3),
-                    bundleID: columnText(stmt, 4)
-                ))
+            while true {
+                let rc = sqlite3_step(stmt)
+                if rc == SQLITE_ROW {
+                    results.append(AnalyticsHistoryRow(
+                        createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 0)),
+                        finalText: columnText(stmt, 1),
+                        wordCount: Int(sqlite3_column_int(stmt, 2)),
+                        audioDurationSeconds: sqlite3_column_double(stmt, 3),
+                        appName: columnText(stmt, 4),
+                        bundleID: columnText(stmt, 5)
+                    ))
+                } else if rc == SQLITE_DONE {
+                    break
+                } else {
+                    throw DatabaseError.executeFailed(lastErrorMessage())
+                }
             }
             return results
         }
@@ -537,29 +751,34 @@ final class DatabaseStore: @unchecked Sendable {
         try queue.sync {
             try beginImmediateLocked()
             do {
-                let sql = "UPDATE dictation_history SET audio_file = '' WHERE audio_file = ?"
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                let deleteSQL = "DELETE FROM dictation_history WHERE audio_file = ? AND audio_file != '' AND raw_transcript = '' AND final_text = ''"
+                var deleteStmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK else {
                     throw DatabaseError.prepareFailed(lastErrorMessage())
                 }
-                defer { sqlite3_finalize(stmt) }
-                for name in filenames {
-                    sqlite3_reset(stmt)
-                    sqlite3_clear_bindings(stmt)
-                    sqlite3_bind_text(stmt, 1, name, -1, sqliteTransient)
-                    guard sqlite3_step(stmt) == SQLITE_DONE else {
+                defer { sqlite3_finalize(deleteStmt) }
+
+                let updateSQL = "UPDATE dictation_history SET audio_file = '' WHERE audio_file = ? AND audio_file != ''"
+                var updateStmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, updateSQL, -1, &updateStmt, nil) == SQLITE_OK else {
+                    throw DatabaseError.prepareFailed(lastErrorMessage())
+                }
+                defer { sqlite3_finalize(updateStmt) }
+
+                for name in filenames where !name.isEmpty {
+                    sqlite3_reset(deleteStmt)
+                    sqlite3_clear_bindings(deleteStmt)
+                    sqlite3_bind_text(deleteStmt, 1, name, -1, sqliteTransient)
+                    guard sqlite3_step(deleteStmt) == SQLITE_DONE else {
                         throw DatabaseError.executeFailed(lastErrorMessage())
                     }
-                }
-                // Drop unrecognized recordings whose audio file has been evicted (neither text nor audio remains).
-                guard sqlite3_exec(
-                    db,
-                    "DELETE FROM dictation_history WHERE raw_transcript = '' AND final_text = '' AND audio_file = '';",
-                    nil,
-                    nil,
-                    nil
-                ) == SQLITE_OK else {
-                    throw DatabaseError.executeFailed(lastErrorMessage())
+
+                    sqlite3_reset(updateStmt)
+                    sqlite3_clear_bindings(updateStmt)
+                    sqlite3_bind_text(updateStmt, 1, name, -1, sqliteTransient)
+                    guard sqlite3_step(updateStmt) == SQLITE_DONE else {
+                        throw DatabaseError.executeFailed(lastErrorMessage())
+                    }
                 }
                 try commitLocked()
             } catch {
@@ -574,8 +793,10 @@ final class DatabaseStore: @unchecked Sendable {
     func pruneHistory(olderThan cutoff: Date) throws -> [String] {
         try queue.sync {
             try beginImmediateLocked()
+            let audioFiles: [String]
+            let deletedRows: Int32
             do {
-                var audioFiles: [String] = []
+                var collectedAudioFiles: [String] = []
                 let selectSQL = "SELECT audio_file FROM dictation_history WHERE created_at < ? AND audio_file != ''"
                 var selectStmt: OpaquePointer?
                 guard sqlite3_prepare_v2(db, selectSQL, -1, &selectStmt, nil) == SQLITE_OK else {
@@ -587,7 +808,7 @@ final class DatabaseStore: @unchecked Sendable {
                     let rc = sqlite3_step(selectStmt)
                     if rc == SQLITE_ROW {
                         let file = columnText(selectStmt, 0)
-                        if !file.isEmpty { audioFiles.append(file) }
+                        if !file.isEmpty { collectedAudioFiles.append(file) }
                     } else if rc == SQLITE_DONE {
                         break
                     } else {
@@ -605,12 +826,17 @@ final class DatabaseStore: @unchecked Sendable {
                 guard sqlite3_step(deleteStmt) == SQLITE_DONE else {
                     throw DatabaseError.executeFailed(lastErrorMessage())
                 }
+                deletedRows = sqlite3_changes(db)
+                audioFiles = collectedAudioFiles
                 try commitLocked()
-                return audioFiles
             } catch {
                 rollbackLocked()
                 throw error
             }
+            if !audioFiles.isEmpty || deletedRows > 0 {
+                _ = sqlite3_exec(db, "PRAGMA wal_checkpoint(PASSIVE);", nil, nil, nil)
+            }
+            return audioFiles
         }
     }
 
@@ -631,7 +857,13 @@ final class DatabaseStore: @unchecked Sendable {
     }
 
     func clearHistory() throws {
-        try execute("DELETE FROM dictation_history")
+        try queue.sync {
+            historyClearEpoch &+= 1
+            try executeLocked("DELETE FROM dictation_history;")
+            _ = sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE);", nil, nil, nil)
+            _ = sqlite3_exec(db, "VACUUM;", nil, nil, nil)
+            _ = sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE);", nil, nil, nil)
+        }
     }
 
     private func columnText(_ stmt: OpaquePointer?, _ index: Int32) -> String {

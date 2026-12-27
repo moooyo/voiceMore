@@ -198,7 +198,13 @@ final class VoiceBarController {
     private var awaitingInitialSizeSnap = false
     private var sessionShownAt: TimeInterval = 0
     private var resizeGeneration: UInt64 = 0
-    private var screenObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
+
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+    }
 
     func bind(appState: AppState) {
         self.appState = appState
@@ -210,6 +216,7 @@ final class VoiceBarController {
             ) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.isPanelVisible else { return }
+                    self.resizeGeneration &+= 1
                     self.cachedPlacementArea = nil
                     self.positionPanel(barSize: self.currentBarSize)
                 }
@@ -304,6 +311,7 @@ final class VoiceBarController {
         awaitingInitialSizeSnap = false
         anchoredDisplayID = nil
         cachedPlacementArea = nil
+        appState?.isVoiceBarHovered = false
         panel?.orderOut(nil)
     }
 
@@ -480,6 +488,39 @@ private struct ScrollEdgeFade: Equatable {
     let trailing: Bool
 }
 
+/// Isolated live waveform subview so audio tap updates to `waveformLevels`
+/// do not invalidate the entire Voice Bar layout tree.
+private struct VoiceBarWaveformView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let appState: AppState
+
+    private var useCompactBars: Bool {
+        let locked: Bool = if case .recording(let isLocked) = appState.phase { isLocked } else { false }
+        let isTranslation = appState.activeContext?.effectiveMode == .translation
+        return !locked || isTranslation
+    }
+
+    private var waveformTint: Color {
+        colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.84)
+    }
+
+    var body: some View {
+        let levels = useCompactBars
+            ? Array(appState.waveformLevels.suffix(13))
+            : appState.waveformLevels
+
+        LiveWaveformBarsView(
+            levels: levels,
+            barWidth: 3.5,
+            gap: 3,
+            minHeight: 5,
+            maxHeight: 28,
+            scaleFactor: appState.settings.enableWhisperMode ? 0.45 : 1.0,
+            tint: waveformTint
+        )
+    }
+}
+
 struct VoiceBarContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -505,10 +546,6 @@ struct VoiceBarContentView: View {
         default:
             return false
         }
-    }
-
-    private var highContrastWaveformColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.84)
     }
 
     private var controlFill: Color {
@@ -689,10 +726,7 @@ struct VoiceBarContentView: View {
     }
 
     private func recordingRow(locked: Bool, expanded: Bool) -> some View {
-        let use13Bars = !locked || isTranslationMode
-        let levels = use13Bars ? Array(appState.waveformLevels.suffix(13)) : appState.waveformLevels
-
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             if locked {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -709,15 +743,7 @@ struct VoiceBarContentView: View {
                 Spacer(minLength: 10)
             }
 
-            LiveWaveformBarsView(
-                levels: levels,
-                barWidth: 3.5,
-                gap: 3,
-                minHeight: 5,
-                maxHeight: 28,
-                scaleFactor: appState.settings.enableWhisperMode ? 0.45 : 1.0,
-                tint: highContrastWaveformColor
-            )
+            VoiceBarWaveformView(appState: appState)
 
             if expanded {
                 Spacer(minLength: 10)

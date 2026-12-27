@@ -159,8 +159,12 @@ enum PromptBuilder {
             text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "")
         }
 
-        // If an unclosed <think> tag somehow remained, drop up to its newline or strip tag
-        text = text.replacingOccurrences(of: "</think>", with: "")
+        // If an unclosed <think> block remained (e.g., model hit max_tokens while reasoning),
+        // discard the incomplete thinking suffix rather than pasting raw chain-of-thought.
+        if let unclosedRange = text.range(of: "<think>", options: .caseInsensitive) {
+            text = String(text[..<unclosedRange.lowerBound])
+        }
+        text = text.replacingOccurrences(of: "</think>", with: "", options: .caseInsensitive)
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Unwrap accidental XML echo tags if model echoed them
@@ -214,16 +218,40 @@ enum PromptBuilder {
 
         var lines: [String] = ["Personal dictionary (always use these exact spellings):"]
         for entry in dictionary.prefix(80) {
-            if entry.isReplacementRule {
-                var line = "- \"\(entry.spokenForm)\" -> \"\(entry.writtenForm)\""
-                if !entry.notes.isEmpty { line += " (\(entry.notes))" }
+            let written = sanitizePromptTerm(entry.writtenForm, maxLength: 80)
+            guard !written.isEmpty else { continue }
+            let spoken = sanitizePromptTerm(entry.spokenForm, maxLength: 80)
+            let notes = sanitizePromptTerm(entry.notes, maxLength: 120)
+            if !spoken.isEmpty {
+                var line = "- \"\(spoken)\" -> \"\(written)\""
+                if !notes.isEmpty { line += " (\(notes))" }
                 lines.append(line)
             } else {
-                var line = "- \(entry.writtenForm)"
-                if !entry.notes.isEmpty { line += " (\(entry.notes))" }
+                var line = "- \(written)"
+                if !notes.isEmpty { line += " (\(notes))" }
                 lines.append(line)
             }
         }
-        return lines.joined(separator: "\n")
+        return lines.count > 1 ? lines.joined(separator: "\n") : ""
+    }
+
+    /// Collapses newlines, control characters, and raw quotes inside dictionary fields so imported
+    /// or auto-learned entries cannot inject multi-line directives into the system prompt.
+    private static func sanitizePromptTerm(_ raw: String, maxLength: Int) -> String {
+        let filtered = raw.unicodeScalars.map { scalar -> Character in
+            if CharacterSet.newlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) {
+                return " "
+            }
+            if scalar == "\"" {
+                return "'"
+            }
+            return Character(scalar)
+        }
+        let collapsed = String(filtered)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard collapsed.count > maxLength else { return collapsed }
+        return String(collapsed.prefix(maxLength))
     }
 }

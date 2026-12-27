@@ -14,6 +14,7 @@ final class IMEBridgeCoordinator {
 
     private weak var activeController: VoiceMoreIMKController?
     private var activeSessionID: String?
+    private var lastCancelledSessionID: String?
     private var watchedHostPID: pid_t = 0
     private var hostExitSource: DispatchSourceProcess?
     private var currentMarkedText: String = ""
@@ -195,6 +196,10 @@ final class IMEBridgeCoordinator {
             return
         }
         watchHostProcessIfNeeded(from: info)
+        if sessionID == lastCancelledSessionID {
+            postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
+            return
+        }
         let seq = info[IMEBridge.Key.seq] as? Int ?? 0
         if activeSessionID != sessionID {
             activeSessionID = sessionID
@@ -234,6 +239,13 @@ final class IMEBridgeCoordinator {
             return
         }
 
+        if sessionID == lastCancelledSessionID
+            || (activeSessionID != nil && activeSessionID != sessionID) {
+            imeLogger.notice("handleCommit rejected stale or cancelled session")
+            postAck(sessionID: sessionID, kind: "commit", ok: false)
+            return
+        }
+
         guard let client = activeController?.client() else {
             imeLogger.notice("handleCommit failed: no client")
             currentMarkedText = ""
@@ -256,6 +268,9 @@ final class IMEBridgeCoordinator {
         if let active = activeSessionID, !sessionID.isEmpty, sessionID != active {
             return
         }
+        if !sessionID.isEmpty {
+            lastCancelledSessionID = sessionID
+        }
         clearCurrentMarkedText()
         postAck(sessionID: sessionID, kind: "cancel", ok: true)
     }
@@ -263,6 +278,7 @@ final class IMEBridgeCoordinator {
     @discardableResult
     func clearMarkedTextIfComposing(for controller: VoiceMoreIMKController) -> Bool {
         guard !currentMarkedText.isEmpty else { return false }
+        let cancelledSession = activeSessionID
         if let client = controller.client() ?? activeController?.client() {
             client.setMarkedText(
                 "",
@@ -273,6 +289,13 @@ final class IMEBridgeCoordinator {
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
+        if let cancelledSession {
+            lastCancelledSessionID = cancelledSession
+            post(
+                IMEBridge.NotificationName.userInterrupted,
+                userInfo: [IMEBridge.Key.sessionID: cancelledSession]
+            )
+        }
         return true
     }
 

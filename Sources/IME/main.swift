@@ -2,10 +2,10 @@ import Cocoa
 import InputMethodKit
 
 MainActor.assumeIsolated {
-    // Disable App Nap and RunningBoard background throttling so palette IMK attachments
-    // execute immediately without waking from background suspension.
+    // Disable App Nap so palette IMK attachments respond immediately without holding
+    // permanent .latencyCritical timer assertions while idle.
     let latencyActivity = ProcessInfo.processInfo.beginActivity(
-        options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+        options: [.userInitiatedAllowingIdleSystemSleep],
         reason: "VoiceMoreIME low-latency dictation bridge"
     )
     let app = NSApplication.shared

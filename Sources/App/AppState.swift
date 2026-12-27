@@ -173,6 +173,7 @@ final class AppState {
     var availableMicrophones: [AudioInputDevice] = []
     var isTestingMicrophone: Bool = false
     var micTestLevel: Float = 0
+    var micTestTick: UInt64 = 0
 
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
     var isCursorInputIndicatorHidden: Bool = false
@@ -277,6 +278,14 @@ final class AppState {
     private var activeStreamingSessionID: UUID?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
+    private var streamingFailedForCurrentRecording: Bool = false
+    private var asrConfigLoadTask: Task<Void, Never>?
+    private var omlxRefreshTask: Task<Void, Never>?
+    private var omlxRefreshGeneration: UInt64 = 0
+    private var analyticsTask: Task<Void, Never>?
+    private var analyticsGeneration: UInt64 = 0
+    private var styleBaselineTask: Task<Void, Never>?
+    private static let maxInMemoryHistoryRecords = 500
     private var liveDraftSession: LiveDraftSession? {
         didSet {
             updateUserKeyDownObservation()
@@ -406,6 +415,7 @@ final class AppState {
     func openSettingsFromVoiceBar(tab: DashboardTab) {
         dismissTask?.cancel()
         pendingDismissSeconds = nil
+        isVoiceBarHovered = false
         if !phase.isBusy {
             phase = .idle
             capsuleController.hide()
@@ -414,6 +424,10 @@ final class AppState {
     }
 
     func showToast(_ text: String, undo: (() -> Void)? = nil) {
+        // Commit any previous undoable soft-delete before overwriting its toast so items are never orphaned.
+        if toast?.undo != nil {
+            commitPendingDeletion()
+        }
         toastTask?.cancel()
         let currentToast = AppToast(text: text, undo: undo)
         let currentID = currentToast.id
@@ -603,6 +617,7 @@ final class AppState {
                 Task { @MainActor in
                     guard let self, self.isTestingMicrophone else { return }
                     self.micTestLevel = level
+                    self.micTestTick &+= 1
                 }
             }
             isTestingMicrophone = true
@@ -610,6 +625,7 @@ final class AppState {
         } catch {
             isTestingMicrophone = false
             micTestLevel = 0
+            micTestTick &+= 1
             lastError = error.localizedDescription
         }
     }
@@ -619,6 +635,7 @@ final class AppState {
         micTestRecorder.stopAndDiscard()
         isTestingMicrophone = false
         micTestLevel = 0
+        micTestTick &+= 1
     }
 
     func installAndEnableIME() {
@@ -673,15 +690,23 @@ final class AppState {
     }
 
     func refreshAnalytics() {
+        analyticsTask?.cancel()
+        analyticsGeneration &+= 1
+        let gen = analyticsGeneration
+
         guard let database else {
             usageStats = UsageAnalytics.compute(from: historyRecords)
             return
         }
-        Task.detached(priority: .utility) {
+        analyticsTask = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
             let rows = (try? database.listHistoryForAnalytics()) ?? []
+            guard !Task.isCancelled else { return }
             let computed = UsageAnalytics.compute(fromRows: rows)
+            guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
-                self?.usageStats = computed
+                guard let self, self.analyticsGeneration == gen else { return }
+                self.usageStats = computed
             }
         }
     }
@@ -828,19 +853,30 @@ final class AppState {
             || settings.omlxBaseURL != oldOMLXBaseURL
         if asrConfigChanged {
             asrLoaded = false
+            asrConfigLoadTask?.cancel()
             let newModelID = settings.omlxASRModelID
             let newBaseURL = settings.omlxBaseURL
-            Task { [weak self] in
-                do {
-                    try await self?.asrEngine.load(
-                        modelID: newModelID,
-                        omlxBaseURL: newBaseURL
-                    )
-                    await MainActor.run {
-                        self?.asrLoaded = true
-                        self?.omlxConnected = true
-                    }
-                } catch {}
+            if !newModelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                asrConfigLoadTask = Task { [weak self] in
+                    do {
+                        try await self?.asrEngine.load(
+                            modelID: newModelID,
+                            omlxBaseURL: newBaseURL
+                        )
+                        guard !Task.isCancelled else { return }
+                        await MainActor.run {
+                            guard let self,
+                                  self.settings.omlxASRModelID == newModelID,
+                                  self.settings.omlxBaseURL == newBaseURL else {
+                                return
+                            }
+                            self.asrLoaded = true
+                            self.omlxConnected = true
+                        }
+                    } catch {}
+                }
+            } else {
+                asrConfigLoadTask = nil
             }
         }
         let llmConfigChanged = settings.omlxLLMModelID != oldOMLXLLM
@@ -851,7 +887,7 @@ final class AppState {
         }
         if settings.omlxBaseURL != oldOMLXBaseURL {
             hasLoadedOMLXModelList = false
-            refreshOMLXModels()
+            refreshOMLXModels(force: true)
         }
         if settings.appearance != oldAppearance {
             DesktopPreferences.applyAppearance(settings.appearance)
@@ -876,16 +912,20 @@ final class AppState {
 
     // MARK: - Models & Cache Management
 
-    func refreshOMLXModels(onConnected: (() -> Void)? = nil) {
-        guard !isCheckingOMLX else { return }
+    func refreshOMLXModels(force: Bool = false, onConnected: (() -> Void)? = nil) {
+        if !force && isCheckingOMLX { return }
+        omlxRefreshTask?.cancel()
+        omlxRefreshGeneration &+= 1
+        let gen = omlxRefreshGeneration
         isCheckingOMLX = true
         let baseURL = settings.omlxBaseURL
         let client = omlxClient
-        Task { [weak self] in
+        omlxRefreshTask = Task { [weak self] in
             do {
                 let models = try await client.listModels(baseURL: baseURL)
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self else { return }
+                    guard let self, self.omlxRefreshGeneration == gen else { return }
                     self.omlxAvailableModels = models
                     self.omlxConnected = true
                     self.hasLoadedOMLXModelList = true
@@ -894,8 +934,9 @@ final class AppState {
                     onConnected?()
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self else { return }
+                    guard let self, self.omlxRefreshGeneration == gen else { return }
                     self.omlxAvailableModels = []
                     self.omlxConnected = false
                     self.hasLoadedOMLXModelList = false
@@ -1092,6 +1133,8 @@ final class AppState {
         case .escapePressed:
             if case .selectionPreview = phase {
                 cancelSelectionEditSession()
+            } else if pendingRewriteDraftSession != nil {
+                handleUserTypedDuringDraft()
             }
         }
     }
@@ -1399,6 +1442,7 @@ final class AppState {
     private func startStreamingLoop(captured: CapturedContext) {
         streamingTask?.cancel()
         activeStreamingSessionID = nil
+        streamingFailedForCurrentRecording = false
         streamingLoopRunning = true
 
         let modelID = settings.omlxASRModelID
@@ -1421,13 +1465,17 @@ final class AppState {
                     vadConfig: vadConfig,
                     omlxBaseURL: omlxURL
                 )
-                guard !Task.isCancelled, self.streamingLoopRunning else {
+                // Only cancel the newly created session on deliberate cancellation (cancelRecording).
+                // If commitRecording already set streamingLoopRunning = false, preserve the session
+                // so finishStreamingSession can transcribe all drained samples cleanly.
+                if Task.isCancelled {
                     if let sessionID {
                         await self.asrEngine.cancelStreamingSession(id: sessionID)
                     }
                     return
                 }
                 self.activeStreamingSessionID = sessionID
+                guard self.streamingLoopRunning else { return }
 
                 while !Task.isCancelled && self.streamingLoopRunning {
                     let chunk = self.audioRecorder.drainNewSamples()
@@ -1455,7 +1503,13 @@ final class AppState {
                     }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
+                self.streamingFailedForCurrentRecording = true
                 self.usingStreamingForCurrentRecording = false
+                if let sid = self.activeStreamingSessionID {
+                    self.activeStreamingSessionID = nil
+                    await self.asrEngine.cancelStreamingSession(id: sid)
+                }
             }
         }
     }
@@ -1553,8 +1607,10 @@ final class AppState {
                         self.pendingRewriteDraftSession = nil
                     }
                     await activeDraft?.cancel()
-                    if let sessionIDToCancel {
-                        await self.asrEngine.cancelStreamingSession(id: sessionIDToCancel)
+                    let sidToCancel = self.activeStreamingSessionID ?? sessionIDToCancel
+                    self.activeStreamingSessionID = nil
+                    if let sidToCancel {
+                        await self.asrEngine.cancelStreamingSession(id: sidToCancel)
                     }
                     if self.selectionEditSession != nil {
                         self.phase = .selectionPreview
@@ -1566,7 +1622,29 @@ final class AppState {
                 }
 
                 do {
-                    let asr = try await self.asrEngine.finishStreamingSession(remainingSamples: remainingSamples)
+                    let hasSession = await self.asrEngine.hasActiveStreamingSession
+                    let asr: ASRResult
+                    if !self.streamingFailedForCurrentRecording && hasSession {
+                        asr = try await self.asrEngine.finishStreamingSession(remainingSamples: remainingSamples)
+                    } else {
+                        // Streaming setup or a mid-recording segment failed; fall back to offline
+                        // transcription over the complete retained buffer so zero speech is lost.
+                        let threshold: Float = settingsSnapshot.enableWhisperMode ? 0.003 : 0.008
+                        let trimmed = AudioProcessing.trimSilence(samples: allSamples, threshold: threshold)
+                        let fallbackSamples = trimmed.isEmpty ? allSamples : trimmed
+                        let asrContext = PromptBuilder.buildASRContext(
+                            dictionary: dictionarySnapshot,
+                            context: captured
+                        )
+                        asr = try await self.asrEngine.transcribe(
+                            samples: fallbackSamples,
+                            modelID: settingsSnapshot.omlxASRModelID,
+                            context: asrContext,
+                            forcedLanguage: settingsSnapshot.forcedLanguage,
+                            omlxBaseURL: settingsSnapshot.omlxBaseURL
+                        )
+                    }
+                    self.activeStreamingSessionID = nil
                     await self.finishAfterASR(
                         asr: asr,
                         audioDuration: max(asr.speechDurationSeconds, totalDuration),
@@ -1762,7 +1840,27 @@ final class AppState {
                 )
                 llmLoaded = true
                 llmMs = llm.elapsedMs
-                if !llm.text.isEmpty {
+                if llm.wasTruncated {
+                    if effectiveContext.effectiveMode == .selectionEdit {
+                        let truncationError = OMLXError.invalidResponse(
+                            String(localized: "Selected text is too long to rewrite without truncation.")
+                        )
+                        handlePipelineError(
+                            truncationError,
+                            shortMessage: String(localized: "Selection too long to rewrite"),
+                            fix: nil
+                        )
+                        return
+                    }
+                    if effectiveContext.effectiveMode == .dictation,
+                       (llm.text.isEmpty || llm.text.count < asr.text.count / 2) {
+                        finalText = asr.text
+                        showToast(String(localized: "Output hit length limit; kept full transcript"))
+                    } else if !llm.text.isEmpty {
+                        finalText = llm.text
+                        showToast(String(localized: "Output reached length limit and may be truncated"))
+                    }
+                } else if !llm.text.isEmpty {
                     finalText = llm.text
                 }
             } catch {
@@ -1889,6 +1987,7 @@ final class AppState {
            polishError == nil,
            effectiveContext.effectiveMode == .dictation,
            !effectiveContext.isFloatingOverlay,
+           !settingsSnapshot.incognitoMode,
            settingsSnapshot.enableAutoDictionaryLearning,
            !rewriteSkippedByUser {
             editObserver.scheduleObservation(
@@ -1984,6 +2083,7 @@ final class AppState {
     private func resetIdleUI() {
         dismissTask?.cancel()
         pendingDismissSeconds = nil
+        isVoiceBarHovered = false
         phase = .idle
         activeContext = nil
         liveSegmentCount = 0
@@ -2098,6 +2198,9 @@ final class AppState {
 
         let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
         let clearGen = historyClearGeneration
+        let expectedDBEpoch = database.currentHistoryClearEpoch()
+        let lastDistilledID = styleProfile.lastDistilledHistoryID
+        let hasDistilledBefore = lastDistilledID > 0 || !styleProfile.styleSummary.isEmpty
         let audioArchive = self.audioArchive
         let previousTask = historyPersistenceTask
 
@@ -2130,7 +2233,9 @@ final class AppState {
                 return
             }
 
-            guard let record = try? database.appendHistory(
+            // Atomically check historyClearEpoch on DatabaseStore's serial queue so concurrent clearHistory()
+            // can never leave a resurrected ghost row in SQLite.
+            guard let record = (try? database.appendHistoryIfCurrent(
                 appName: appName,
                 bundleID: bundleID,
                 mode: mode,
@@ -2141,8 +2246,9 @@ final class AppState {
                 llmMs: llmMs,
                 audioDurationSeconds: audioDuration,
                 audioFile: savedAudioFilename,
-                targetLanguage: targetLanguage
-            ) else {
+                targetLanguage: targetLanguage,
+                expectedClearEpoch: expectedDBEpoch
+            )) ?? nil else {
                 if !savedAudioFilename.isEmpty {
                     audioArchive?.delete(filename: savedAudioFilename)
                 }
@@ -2153,6 +2259,9 @@ final class AppState {
             }
 
             let updatedArchiveBytes = audioArchive?.totalDiskBytes()
+            let newDictationsSinceDistill = (try? database.countValidDictations(afterID: lastDistilledID)) ?? 0
+            let totalAvailableDictations = (try? database.countValidDictations(afterID: 0)) ?? 0
+
             await MainActor.run { [weak self] in
                 guard let self, self.historyClearGeneration == clearGen else { return }
                 if let updatedArchiveBytes {
@@ -2166,16 +2275,19 @@ final class AppState {
                     self.historyRecords.removeAll { $0.rawTranscript.isEmpty && $0.finalText.isEmpty && $0.audioFile.isEmpty }
                 }
                 self.historyRecords.insert(record, at: 0)
+                if self.historyRecords.count > Self.maxInMemoryHistoryRecords {
+                    self.historyRecords.removeLast(self.historyRecords.count - Self.maxInMemoryHistoryRecords)
+                }
                 self.refreshAnalytics()
                 self.refreshStyleBaseline()
 
-                let dictationCount = self.historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
                 if self.settings.enablePersonalStyleLearning,
                    self.llmLoaded,
                    !self.isDistillingStyle,
                    StyleLearner.shouldTriggerAutoDistillation(
-                    totalDictations: dictationCount,
-                    lastAnalyzedCount: self.lastStyleDistillCount
+                    newDictationsSinceLastDistill: newDictationsSinceDistill,
+                    totalAvailableDictations: totalAvailableDictations,
+                    hasDistilledBefore: hasDistilledBefore
                    ) {
                     Task { [weak self] in
                         await self?.distillPersonalStyle()
@@ -2190,27 +2302,51 @@ final class AppState {
     func applyHistoryRetentionPolicy() {
         guard let database else { return }
         lastRetentionPruneAt = ProcessInfo.processInfo.systemUptime
-        if let cutoff = settings.historyRetention.cutoffDate() {
-            if let removedAudio = try? database.pruneHistory(olderThan: cutoff), !removedAudio.isEmpty {
+        guard let cutoff = settings.historyRetention.cutoffDate() else { return }
+
+        let clearGen = historyClearGeneration
+        let audioArchive = self.audioArchive
+        let previousTask = historyPersistenceTask
+        historyPersistenceTask = Task.detached(priority: .utility) { [weak self] in
+            _ = await previousTask?.value
+            let removedAudio = (try? database.pruneHistory(olderThan: cutoff)) ?? []
+            if !removedAudio.isEmpty {
                 audioArchive?.delete(filenames: removedAudio)
             }
-            historyRecords = (try? database.listHistory()) ?? historyRecords
-            refreshAnalytics()
-            refreshAudioArchiveSize()
+            let freshHistory = try? database.listHistory()
+            let updatedBytes = audioArchive?.totalDiskBytes()
+            await MainActor.run { [weak self] in
+                guard let self, self.historyClearGeneration == clearGen else { return }
+                if let freshHistory {
+                    self.historyRecords = freshHistory
+                }
+                if let updatedBytes {
+                    self.audioArchiveBytes = updatedBytes
+                }
+                self.refreshAnalytics()
+            }
         }
     }
 
     private func enforceAudioArchiveBudgetNow() {
         guard let audioArchive else { return }
         let maxBytes = Int64(max(50, settings.audioArchiveMaxMB)) * 1024 * 1024
-        Task.detached(priority: .utility) {
+        let database = self.database
+        let clearGen = historyClearGeneration
+        let previousTask = historyPersistenceTask
+
+        // Serialize budget eviction with history persistence and run indexed DB reference cleanup off MainActor.
+        historyPersistenceTask = Task.detached(priority: .utility) { [weak self] in
+            _ = await previousTask?.value
             let evicted = audioArchive.enforceDiskBudget(maxBytes: maxBytes)
+            if !evicted.isEmpty {
+                try? database?.clearAudioFileReferences(evicted)
+            }
             let bytes = audioArchive.totalDiskBytes()
             await MainActor.run { [weak self] in
-                guard let self else { return }
+                guard let self, self.historyClearGeneration == clearGen else { return }
                 self.audioArchiveBytes = bytes
                 if !evicted.isEmpty {
-                    try? self.database?.clearAudioFileReferences(evicted)
                     let evictedSet = Set(evicted)
                     for idx in self.historyRecords.indices where evictedSet.contains(self.historyRecords[idx].audioFile) {
                         self.historyRecords[idx].audioFile = ""
@@ -2250,7 +2386,10 @@ final class AppState {
             var asrMs = record.asrMs
 
             if reTranscribeAudio, let audioArchive, !record.audioFile.isEmpty {
-                let samples = try audioArchive.loadSamples16kMono(filename: record.audioFile)
+                let audioFilename = record.audioFile
+                let samples = try await Task.detached(priority: .userInitiated) {
+                    try audioArchive.loadSamples16kMono(filename: audioFilename)
+                }.value
                 let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries, context: context)
                 let asrResult = try await asrEngine.transcribe(
                     samples: samples,
@@ -2373,68 +2512,105 @@ final class AppState {
         var existingKeys = Set(dictionaryEntries.map {
             "\($0.spokenForm.lowercased())|\($0.writtenForm.lowercased())"
         })
-        var imported = 0
-        for item in items {
+        let toInsert = items.filter { item in
             let key = "\(item.spokenForm.lowercased())|\(item.writtenForm.lowercased())"
-            guard existingKeys.insert(key).inserted else { continue }
-            if let added = try? database.addDictionaryEntry(
-                spokenForm: item.spokenForm,
-                writtenForm: item.writtenForm,
-                notes: item.notes,
-                source: .manual,
-                category: item.category
-            ) {
-                dictionaryEntries.insert(added, at: 0)
-                imported += 1
-            }
+            return existingKeys.insert(key).inserted
         }
-        return imported
+        guard !toInsert.isEmpty,
+              let added = try? database.addDictionaryEntriesBatch(toInsert, source: .manual),
+              !added.isEmpty else {
+            return 0
+        }
+        dictionaryEntries.insert(contentsOf: added.reversed(), at: 0)
+        return added.count
+    }
+
+    /// Parses and batch-inserts CSV dictionary entries off the main actor so large glossaries
+    /// never block UI responsiveness or hotkeys.
+    @discardableResult
+    func importDictionaryCSVAsync(_ csvText: String) async -> Int {
+        guard let database else { return 0 }
+        let existingKeysSnapshot = Set(dictionaryEntries.map {
+            "\($0.spokenForm.lowercased())|\($0.writtenForm.lowercased())"
+        })
+        let added: [DictionaryEntry] = await Task.detached(priority: .userInitiated) {
+            let items = DictionaryCSV.parse(csvText)
+            guard !items.isEmpty else { return [] }
+            var seen = existingKeysSnapshot
+            let toInsert = items.filter { item in
+                let key = "\(item.spokenForm.lowercased())|\(item.writtenForm.lowercased())"
+                return seen.insert(key).inserted
+            }
+            guard !toInsert.isEmpty else { return [] }
+            return (try? database.addDictionaryEntriesBatch(toInsert, source: .manual)) ?? []
+        }.value
+        guard !added.isEmpty else { return 0 }
+        dictionaryEntries.insert(contentsOf: added.reversed(), at: 0)
+        return added.count
     }
 
     func exportDictionaryCSV() -> String {
-        DictionaryCSV.export(entries: dictionaryEntries)
+        DictionaryCSV.export(entries: visibleDictionaryEntries)
     }
 
     func recordAutoLearnedCorrections(_ corrections: [LearnedCorrection]) {
-        guard settings.enableAutoDictionaryLearning, let database else { return }
+        guard !settings.incognitoMode, settings.enableAutoDictionaryLearning, let database else { return }
         var existingKeys = Set(dictionaryEntries.map {
             "\($0.spokenForm.lowercased())|\($0.writtenForm.lowercased())"
         })
-        for c in corrections {
+        let items: [DictionaryImportItem] = corrections.compactMap { c in
             let key = "\(c.spokenForm.lowercased())|\(c.writtenForm.lowercased())"
-            guard existingKeys.insert(key).inserted else { continue }
-            if let added = try? database.addDictionaryEntry(
+            guard existingKeys.insert(key).inserted else { return nil }
+            return DictionaryImportItem(
                 spokenForm: c.spokenForm,
                 writtenForm: c.writtenForm,
                 notes: "",
-                source: .autoLearned,
                 category: "Auto-added"
-            ) {
-                dictionaryEntries.insert(added, at: 0)
-            }
+            )
         }
+        guard !items.isEmpty,
+              let added = try? database.addDictionaryEntriesBatch(items, source: .autoLearned),
+              !added.isEmpty else {
+            return
+        }
+        dictionaryEntries.insert(contentsOf: added.reversed(), at: 0)
     }
 
     func refreshStyleBaseline() {
-        let updated = StyleLearner.analyzeBaseline(
-            records: historyRecords,
-            existing: styleProfile,
-            overrides: appStyleRules
-        )
-        styleProfile = updated
-        updated.save()
+        styleBaselineTask?.cancel()
+        let gen = styleProfileGeneration
+        let recordsSnapshot = historyRecords
+        let existingProfile = styleProfile
+        let rulesSnapshot = appStyleRules
+        styleBaselineTask = Task.detached(priority: .utility) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let updated = StyleLearner.analyzeBaseline(
+                records: recordsSnapshot,
+                existing: existingProfile,
+                overrides: rulesSnapshot
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.styleProfileGeneration == gen else { return }
+                self.styleProfile = updated
+                updated.save()
+            }
+        }
     }
 
     func distillPersonalStyle() async {
         guard !isDistillingStyle, !phase.isBusy else { return }
-        let totalDictations = historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }.count
-        let samples = historyRecords
-            .filter { $0.mode == .dictation && $0.finalText.count >= 8 }
+        let validDictations = historyRecords.filter { $0.mode == .dictation && !$0.isUnrecognized }
+        let totalDictations = validDictations.count
+        let maxDictationID = validDictations.map(\.id).max() ?? styleProfile.lastDistilledHistoryID
+        let samples = validDictations
+            .filter { $0.finalText.count >= 8 }
             .prefix(24)
             .map(\.finalText)
         guard samples.count >= 3 else {
             lastStyleDistillCount = totalDictations
             styleProfile.lastDistilledRecordCount = totalDictations
+            styleProfile.lastDistilledHistoryID = max(styleProfile.lastDistilledHistoryID, maxDictationID)
             refreshStyleBaseline()
             return
         }
@@ -2460,11 +2636,13 @@ final class AppState {
             )
             if var distilled = StyleLearner.parseDistilledJSON(result.text, into: base) {
                 distilled.lastDistilledRecordCount = totalDictations
+                distilled.lastDistilledHistoryID = max(distilled.lastDistilledHistoryID, maxDictationID)
                 styleProfile = distilled
                 distilled.save()
             } else {
                 var updated = base
                 updated.lastDistilledRecordCount = totalDictations
+                updated.lastDistilledHistoryID = max(updated.lastDistilledHistoryID, maxDictationID)
                 styleProfile = updated
                 updated.save()
             }
@@ -2515,17 +2693,27 @@ final class AppState {
         pendingCommitDeleteAction = nil
         pendingDeletedHistoryIDs.removeAll()
         audioPlayback.stop()
-        audioArchive?.deleteAll()
         audioArchiveBytes = 0
-        try? database.clearHistory()
         historyRecords.removeAll()
         selectedHistoryID = nil
         styleProfileGeneration &+= 1
+        styleBaselineTask?.cancel()
         PersonalStyleProfile.clear()
         styleProfile = PersonalStyleProfile()
         lastStyleDistillCount = 0
-        refreshAnalytics()
-        refreshStyleBaseline()
+        analyticsTask?.cancel()
+        analyticsGeneration &+= 1
+        usageStats = .empty
+
+        // Serialize disk/SQLite purge behind any in-flight persistence task so cleared records can never resurrect,
+        // while keeping file deletion, WAL checkpoint, and VACUUM off the main actor.
+        let audioArchive = self.audioArchive
+        let previousTask = historyPersistenceTask
+        historyPersistenceTask = Task.detached(priority: .userInitiated) {
+            _ = await previousTask?.value
+            audioArchive?.deleteAll()
+            try? database.clearHistory()
+        }
     }
 
     private func shortModelName(_ id: String) -> String {

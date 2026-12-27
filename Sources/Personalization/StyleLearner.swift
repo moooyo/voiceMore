@@ -3,6 +3,7 @@ import Foundation
 struct PersonalStyleProfile: Codable, Equatable, Sendable {
     var analyzedRecordCount: Int = 0
     var lastDistilledRecordCount: Int = 0
+    var lastDistilledHistoryID: Int64 = 0
     var lastUpdatedAt: Date? = nil
     /// 0.0 (casual) ... 1.0 (formal)
     var formalityScore: Double = 0.5
@@ -24,6 +25,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
     init(
         analyzedRecordCount: Int = 0,
         lastDistilledRecordCount: Int = 0,
+        lastDistilledHistoryID: Int64 = 0,
         lastUpdatedAt: Date? = nil,
         formalityScore: Double = 0.5,
         concisenessScore: Double = 0.5,
@@ -35,6 +37,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
     ) {
         self.analyzedRecordCount = analyzedRecordCount
         self.lastDistilledRecordCount = lastDistilledRecordCount
+        self.lastDistilledHistoryID = lastDistilledHistoryID
         self.lastUpdatedAt = lastUpdatedAt
         self.formalityScore = formalityScore
         self.concisenessScore = concisenessScore
@@ -49,6 +52,7 @@ struct PersonalStyleProfile: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         analyzedRecordCount = try c.decodeIfPresent(Int.self, forKey: .analyzedRecordCount) ?? 0
         lastDistilledRecordCount = try c.decodeIfPresent(Int.self, forKey: .lastDistilledRecordCount) ?? 0
+        lastDistilledHistoryID = try c.decodeIfPresent(Int64.self, forKey: .lastDistilledHistoryID) ?? 0
         lastUpdatedAt = try c.decodeIfPresent(Date.self, forKey: .lastUpdatedAt)
         formalityScore = try c.decodeIfPresent(Double.self, forKey: .formalityScore) ?? 0.5
         concisenessScore = try c.decodeIfPresent(Double.self, forKey: .concisenessScore) ?? 0.5
@@ -209,6 +213,16 @@ enum StyleLearner {
         return (totalDictations - lastAnalyzedCount) >= autoDistillInterval
     }
 
+    static func shouldTriggerAutoDistillation(
+        newDictationsSinceLastDistill: Int,
+        totalAvailableDictations: Int,
+        hasDistilledBefore: Bool
+    ) -> Bool {
+        guard totalAvailableDictations >= 5 else { return false }
+        if !hasDistilledBefore { return true }
+        return newDictationsSinceLastDistill >= autoDistillInterval
+    }
+
     static func buildDistillationPrompts(samples: [String]) -> RewritePrompts {
         let clipped = samples.prefix(24).enumerated().map { idx, text in
             "\(idx + 1). \(String(text.prefix(180)))"
@@ -237,7 +251,8 @@ enum StyleLearner {
     static func parseDistilledJSON(_ rawOutput: String, into existing: PersonalStyleProfile) -> PersonalStyleProfile? {
         let cleaned = PromptBuilder.sanitizeModelOutput(rawOutput)
         guard let start = cleaned.firstIndex(of: "{"),
-              let end = cleaned.lastIndex(of: "}") else {
+              let end = cleaned.lastIndex(of: "}"),
+              start < end else {
             return nil
         }
         let jsonSlice = String(cleaned[start...end])

@@ -77,7 +77,7 @@ struct OverviewView: View {
                 action: { PermissionManager.requestInputMonitoring() }
             )
         }
-        if !appState.omlxConnected && !appState.isCheckingOMLX && appState.hasCompletedInitialOMLXCheck {
+        if !appState.omlxConnected && appState.hasCompletedInitialOMLXCheck {
             return .omlxOffline
         }
         if appState.hasGlobeKeyConflict && !appState.settings.hideGlobeKeyNotice {
@@ -166,7 +166,7 @@ struct OverviewView: View {
                         appState.navigate(to: .models)
                     }
                     Button(appState.isCheckingOMLX ? String(localized: "Connecting…") : String(localized: "Reconnect")) {
-                        appState.refreshOMLXModels {
+                        appState.refreshOMLXModels(force: true) {
                             appState.showToast(String(localized: "Connected"))
                         }
                     }
@@ -356,12 +356,16 @@ struct OverviewView: View {
                                         if let value: Double = proxy.value(atX: xInPlot) {
                                             let idx = Int(value.rounded())
                                             if idx >= 0 && idx < days.count {
-                                                hoveredIndex = idx
+                                                if hoveredIndex != idx {
+                                                    hoveredIndex = idx
+                                                }
                                             }
                                         }
                                     }
                                 case .ended:
-                                    hoveredIndex = nil
+                                    if hoveredIndex != nil {
+                                        hoveredIndex = nil
+                                    }
                                 }
                             }
                     }
@@ -377,22 +381,30 @@ struct OverviewView: View {
 
     @ViewBuilder
     private func chartAxisLabels(days: [DailyWordCount]) -> some View {
+        let finalBarLabel: (Date) -> String = { date in
+            Calendar.current.isDateInToday(date)
+                ? String(localized: "Today")
+                : formatShortMonthDay(date)
+        }
+
         if range == .sevenDays {
             HStack(spacing: 0) {
                 ForEach(Array(days.enumerated()), id: \.offset) { idx, item in
-                    Text(idx == days.count - 1 ? String(localized: "Today") : formatWeekday(item.date))
+                    Text(idx == days.count - 1 ? finalBarLabel(item.date) : formatWeekday(item.date))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
-        } else if let first = days.first?.date, let middle = days[safe: days.count / 2]?.date {
+        } else if let first = days.first?.date,
+                  let middle = days[safe: days.count / 2]?.date,
+                  let last = days.last?.date {
             HStack {
                 Text(formatShortMonthDay(first))
                 Spacer()
                 Text(formatShortMonthDay(middle))
                 Spacer()
-                Text("Today")
+                Text(finalBarLabel(last))
             }
             .font(.callout)
             .foregroundStyle(.secondary)

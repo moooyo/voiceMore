@@ -320,27 +320,17 @@ final class AudioRecorder: @unchecked Sendable {
             throw AudioRecorderError.invalidInputFormat
         }
 
+        let stillValidBeforeStart: Bool = lock.withLock {
+            isRecording && configGeneration == generation
+        }
+        guard stillValidBeforeStart else { return }
+
         let observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: newEngine,
             queue: nil
         ) { [weak self] _ in
             self?.scheduleConfigurationRecovery(forGeneration: generation)
-        }
-
-        let stillValid: Bool = lock.withLock {
-            guard isRecording, configGeneration == generation else { return false }
-            self.engine = newEngine
-            self.configChangeObserver = observer
-            self.activeVoiceProcessing = useVPIO
-            self.converter = nil
-            self.converterSourceFormat = nil
-            self.monoDownmixFormat = nil
-            return true
-        }
-        guard stillValid else {
-            NotificationCenter.default.removeObserver(observer)
-            return
         }
 
         // Pass `format: nil` so AVAudioInputNode uses its native hardware/VPIO format and never
@@ -355,8 +345,32 @@ final class AudioRecorder: @unchecked Sendable {
         do {
             try newEngine.start()
         } catch {
-            tearDownEngine(preserveForReuse: false)
+            NotificationCenter.default.removeObserver(observer)
+            inputNode.removeTap(onBus: 0)
+            if newEngine.isRunning {
+                newEngine.stop()
+            }
             throw error
+        }
+
+        // Commit the started engine only if this recording generation is still active; otherwise
+        // immediately stop and remove the tap so concurrent stop() never orphans a running mic.
+        let committed: Bool = lock.withLock {
+            guard isRecording, configGeneration == generation else { return false }
+            self.engine = newEngine
+            self.configChangeObserver = observer
+            self.activeVoiceProcessing = useVPIO
+            self.converter = nil
+            self.converterSourceFormat = nil
+            self.monoDownmixFormat = nil
+            return true
+        }
+        if !committed {
+            NotificationCenter.default.removeObserver(observer)
+            inputNode.removeTap(onBus: 0)
+            if newEngine.isRunning {
+                newEngine.stop()
+            }
         }
     }
 

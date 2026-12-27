@@ -414,13 +414,17 @@ struct MultiModeHotkeyStateMachine: Sendable {
 }
 
 final class HotkeyMonitor: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stateMachine: MultiModeHotkeyStateMachine
+    private var isSuspended: Bool = false
+    private var observeUserKeyDown: Bool = false
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var stateMachine: MultiModeHotkeyStateMachine
+    private var tapRunLoop: CFRunLoop?
+    private var tapThread: Thread?
+    private var exitSemaphore: DispatchSemaphore?
     private let onEvent: @Sendable (HotkeyEvent) -> Void
     private let onUserKeyDown: (@Sendable () -> Void)?
-    private let observeUserKeyDown = OSAllocatedUnfairLock(initialState: false)
-    private var isSuspended: Bool = false
 
     init(
         activationMode: HotkeyActivationMode,
@@ -447,123 +451,190 @@ final class HotkeyMonitor: @unchecked Sendable {
         dictationShortcuts: [ShortcutBinding],
         translationShortcuts: [ShortcutBinding]
     ) {
-        stateMachine.activationMode = activationMode
-        stateMachine.dictationShortcuts = dictationShortcuts
-        stateMachine.translationShortcuts = translationShortcuts
-        stateMachine.reset()
+        lock.withLock {
+            stateMachine.activationMode = activationMode
+            stateMachine.dictationShortcuts = dictationShortcuts
+            stateMachine.translationShortcuts = translationShortcuts
+            stateMachine.reset()
+        }
     }
 
     func setSuspended(_ suspended: Bool) {
-        isSuspended = suspended
-        if suspended {
-            stateMachine.reset()
+        lock.withLock {
+            isSuspended = suspended
+            if suspended {
+                stateMachine.reset()
+            }
         }
     }
 
     /// Enables or disables forwarding idle user keyDown events (only needed during the brief
     /// post-release rewrite guard window so everyday typing triggers zero wakeups).
     func setObserveUserKeyDown(_ enabled: Bool) {
-        observeUserKeyDown.withLock { $0 = enabled }
+        lock.withLock { observeUserKeyDown = enabled }
     }
 
     var isObservingUserKeyDown: Bool {
-        observeUserKeyDown.withLock { $0 }
+        lock.withLock { observeUserKeyDown }
     }
 
     func notifyRecordingEndedExternally() {
-        stateMachine.forceIdle()
+        lock.withLock { stateMachine.forceIdle() }
     }
 
     func notifyRecordingStartedExternally(mode: HotkeyMode) {
-        stateMachine.forceLocked(mode: mode)
+        lock.withLock { stateMachine.forceLocked(mode: mode) }
     }
 
     @discardableResult
     func start() -> Bool {
         stop()
 
-        let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        let readySem = DispatchSemaphore(value: 0)
+        let exitSem = DispatchSemaphore(value: 0)
+        let startedOK = OSAllocatedUnfairLock(initialState: false)
 
-        // Prefer an active event tap when Accessibility is trusted so Esc cancel and non-modifier
-        // shortcut triggers (e.g. Option+T, F5) can be consumed without leaking into the active app
-        // or interrupting VoiceMoreIME; fall back to .listenOnly if only Input Monitoring is granted.
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
-            guard let userInfo else {
-                return Unmanaged.passUnretained(event)
+        // Run the active CGEventTap on a dedicated user-interactive thread + CFRunLoop so main-thread
+        // UI, AX IPC, or audio engine work never stalls system-wide keyboard input or triggers tap timeouts.
+        let thread = Thread { [weak self] in
+            defer { exitSem.signal() }
+            guard let self else {
+                readySem.signal()
+                return
             }
-            let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-            let shouldConsume = monitor.process(type: type, event: event)
-            return shouldConsume ? nil : Unmanaged.passUnretained(event)
+
+            let refcon = Unmanaged.passUnretained(self).toOpaque()
+            let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
+            let callback: CGEventTapCallBack = { _, type, event, userInfo in
+                guard let userInfo else {
+                    return Unmanaged.passUnretained(event)
+                }
+                let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+                let shouldConsume = monitor.process(type: type, event: event)
+                return shouldConsume ? nil : Unmanaged.passUnretained(event)
+            }
+
+            // Prefer an active event tap when Accessibility is trusted so Esc cancel and non-modifier
+            // shortcut triggers (e.g. Option+T, F5) can be consumed without leaking into the active app
+            // or interrupting VoiceMoreIME; fall back to .listenOnly if only Input Monitoring is granted.
+            let tap: CFMachPort?
+            if AXIsProcessTrusted() {
+                tap = CGEvent.tapCreate(
+                    tap: .cgSessionEventTap,
+                    place: .headInsertEventTap,
+                    options: .defaultTap,
+                    eventsOfInterest: CGEventMask(mask),
+                    callback: callback,
+                    userInfo: refcon
+                ) ?? CGEvent.tapCreate(
+                    tap: .cgSessionEventTap,
+                    place: .headInsertEventTap,
+                    options: .listenOnly,
+                    eventsOfInterest: CGEventMask(mask),
+                    callback: callback,
+                    userInfo: refcon
+                )
+            } else {
+                tap = CGEvent.tapCreate(
+                    tap: .cgSessionEventTap,
+                    place: .headInsertEventTap,
+                    options: .listenOnly,
+                    eventsOfInterest: CGEventMask(mask),
+                    callback: callback,
+                    userInfo: refcon
+                )
+            }
+            guard let tap,
+                  let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0),
+                  let rl = CFRunLoopGetCurrent() else {
+                readySem.signal()
+                return
+            }
+
+            CFRunLoopAddSource(rl, source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+
+            self.lock.withLock {
+                self.eventTap = tap
+                self.runLoopSource = source
+                self.tapRunLoop = rl
+                self.tapThread = Thread.current
+                self.exitSemaphore = exitSem
+            }
+
+            startedOK.withLock { $0 = true }
+            readySem.signal()
+
+            CFRunLoopRun()
+
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFRunLoopRemoveSource(rl, source, .commonModes)
+            CFMachPortInvalidate(tap)
+
+            self.lock.withLock {
+                if self.eventTap === tap {
+                    self.eventTap = nil
+                    self.runLoopSource = nil
+                    self.tapRunLoop = nil
+                    self.tapThread = nil
+                    self.exitSemaphore = nil
+                }
+            }
         }
 
-        let tap: CFMachPort?
-        if AXIsProcessTrusted() {
-            tap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .defaultTap,
-                eventsOfInterest: CGEventMask(mask),
-                callback: callback,
-                userInfo: refcon
-            ) ?? CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .listenOnly,
-                eventsOfInterest: CGEventMask(mask),
-                callback: callback,
-                userInfo: refcon
-            )
-        } else {
-            tap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .listenOnly,
-                eventsOfInterest: CGEventMask(mask),
-                callback: callback,
-                userInfo: refcon
-            )
-        }
-        guard let tap else {
-            return false
-        }
+        thread.name = "com.voicemore.hotkey-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-
-        eventTap = tap
-        runLoopSource = source
-        return true
+        _ = readySem.wait(timeout: .now() + .seconds(2))
+        return startedOK.withLock { $0 }
     }
 
     func stop() {
-        if let tap = eventTap {
+        let (tap, rl, thread, exitSem): (CFMachPort?, CFRunLoop?, Thread?, DispatchSemaphore?) = lock.withLock {
+            let current = (eventTap, tapRunLoop, tapThread, exitSemaphore)
+            eventTap = nil
+            runLoopSource = nil
+            tapRunLoop = nil
+            tapThread = nil
+            exitSemaphore = nil
+            stateMachine.reset()
+            return current
+        }
+
+        if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        if let rl {
+            CFRunLoopStop(rl)
+            CFRunLoopWakeUp(rl)
         }
-        eventTap = nil
-        runLoopSource = nil
-        stateMachine.reset()
+        if let exitSem, Thread.current !== thread {
+            _ = exitSem.wait(timeout: .now() + .seconds(1))
+        }
     }
 
     var isRunning: Bool {
-        eventTap != nil
+        lock.withLock { eventTap != nil }
     }
 
     /// Processes an incoming event and returns `true` if the active tap should consume it.
     private func process(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            stateMachine.reset()
-            if let tap = eventTap {
+            let (wasActive, tap): (Bool, CFMachPort?) = lock.withLock {
+                let active = (stateMachine.phase != .idle)
+                stateMachine.reset()
+                return (active, eventTap)
+            }
+            if let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            // Keep AppState synchronized if a timeout reset happens mid-recording.
+            if wasActive {
+                onEvent(.cancelRecording)
             }
             return false
         }
-
-        guard !isSuspended else { return false }
 
         // Ignore synthetic keystrokes injected by Voice More itself while pasting.
         if event.getIntegerValueField(.eventSourceUserData) == TextInjector.syntheticEventMarker {
@@ -571,22 +642,34 @@ final class HotkeyMonitor: @unchecked Sendable {
         }
 
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let flags = event.flags
         let now = ProcessInfo.processInfo.systemUptime
 
         if type == .flagsChanged {
-            if let ev = stateMachine.handleFlagsChanged(keyCode: keyCode, flags: event.flags, at: now) {
-                onEvent(ev)
+            let emitted: HotkeyEvent? = lock.withLock {
+                guard !isSuspended else { return nil }
+                return stateMachine.handleFlagsChanged(keyCode: keyCode, flags: flags, at: now)
+            }
+            if let emitted {
+                onEvent(emitted)
             }
             return false
         } else if type == .keyDown {
-            // Ignore OS auto-repeat keyDown events on held non-modifier keys (consume if it's a bound shortcut).
+            // Ignore OS auto-repeat keyDown events on held non-modifier keys.
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
                 return false
             }
-            if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: event.flags, at: now) {
-                onEvent(ev)
-                return Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode)
-            } else if observeUserKeyDown.withLock({ $0 }) {
+            let (emitted, shouldNotifyUserKeyDown): (HotkeyEvent?, Bool) = lock.withLock {
+                guard !isSuspended else { return (nil, false) }
+                if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: flags, at: now) {
+                    return (ev, false)
+                }
+                return (nil, observeUserKeyDown)
+            }
+            if let emitted {
+                onEvent(emitted)
+                return Self.shouldConsumeKeyDown(event: emitted, keyCode: keyCode)
+            } else if shouldNotifyUserKeyDown {
                 onUserKeyDown?()
             }
         }

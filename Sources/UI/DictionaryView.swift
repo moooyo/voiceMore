@@ -233,13 +233,26 @@ struct DictionaryView: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url,
-           let text = try? String(contentsOf: url, encoding: .utf8) {
-            let count = appState.importDictionaryCSV(text)
-            if count > 0 {
-                appState.showToast(String(localized: "Imported \(count) entries"))
-            } else {
-                appState.showToast(String(localized: "Nothing new to import"))
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        Task {
+            do {
+                let text = try await Task.detached(priority: .userInitiated) {
+                    if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
+                        return utf8
+                    }
+                    var encoding = String.Encoding.utf8
+                    return try String(contentsOf: url, usedEncoding: &encoding)
+                }.value
+
+                let imported = await appState.importDictionaryCSVAsync(text)
+                if imported > 0 {
+                    appState.showToast(String(localized: "Imported \(imported) entries"))
+                } else {
+                    appState.showToast(String(localized: "Nothing new to import"))
+                }
+            } catch {
+                appState.showToast(error.localizedDescription)
             }
         }
     }
@@ -248,10 +261,16 @@ struct DictionaryView: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "voicemore-dictionary.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
-        if panel.runModal() == .OK, let url = panel.url {
-            let csv = appState.exportDictionaryCSV()
-            try? csv.write(to: url, atomically: true, encoding: .utf8)
-            appState.showToast(String(localized: "Exported \(appState.visibleDictionaryEntries.count) entries"))
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        appState.commitPendingDeletion()
+        let count = appState.visibleDictionaryEntries.count
+        let csv = appState.exportDictionaryCSV()
+        do {
+            try csv.write(to: url, atomically: true, encoding: .utf8)
+            appState.showToast(String(localized: "Exported \(count) entries"))
+        } catch {
+            appState.showToast(error.localizedDescription)
         }
     }
 }

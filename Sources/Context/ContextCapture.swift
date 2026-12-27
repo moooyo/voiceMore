@@ -367,9 +367,10 @@ enum ContextCapture {
                 }
                 if let focusedWindow {
                     AXUIElementSetMessagingTimeout(focusedWindow, axMessagingTimeoutSeconds)
-                    windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
-                    windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
-                    windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
+                    let meta = copyWindowMetadata(focusedWindow)
+                    windowRole = meta.role
+                    windowSubrole = meta.subrole
+                    windowTitle = meta.title
                 }
 
                 // Skip walking the AX parent chain when bundle/PID/window metadata already classifies
@@ -392,9 +393,10 @@ enum ContextCapture {
                 }
             } else if let focusedWindow = copyFocusedWindow(of: frontAppElement) {
                 AXUIElementSetMessagingTimeout(focusedWindow, axMessagingTimeoutSeconds)
-                windowRole = copyStringAttribute(focusedWindow, kAXRoleAttribute as CFString)
-                windowSubrole = copyStringAttribute(focusedWindow, kAXSubroleAttribute as CFString)
-                windowTitle = copyStringAttribute(focusedWindow, kAXTitleAttribute as CFString) ?? ""
+                let meta = copyWindowMetadata(focusedWindow)
+                windowRole = meta.role
+                windowSubrole = meta.subrole
+                windowTitle = meta.title
             }
         }
 
@@ -429,6 +431,35 @@ enum ContextCapture {
         )
     }
 
+    private static func asAXUIElement(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return (value as! AXUIElement)
+    }
+
+    /// Reads window role, subrole, and title in a single batched cross-process AX IPC call.
+    private static func copyWindowMetadata(_ window: AXUIElement) -> (role: String?, subrole: String?, title: String) {
+        let attrs = [
+            kAXRoleAttribute as CFString,
+            kAXSubroleAttribute as CFString,
+            kAXTitleAttribute as CFString
+        ] as CFArray
+        var values: CFArray?
+        if AXUIElementCopyMultipleAttributeValues(window, attrs, [], &values) == .success,
+           let list = values as? [Any], list.count == 3 {
+            let role = list[0] as? String
+            let subrole = list[1] as? String
+            let title = (list[2] as? String) ?? ""
+            return (role, subrole, title)
+        }
+        return (
+            copyStringAttribute(window, kAXRoleAttribute as CFString),
+            copyStringAttribute(window, kAXSubroleAttribute as CFString),
+            copyStringAttribute(window, kAXTitleAttribute as CFString) ?? ""
+        )
+    }
+
     private static func copySystemFocusedElement() -> AXUIElement? {
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, axMessagingTimeoutSeconds)
@@ -437,10 +468,10 @@ enum ContextCapture {
             systemWide,
             kAXFocusedUIElementAttribute as CFString,
             &value
-        ) == .success, let value else {
+        ) == .success else {
             return nil
         }
-        return (value as! AXUIElement)
+        return asAXUIElement(value)
     }
 
     private static func copyAppFocusedElement(_ appElement: AXUIElement) -> AXUIElement? {
@@ -449,17 +480,17 @@ enum ContextCapture {
             appElement,
             kAXFocusedUIElementAttribute as CFString,
             &value
-        ) == .success, let value else {
+        ) == .success else {
             return nil
         }
-        return (value as! AXUIElement)
+        return asAXUIElement(value)
     }
 
     private static func copyWindow(of element: AXUIElement) -> AXUIElement? {
         var value: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &value) == .success,
-           let value {
-            return (value as! AXUIElement)
+           let win = asAXUIElement(value) {
+            return win
         }
         let role = copyStringAttribute(element, kAXRoleAttribute as CFString)
         if role == (kAXWindowRole as String) || role == (kAXPopoverRole as String) {
@@ -474,10 +505,10 @@ enum ContextCapture {
             appElement,
             kAXFocusedWindowAttribute as CFString,
             &value
-        ) == .success, let value else {
+        ) == .success else {
             return nil
         }
-        return (value as! AXUIElement)
+        return asAXUIElement(value)
     }
 
     private static func copyStringAttribute(_ element: AXUIElement, _ attribute: CFString) -> String? {
@@ -504,10 +535,9 @@ enum ContextCapture {
                 current,
                 kAXParentAttribute as CFString,
                 &parentValue
-            ) == .success, let parentValue else {
+            ) == .success, let parent = asAXUIElement(parentValue) else {
                 return false
             }
-            let parent = (parentValue as! AXUIElement)
             if CFEqual(parent, current) {
                 return false
             }

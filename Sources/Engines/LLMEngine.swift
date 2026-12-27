@@ -11,6 +11,7 @@ struct LLMResult: Sendable {
     let generationTokens: Int
     let promptMs: Int
     let generateMs: Int
+    let wasTruncated: Bool
 
     init(
         text: String,
@@ -19,7 +20,8 @@ struct LLMResult: Sendable {
         cachedPromptTokens: Int = 0,
         generationTokens: Int = 0,
         promptMs: Int = 0,
-        generateMs: Int = 0
+        generateMs: Int = 0,
+        wasTruncated: Bool = false
     ) {
         self.text = text
         self.elapsedMs = elapsedMs
@@ -28,6 +30,7 @@ struct LLMResult: Sendable {
         self.generationTokens = generationTokens
         self.promptMs = promptMs
         self.generateMs = generateMs
+        self.wasTruncated = wasTruncated
     }
 }
 
@@ -87,12 +90,13 @@ actor LocalLLMEngine {
         )
     }
 
-    private static func recommendedMaxTokens(forUserPrompt userPrompt: String) -> Int {
-        // Keep generous room for translation/selection-edit while tightly capping short dictation cleanup.
+    static func recommendedMaxTokens(forUserPrompt userPrompt: String) -> Int {
+        // Scale dynamically up to 4096 tokens so long monologues, translations, and large
+        // selection edits (up to 4,000 chars) are never silently truncated mid-sentence.
         if userPrompt.contains("<selected_text>") || userPrompt.contains("<original_selected_text>") {
-            return 1024
+            return max(1024, min(4096, userPrompt.count * 2 + 256))
         }
         let contentChars = max(userPrompt.count - 36, 16)
-        return max(96, min(1024, contentChars * 3 + 64))
+        return max(128, min(4096, contentChars * 3 + 128))
     }
 }

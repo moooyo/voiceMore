@@ -24,6 +24,85 @@ private struct HistoryDiffCacheKey: Hashable {
     let finalText: String
 }
 
+private struct HistoryDetailTaskID: Equatable {
+    let recordID: Int64
+    let audioFile: String
+    let rawTranscript: String
+    let finalText: String
+}
+
+/// Isolated playback footer so 20 Hz `audioPlayback.progress` ticks only re-render this bar
+/// instead of re-evaluating the entire `HistoryView`.
+private struct HistoryPlaybackFooterView: View {
+    let record: DictationRecord
+    let audioURL: URL
+    let waveformBars: [CGFloat]
+    let audioPlayback: AudioPlaybackController
+
+    var body: some View {
+        let isPlaying = audioPlayback.playingRecordID == record.id
+        let progress = isPlaying ? audioPlayback.progress : 0
+        let durText = String(format: "%.1f", max(0.1, record.audioDurationSeconds))
+
+        VStack(alignment: .leading, spacing: 8) {
+            GroupedCard {
+                HStack(spacing: 12) {
+                    Button {
+                        audioPlayback.togglePlay(recordID: record.id, url: audioURL)
+                    } label: {
+                        Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color.accentColor, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isPlaying ? String(localized: "Stop") : String(localized: "Play recording"))
+                    .help(isPlaying ? String(localized: "Stop") : String(localized: "Play recording"))
+
+                    HStack(spacing: 3) {
+                        ForEach(Array(waveformBars.enumerated()), id: \.offset) { idx, level in
+                            let fraction = Double(idx) / Double(max(waveformBars.count, 1))
+                            let isPlayed = isPlaying && fraction <= progress
+                            Capsule()
+                                .fill(isPlayed ? Color.accentColor : Color.primary.opacity(0.30))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: max(4, level * 26))
+                        }
+                    }
+                    .frame(height: 28)
+                    .accessibilityHidden(true)
+
+                    Text(String(localized: "\(durText) s"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .padding(.vertical, 10)
+                .padding(.leading, 10)
+                .padding(.trailing, 14)
+            }
+
+            if !record.isUnrecognized {
+                HStack(spacing: 14) {
+                    if record.asrMs > 0 {
+                        let asrSec = String(format: "%.2f", Double(record.asrMs) / 1000.0)
+                        Text(String(localized: "Transcribed in \(asrSec) s"))
+                    }
+                    if record.llmMs > 0 {
+                        let llmSec = String(format: "%.2f", Double(record.llmMs) / 1000.0)
+                        Text(String(localized: "Polished in \(llmSec) s"))
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
 struct HistoryView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var appState: AppState
@@ -32,8 +111,10 @@ struct HistoryView: View {
     @State private var showClearAllAlert = false
     @State private var waveformCache: [Int64: [CGFloat]] = [:]
     @State private var diffCache: [HistoryDiffCacheKey: [DiffPiece]] = [:]
+    @State private var resolvedAudioURLCache: [Int64: URL?] = [:]
+    @FocusState private var isListFocused: Bool
 
-    private var filteredRecords: [DictationRecord] {
+    private func computeFilteredRecords() -> [DictationRecord] {
         let q = appState.historySearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return appState.visibleHistoryRecords.filter { rec in
             switch appState.historyModeFilter {
@@ -49,20 +130,23 @@ struct HistoryView: View {
         }
     }
 
-    private var selectedRecord: DictationRecord? {
+    private func resolveSelectedRecord(in records: [DictationRecord]) -> DictationRecord? {
         if let id = appState.selectedHistoryID,
-           let match = filteredRecords.first(where: { $0.id == id }) {
+           let match = records.first(where: { $0.id == id }) {
             return match
         }
-        return filteredRecords.first
+        return records.first
     }
 
-    private var groupedSections: [(title: String, records: [DictationRecord])] {
+    private func buildGroupedSections(
+        from records: [DictationRecord]
+    ) -> [(key: Date, title: String, records: [DictationRecord])] {
         let cal = Calendar.current
+        let currentYear = cal.component(.year, from: Date())
         var groups: [(key: Date, title: String, records: [DictationRecord])] = []
         var indexByDay: [Date: Int] = [:]
 
-        for rec in filteredRecords {
+        for rec in records {
             let day = cal.startOfDay(for: rec.createdAt)
             if let idx = indexByDay[day] {
                 groups[idx].records.append(rec)
@@ -72,29 +156,56 @@ struct HistoryView: View {
                     title = String(localized: "Today")
                 } else if cal.isDateInYesterday(day) {
                     title = String(localized: "Yesterday")
-                } else {
+                } else if cal.component(.year, from: day) == currentYear {
                     title = day.formatted(.dateTime.month().day())
+                } else {
+                    title = day.formatted(.dateTime.year().month().day())
                 }
                 indexByDay[day] = groups.count
-                groups.append((day, title, [rec]))
+                groups.append((key: day, title: title, records: [rec]))
             }
         }
-        return groups.map { ($0.title, $0.records) }
+        return groups
+    }
+
+    private func cachedAudioURL(for rec: DictationRecord) -> URL? {
+        guard !rec.audioFile.isEmpty else { return nil }
+        if let cached = resolvedAudioURLCache[rec.id] {
+            if let url = cached, url.lastPathComponent != rec.audioFile {
+                return appState.audioURL(for: rec)
+            }
+            return cached
+        }
+        return appState.audioURL(for: rec)
     }
 
     var body: some View {
+        let records = computeFilteredRecords()
+        let currentSelection = resolveSelectedRecord(in: records)
+        let sections = buildGroupedSections(from: records)
+        let selectedAudioURL = currentSelection.flatMap { cachedAudioURL(for: $0) }
+        let noText = currentSelection == nil || (currentSelection?.isUnrecognized == true)
+        let isRetryBusy = appState.retryingHistoryID != nil || appState.phase.isBusy
+
         Group {
             if appState.visibleHistoryRecords.isEmpty {
                 emptyHistoryView
             } else {
                 HStack(spacing: 0) {
-                    historyListColumn
-                        .frame(width: 288)
+                    historyListColumn(
+                        records: records,
+                        sections: sections,
+                        currentSelection: currentSelection
+                    )
+                    .frame(width: 288)
 
                     Divider()
 
-                    historyDetailColumn
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    historyDetailColumn(
+                        record: currentSelection,
+                        audioURL: selectedAudioURL
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -126,10 +237,8 @@ struct HistoryView: View {
             ToolbarSpacer(.fixed, placement: .primaryAction)
 
             ToolbarItemGroup(placement: .primaryAction) {
-                let noText = selectedRecord == nil || (selectedRecord?.isUnrecognized == true)
-
                 Button {
-                    copySelectedRecord()
+                    copyRecord(currentSelection)
                 } label: {
                     Image(systemName: "doc.on.doc")
                 }
@@ -139,44 +248,44 @@ struct HistoryView: View {
 
                 Menu {
                     Button("Polish Again") {
-                        if let rec = selectedRecord {
+                        if let rec = currentSelection {
                             Task {
                                 await appState.retryHistoryRecord(rec, reTranscribeAudio: false)
                             }
                         }
                     }
-                    .disabled(noText || appState.retryingHistoryID != nil)
+                    .disabled(noText || isRetryBusy)
 
                     Button("Transcribe Again from Recording") {
-                        if let rec = selectedRecord {
+                        if let rec = currentSelection {
                             Task {
                                 await appState.retryHistoryRecord(rec, reTranscribeAudio: true)
                             }
                         }
                     }
-                    .disabled(selectedRecord == nil || selectedRecord.flatMap { appState.audioURL(for: $0) } == nil || appState.retryingHistoryID != nil)
+                    .disabled(currentSelection == nil || selectedAudioURL == nil || isRetryBusy)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .menuIndicator(.hidden)
-                .disabled(noText)
+                .disabled(currentSelection == nil || (noText && selectedAudioURL == nil) || isRetryBusy)
                 .help(String(localized: "Process Again"))
                 .accessibilityLabel(String(localized: "Process Again"))
 
                 Menu {
                     Button("Export Recording…") {
-                        if let rec = selectedRecord, let url = appState.audioURL(for: rec) {
+                        if let url = selectedAudioURL {
                             exportAudioFile(from: url)
                         }
                     }
-                    .disabled(selectedRecord.flatMap { appState.audioURL(for: $0) } == nil)
+                    .disabled(selectedAudioURL == nil)
 
                     Button("Delete", role: .destructive) {
-                        if let rec = selectedRecord {
-                            deleteWithNextSelection(rec)
+                        if let rec = currentSelection {
+                            deleteWithNextSelection(rec, in: records)
                         }
                     }
-                    .disabled(selectedRecord == nil)
+                    .disabled(currentSelection == nil)
 
                     Divider()
 
@@ -195,23 +304,16 @@ struct HistoryView: View {
         .alert("Clear all history?", isPresented: $showClearAllAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Clear", role: .destructive) {
+                resolvedAudioURLCache.removeAll()
+                waveformCache.removeAll()
+                diffCache.removeAll()
                 appState.clearHistory()
             }
         } message: {
             Text("Text and recordings will be deleted, and your stats and writing habits reset. This can’t be undone.")
         }
-        .onKeyPress(.upArrow) {
-            moveSelection(delta: -1)
-            return .handled
-        }
-        .onKeyPress(.downArrow) {
-            moveSelection(delta: 1)
-            return .handled
-        }
-        .onDeleteCommand {
-            if let rec = selectedRecord {
-                deleteWithNextSelection(rec)
-            }
+        .onChange(of: appState.audioArchiveBytes) { _, _ in
+            resolvedAudioURLCache.removeAll()
         }
         .onDisappear {
             appState.audioPlayback.stop()
@@ -247,53 +349,90 @@ struct HistoryView: View {
 
     // MARK: - Left List Column
 
-    private var historyListColumn: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if appState.settings.incognitoMode {
-                    Text("Incognito is on. New dictations won’t be saved")
-                        .font(.callout)
-                        .foregroundStyle(Color("StatusOrangeText"))
-                        .padding(.horizontal, 10)
-                        .padding(.top, 6)
-                        .padding(.bottom, 6)
-                }
-
-                if filteredRecords.isEmpty {
-                    Text("No matches")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 64)
-                } else {
-                    ForEach(groupedSections, id: \.title) { section in
-                        Text(section.title)
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.secondary)
+    private func historyListColumn(
+        records: [DictationRecord],
+        sections: [(key: Date, title: String, records: [DictationRecord])],
+        currentSelection: DictationRecord?
+    ) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if appState.settings.incognitoMode {
+                        Text("Incognito is on. New dictations won’t be saved")
+                            .font(.callout)
+                            .foregroundStyle(Color("StatusOrangeText"))
                             .padding(.horizontal, 10)
-                            .padding(.top, 10)
-                            .padding(.bottom, 4)
+                            .padding(.top, 6)
+                            .padding(.bottom, 6)
+                    }
 
-                        ForEach(section.records) { rec in
-                            historyRow(rec, isSelected: selectedRecord?.id == rec.id)
+                    if records.isEmpty {
+                        Text("No matches")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 64)
+                    } else {
+                        ForEach(sections, id: \.key) { section in
+                            Text(section.title)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
+
+                            ForEach(section.records) { rec in
+                                historyRow(
+                                    rec,
+                                    isSelected: currentSelection?.id == rec.id,
+                                    allRecords: records
+                                )
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isListFocused)
+            .onKeyPress(.upArrow) {
+                moveSelection(delta: -1, in: records, currentSelection: currentSelection)
+                return .handled
+            }
+            .onKeyPress(.downArrow) {
+                moveSelection(delta: 1, in: records, currentSelection: currentSelection)
+                return .handled
+            }
+            .onDeleteCommand {
+                if let rec = currentSelection {
+                    deleteWithNextSelection(rec, in: records)
+                }
+            }
+            .onChange(of: appState.selectedHistoryID) { _, newID in
+                if let newID {
+                    proxy.scrollTo(newID)
+                }
+            }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
-    private func historyRow(_ rec: DictationRecord, isSelected: Bool) -> some View {
+    private func historyRow(
+        _ rec: DictationRecord,
+        isSelected: Bool,
+        allRecords: [DictationRecord]
+    ) -> some View {
         let previewText: String = rec.isUnrecognized
             ? String(localized: "Not transcribed yet. Recording kept")
             : rec.finalText.replacingOccurrences(of: "\n", with: " ")
+        let hasRecording: Bool = !rec.audioFile.isEmpty && (resolvedAudioURLCache[rec.id].map { $0 != nil } ?? true)
 
         return Button {
             appState.audioPlayback.stop()
             appState.selectedHistoryID = rec.id
+            isListFocused = true
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 AppIconBadge(bundleID: rec.bundleID, appName: rec.appName, size: 28)
@@ -348,17 +487,23 @@ struct HistoryView: View {
                     Task { await appState.retryHistoryRecord(rec, reTranscribeAudio: false) }
                 }
             }
-            if let url = appState.audioURL(for: rec) {
+            if hasRecording {
                 Button("Transcribe Again from Recording") {
                     Task { await appState.retryHistoryRecord(rec, reTranscribeAudio: true) }
                 }
                 Button("Export Recording…") {
-                    exportAudioFile(from: url)
+                    if let url = appState.audioURL(for: rec) {
+                        resolvedAudioURLCache.updateValue(url, forKey: rec.id)
+                        exportAudioFile(from: url)
+                    } else {
+                        resolvedAudioURLCache.updateValue(nil, forKey: rec.id)
+                        appState.showToast(String(localized: "Couldn’t export recording"))
+                    }
                 }
             }
             Divider()
             Button("Delete", role: .destructive) {
-                deleteWithNextSelection(rec)
+                deleteWithNextSelection(rec, in: allRecords)
             }
         }
     }
@@ -370,19 +515,26 @@ struct HistoryView: View {
     // MARK: - Right Detail Column
 
     @ViewBuilder
-    private var historyDetailColumn: some View {
-        if let rec = selectedRecord {
+    private func historyDetailColumn(record rec: DictationRecord?, audioURL: URL?) -> some View {
+        if let rec {
+            let availableModes = availableViewModes(for: rec)
+            let activeMode: HistoryDetailViewMode = availableModes.contains(detailViewMode) ? detailViewMode : .final
+
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        detailHeader(for: rec)
+                        detailHeader(
+                            for: rec,
+                            availableModes: availableModes,
+                            activeMode: activeMode
+                        )
 
                         if rec.isUnrecognized {
                             unrecognizedCard(for: rec)
                         } else if rec.mode == .selectionEdit {
                             selectionEditDetail(for: rec)
                         } else {
-                            transcriptBody(for: rec)
+                            transcriptBody(for: rec, effectiveMode: activeMode)
                         }
                     }
                     .padding(.horizontal, 28)
@@ -390,19 +542,35 @@ struct HistoryView: View {
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
 
-                if let audioURL = appState.audioURL(for: rec) {
-                    playbackFooter(for: rec, audioURL: audioURL)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 18)
+                if let audioURL {
+                    let bars = waveformCache[rec.id]
+                        ?? AudioArchiveStore.fallbackWaveformBars(seed: Int(rec.id), barCount: 48)
+                    HistoryPlaybackFooterView(
+                        record: rec,
+                        audioURL: audioURL,
+                        waveformBars: bars,
+                        audioPlayback: appState.audioPlayback
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 18)
                 }
             }
-            .task(id: "\(rec.id)-\(rec.rawTranscript.hashValue)-\(rec.finalText.hashValue)") {
-                if let url = appState.audioURL(for: rec), waveformCache[rec.id] == nil {
-                    let bars = await Task.detached(priority: .utility) {
-                        AudioArchiveStore.waveformBars(for: url, barCount: 48)
-                    }.value
-                    waveformCache[rec.id] = bars
+            .task(id: HistoryDetailTaskID(
+                recordID: rec.id,
+                audioFile: rec.audioFile,
+                rawTranscript: rec.rawTranscript,
+                finalText: rec.finalText
+            )) {
+                let resolvedURL: URL?
+                if !rec.audioFile.isEmpty {
+                    let url = appState.audioURL(for: rec)
+                    resolvedAudioURLCache.updateValue(url, forKey: rec.id)
+                    resolvedURL = url
+                } else {
+                    resolvedAudioURLCache.updateValue(nil, forKey: rec.id)
+                    resolvedURL = nil
                 }
+
                 let diffKey = HistoryDiffCacheKey(
                     recordID: rec.id,
                     rawTranscript: rec.rawTranscript,
@@ -414,10 +582,30 @@ struct HistoryView: View {
                    TranscriptDiff.canCompare(raw: rec.rawTranscript, final: rec.finalText) {
                     let raw = rec.rawTranscript
                     let final = rec.finalText
-                    let pieces = await Task.detached(priority: .userInitiated) {
+                    let diffTask = Task.detached(priority: .userInitiated) {
                         TranscriptDiff.compare(raw: raw, final: final)
-                    }.value
+                    }
+                    let pieces = await withTaskCancellationHandler {
+                        await diffTask.value
+                    } onCancel: {
+                        diffTask.cancel()
+                    }
+                    guard !Task.isCancelled else { return }
                     diffCache[diffKey] = pieces
+                }
+
+                guard !Task.isCancelled else { return }
+                if let url = resolvedURL, waveformCache[rec.id] == nil {
+                    let waveformTask = Task.detached(priority: .utility) {
+                        AudioArchiveStore.waveformBars(for: url, barCount: 48)
+                    }
+                    let bars = await withTaskCancellationHandler {
+                        await waveformTask.value
+                    } onCancel: {
+                        waveformTask.cancel()
+                    }
+                    guard !Task.isCancelled else { return }
+                    waveformCache[rec.id] = bars
                 }
             }
         } else {
@@ -425,11 +613,12 @@ struct HistoryView: View {
         }
     }
 
-    private func detailHeader(for rec: DictationRecord) -> some View {
-        let availableModes = availableViewModes(for: rec)
-        let activeMode: HistoryDetailViewMode = availableModes.contains(detailViewMode) ? detailViewMode : .final
-
-        return HStack(spacing: 12) {
+    private func detailHeader(
+        for rec: DictationRecord,
+        availableModes: [HistoryDetailViewMode],
+        activeMode: HistoryDetailViewMode
+    ) -> some View {
+        HStack(spacing: 12) {
             AppIconBadge(bundleID: rec.bundleID, appName: rec.appName, size: 36)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -566,10 +755,10 @@ struct HistoryView: View {
     }
 
     @ViewBuilder
-    private func transcriptBody(for rec: DictationRecord) -> some View {
-        let modes = availableViewModes(for: rec)
-        let effectiveMode: HistoryDetailViewMode = modes.contains(detailViewMode) ? detailViewMode : .final
-
+    private func transcriptBody(
+        for rec: DictationRecord,
+        effectiveMode: HistoryDetailViewMode
+    ) -> some View {
         switch effectiveMode {
         case .final:
             Text(rec.finalText)
@@ -591,12 +780,19 @@ struct HistoryView: View {
                 rawTranscript: rec.rawTranscript,
                 finalText: rec.finalText
             )
-            let pieces = diffCache[diffKey] ?? TranscriptDiff.compare(raw: rec.rawTranscript, final: rec.finalText)
-            Text(buildDiffAttributedString(pieces: pieces))
-                .font(.title3)
-                .lineSpacing(6)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let pieces = diffCache[diffKey] {
+                Text(buildDiffAttributedString(pieces: pieces))
+                    .font(.title3)
+                    .lineSpacing(6)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(rec.finalText)
+                    .font(.title3)
+                    .lineSpacing(6)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -631,83 +827,16 @@ struct HistoryView: View {
         return result
     }
 
-    // MARK: - Bottom Playback Bar
-
-    private func playbackFooter(for rec: DictationRecord, audioURL: URL) -> some View {
-        let isPlaying = appState.audioPlayback.playingRecordID == rec.id
-        let progress = isPlaying ? appState.audioPlayback.progress : 0
-        let bars = waveformCache[rec.id] ?? AudioArchiveStore.fallbackWaveformBars(seed: Int(rec.id), barCount: 48)
-        let durText = String(format: "%.1f", max(0.1, rec.audioDurationSeconds))
-
-        return VStack(alignment: .leading, spacing: 8) {
-            GroupedCard {
-                HStack(spacing: 12) {
-                    Button {
-                        appState.audioPlayback.togglePlay(recordID: rec.id, url: audioURL)
-                    } label: {
-                        Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Color.accentColor, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isPlaying ? String(localized: "Stop") : String(localized: "Play recording"))
-                    .help(isPlaying ? String(localized: "Stop") : String(localized: "Play recording"))
-
-                    HStack(spacing: 3) {
-                        ForEach(Array(bars.enumerated()), id: \.offset) { idx, level in
-                            let fraction = Double(idx) / Double(max(bars.count, 1))
-                            let isPlayed = isPlaying && fraction <= progress
-                            Capsule()
-                                .fill(isPlayed ? Color.accentColor : Color.primary.opacity(0.30))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: max(4, level * 26))
-                        }
-                    }
-                    .frame(height: 28)
-                    .accessibilityHidden(true)
-
-                    Text(String(localized: "\(durText) s"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .padding(.vertical, 10)
-                .padding(.leading, 10)
-                .padding(.trailing, 14)
-            }
-
-            if !rec.isUnrecognized {
-                HStack(spacing: 14) {
-                    if rec.asrMs > 0 {
-                        let asrSec = String(format: "%.2f", Double(rec.asrMs) / 1000.0)
-                        Text(String(localized: "Transcribed in \(asrSec) s"))
-                    }
-                    if rec.llmMs > 0 {
-                        let llmSec = String(format: "%.2f", Double(rec.llmMs) / 1000.0)
-                        Text(String(localized: "Polished in \(llmSec) s"))
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .padding(.horizontal, 4)
-            }
-        }
-    }
-
     // MARK: - Actions & Formatting
 
-    private func copySelectedRecord() {
-        guard let rec = selectedRecord, !rec.isUnrecognized else { return }
+    private func copyRecord(_ record: DictationRecord?) {
+        guard let rec = record, !rec.isUnrecognized else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(rec.finalText, forType: .string)
         appState.showToast(String(localized: "Copied"))
     }
 
-    private func deleteWithNextSelection(_ rec: DictationRecord) {
-        let list = filteredRecords
+    private func deleteWithNextSelection(_ rec: DictationRecord, in list: [DictationRecord]) {
         if let idx = list.firstIndex(where: { $0.id == rec.id }) {
             let next = list[safe: idx + 1] ?? list[safe: idx - 1]
             appState.selectedHistoryID = next?.id
@@ -715,10 +844,14 @@ struct HistoryView: View {
         appState.softDeleteHistory(id: rec.id)
     }
 
-    private func moveSelection(delta: Int) {
-        let list = filteredRecords
+    private func moveSelection(
+        delta: Int,
+        in list: [DictationRecord],
+        currentSelection: DictationRecord?
+    ) {
         guard !list.isEmpty else { return }
-        if let current = selectedRecord, let idx = list.firstIndex(where: { $0.id == current.id }) {
+        appState.audioPlayback.stop()
+        if let current = currentSelection, let idx = list.firstIndex(where: { $0.id == current.id }) {
             let target = min(max(idx + delta, 0), list.count - 1)
             appState.selectedHistoryID = list[target].id
         } else {
@@ -748,8 +881,10 @@ struct HistoryView: View {
             dayPart = String(localized: "Today")
         } else if cal.isDateInYesterday(rec.createdAt) {
             dayPart = String(localized: "Yesterday")
-        } else {
+        } else if cal.component(.year, from: rec.createdAt) == cal.component(.year, from: Date()) {
             dayPart = rec.createdAt.formatted(.dateTime.month().day())
+        } else {
+            dayPart = rec.createdAt.formatted(.dateTime.year().month().day())
         }
         let timePart = formatTime(rec.createdAt)
         let modePart: String
@@ -777,9 +912,27 @@ struct HistoryView: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = sourceURL.lastPathComponent
         panel.allowedContentTypes = [.mpeg4Audio]
-        if panel.runModal() == .OK, let dest = panel.url {
-            try? FileManager.default.removeItem(at: dest)
-            try? FileManager.default.copyItem(at: sourceURL, to: dest)
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+
+        if dest.standardizedFileURL == sourceURL.standardizedFileURL
+            || dest.resolvingSymlinksInPath().standardizedFileURL == sourceURL.resolvingSymlinksInPath().standardizedFileURL {
+            return
+        }
+
+        let fm = FileManager.default
+        let tempURL = dest.deletingLastPathComponent()
+            .appendingPathComponent(".\(dest.lastPathComponent).\(UUID().uuidString.prefix(8)).tmp")
+        do {
+            try fm.copyItem(at: sourceURL, to: tempURL)
+            if fm.fileExists(atPath: dest.path) {
+                _ = try fm.replaceItemAt(dest, withItemAt: tempURL)
+            } else {
+                try fm.moveItem(at: tempURL, to: dest)
+            }
+            appState.showToast(String(localized: "Recording exported"))
+        } catch {
+            try? fm.removeItem(at: tempURL)
+            appState.showToast(String(localized: "Couldn’t export recording"))
         }
     }
 }

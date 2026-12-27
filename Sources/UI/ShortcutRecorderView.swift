@@ -7,13 +7,16 @@ import SwiftUI
 /// - Modifier chords (e.g. Fn + Left Shift)
 /// - Standard modifier + key combinations (e.g. ⌥ + T, ⌘ + ⇧ + L)
 struct ShortcutRecorderButton: View {
+    let id: String
     let title: LocalizedStringKey
-    let onBeginRecording: () -> Void
-    let onEndRecording: () -> Void
+    @Binding var activeRecorderID: String?
+    var onBeginRecording: () -> Void = {}
+    var onEndRecording: () -> Void = {}
     let onCaptured: (ShortcutBinding) -> Void
 
     @State private var isRecording = false
     @State private var monitor: Any?
+    @State private var resignActiveObserver: NSObjectProtocol?
     @State private var peakModifierMask: CGEventFlags = []
     @State private var peakKeyCode: Int64?
 
@@ -35,6 +38,11 @@ struct ShortcutRecorderButton: View {
                 .buttonStyle(.bordered)
             }
         }
+        .onChange(of: activeRecorderID) { _, newID in
+            if isRecording && newID != id {
+                stopRecording(notifyEnd: false)
+            }
+        }
         .onDisappear {
             if isRecording {
                 stopRecording()
@@ -43,26 +51,57 @@ struct ShortcutRecorderButton: View {
     }
 
     private func startRecording() {
+        tearDownMonitors()
         isRecording = true
         peakModifierMask = []
         peakKeyCode = nil
+        activeRecorderID = id
         onBeginRecording()
 
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+            guard activeRecorderID == id else {
+                stopRecording(notifyEnd: false)
+                return event
+            }
             handleEvent(event)
             return nil
         }
+
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                if isRecording {
+                    stopRecording()
+                }
+            }
+        }
     }
 
-    private func stopRecording() {
+    private func stopRecording(notifyEnd: Bool = true) {
+        tearDownMonitors()
+        isRecording = false
+        peakModifierMask = []
+        peakKeyCode = nil
+        if activeRecorderID == id {
+            activeRecorderID = nil
+        }
+        if notifyEnd && activeRecorderID == nil {
+            onEndRecording()
+        }
+    }
+
+    private func tearDownMonitors() {
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
-        isRecording = false
-        peakModifierMask = []
-        peakKeyCode = nil
-        onEndRecording()
+        if let resignActiveObserver {
+            NotificationCenter.default.removeObserver(resignActiveObserver)
+            self.resignActiveObserver = nil
+        }
     }
 
     private func handleEvent(_ event: NSEvent) {

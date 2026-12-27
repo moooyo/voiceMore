@@ -61,19 +61,21 @@ enum OMLXError: Error, LocalizedError, Sendable {
 struct OMLXClient: Sendable {
     static let defaultBaseURL = "http://127.0.0.1:8000"
 
+    /// Shared URLSession reused across AppState, ASR, and LLM engines so keep-alive connections
+    /// are pooled and short-lived OMLXClient values never leak URLSession resources.
+    private static let sharedSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 120
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
     private let session: URLSession
 
     init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
-        } else {
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 60
-            config.timeoutIntervalForResource = 120
-            config.waitsForConnectivity = false
-            config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            self.session = URLSession(configuration: config)
-        }
+        self.session = session ?? Self.sharedSession
     }
 
     /// Normalizes a user-supplied base URL (e.g. `http://127.0.0.1:8000` or `http://127.0.0.1:8000/v1/`)
@@ -323,9 +325,11 @@ struct OMLXClient: Sendable {
         }
 
         let decoded = try JSONDecoder().decode(ChatCompletionResponse.self, from: data)
-        guard let content = decoded.choices.first?.message.content else {
+        guard let firstChoice = decoded.choices.first,
+              let content = firstChoice.message.content else {
             throw OMLXError.invalidResponse("Empty choices in chat completion")
         }
+        let wasTruncated = (firstChoice.finishReason == "length")
         let cleaned = PromptBuilder.sanitizeModelOutput(content)
         let ms = elapsedMs(since: start)
 
@@ -334,9 +338,15 @@ struct OMLXClient: Sendable {
         let uncachedPrompt = max(0, totalPrompt - cachedTokens)
         let genTokens = decoded.usage?.completionTokens ?? 0
 
-        omlxLogger.notice(
-            "oMLX rewrite [\(modelID, privacy: .public)]: total=\(ms)ms prompt=\(totalPrompt) (cached=\(cachedTokens)/\(totalPrompt)) gen=\(genTokens) tok"
-        )
+        if wasTruncated {
+            omlxLogger.warning(
+                "oMLX rewrite truncated at max_tokens=\(maxTokens) [\(modelID, privacy: .public)]: gen=\(genTokens) tok"
+            )
+        } else {
+            omlxLogger.notice(
+                "oMLX rewrite [\(modelID, privacy: .public)]: total=\(ms)ms prompt=\(totalPrompt) (cached=\(cachedTokens)/\(totalPrompt)) gen=\(genTokens) tok"
+            )
+        }
 
         return LLMResult(
             text: cleaned,
@@ -345,7 +355,8 @@ struct OMLXClient: Sendable {
             cachedPromptTokens: cachedTokens,
             generationTokens: genTokens,
             promptMs: 0,
-            generateMs: ms
+            generateMs: ms,
+            wasTruncated: wasTruncated
         )
     }
 
@@ -419,6 +430,12 @@ struct OMLXClient: Sendable {
                 let content: String?
             }
             let message: Message
+            let finishReason: String?
+
+            enum CodingKeys: String, CodingKey {
+                case message
+                case finishReason = "finish_reason"
+            }
         }
         struct Usage: Decodable {
             struct PromptDetails: Decodable {

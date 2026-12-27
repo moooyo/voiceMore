@@ -83,6 +83,7 @@ actor LocalASREngine {
     var currentModelID: String? { loadedID }
     var isLoaded: Bool { loadedID != nil }
     var isVADLoaded: Bool { vadEngine != nil }
+    var hasActiveStreamingSession: Bool { session != nil }
 
     func load(
         modelID: String,

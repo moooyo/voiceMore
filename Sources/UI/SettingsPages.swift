@@ -234,9 +234,45 @@ struct GeneralSettingsView: View {
 
 // MARK: - 2. Audio
 
-struct AudioSettingsView: View {
+private struct AudioSettingsMicMeterView: View {
     let appState: AppState
     @State private var meterLevels: [Float] = Array(repeating: 0.08, count: 36)
+
+    var body: some View {
+        let active = appState.isTestingMicrophone
+        GeometryReader { geo in
+            let count = meterLevels.count
+            let barWidth: CGFloat = 3.5
+            let totalBarW = barWidth * CGFloat(count)
+            let spacing = max(2, (geo.size.width - totalBarW) / CGFloat(max(count - 1, 1)))
+            HStack(spacing: spacing) {
+                ForEach(Array(meterLevels.enumerated()), id: \.offset) { _, lvl in
+                    let h: CGFloat = active ? max(4, CGFloat(lvl) * 24) : 4
+                    Capsule()
+                        .fill(active ? Color.accentColor : Color.secondary.opacity(0.58))
+                        .frame(width: barWidth, height: h)
+                        .animation(.easeOut(duration: 0.08), value: h)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 26)
+        .onChange(of: appState.micTestTick) { _, _ in
+            guard appState.isTestingMicrophone else { return }
+            meterLevels.removeFirst()
+            meterLevels.append(max(0.08, appState.micTestLevel))
+        }
+        .onChange(of: appState.isTestingMicrophone) { _, testing in
+            if !testing {
+                meterLevels = Array(repeating: 0.08, count: 36)
+            }
+        }
+    }
+}
+
+struct AudioSettingsView: View {
+    let appState: AppState
 
     private var selectedMicDisconnected: Bool {
         let uid = appState.settings.selectedMicrophoneUID
@@ -264,25 +300,7 @@ struct AudioSettingsView: View {
                     Text("Input Level")
                         .frame(width: 72, alignment: .leading)
 
-                    GeometryReader { geo in
-                        let count = meterLevels.count
-                        let barWidth: CGFloat = 3.5
-                        let totalBarW = barWidth * CGFloat(count)
-                        let spacing = max(2, (geo.size.width - totalBarW) / CGFloat(max(count - 1, 1)))
-                        HStack(spacing: spacing) {
-                            ForEach(Array(meterLevels.enumerated()), id: \.offset) { _, lvl in
-                                let active = appState.isTestingMicrophone
-                                let h: CGFloat = active ? max(4, CGFloat(lvl) * 24) : 4
-                                Capsule()
-                                    .fill(active ? Color.accentColor : Color.secondary.opacity(0.58))
-                                    .frame(width: barWidth, height: h)
-                                    .animation(.easeOut(duration: 0.08), value: h)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
+                    AudioSettingsMicMeterView(appState: appState)
 
                     Button(appState.isTestingMicrophone ? String(localized: "Stop") : String(localized: "Test")) {
                         appState.toggleMicrophoneTest()
@@ -335,16 +353,6 @@ struct AudioSettingsView: View {
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(DashboardTab.audio.title)
-        .onChange(of: appState.micTestLevel) { _, newLevel in
-            guard appState.isTestingMicrophone else { return }
-            meterLevels.removeFirst()
-            meterLevels.append(max(0.08, newLevel))
-        }
-        .onChange(of: appState.isTestingMicrophone) { _, testing in
-            if !testing {
-                meterLevels = Array(repeating: 0.08, count: 36)
-            }
-        }
         .onAppear {
             appState.refreshMicrophones()
         }
@@ -358,6 +366,7 @@ struct AudioSettingsView: View {
 
 struct ShortcutsSettingsView: View {
     let appState: AppState
+    @State private var activeRecorderID: String?
 
     private var isUsingDefaultShortcuts: Bool {
         appState.settings.hotkeyActivationMode == .holdAndDoubleTapLock
@@ -406,7 +415,9 @@ struct ShortcutsSettingsView: View {
                             )
                         }
                         ShortcutRecorderButton(
+                            id: "dictation",
                             title: "Add",
+                            activeRecorderID: $activeRecorderID,
                             onBeginRecording: { appState.setHotkeysSuspended(true) },
                             onEndRecording: { appState.setHotkeysSuspended(false) },
                             onCaptured: { binding in appState.addShortcut(binding, for: .dictation) }
@@ -426,7 +437,9 @@ struct ShortcutsSettingsView: View {
                             )
                         }
                         ShortcutRecorderButton(
+                            id: "translation",
                             title: "Add",
+                            activeRecorderID: $activeRecorderID,
                             onBeginRecording: { appState.setHotkeysSuspended(true) },
                             onEndRecording: { appState.setHotkeysSuspended(false) },
                             onCaptured: { binding in appState.addShortcut(binding, for: .translation) }
@@ -555,6 +568,13 @@ struct ShortcutsSettingsView: View {
         .navigationTitle(DashboardTab.hotkeys.title)
         .onAppear {
             appState.refreshPermissions()
+        }
+        .onChange(of: activeRecorderID) { _, newID in
+            appState.setHotkeysSuspended(newID != nil)
+        }
+        .onDisappear {
+            activeRecorderID = nil
+            appState.setHotkeysSuspended(false)
         }
     }
 
@@ -828,8 +848,16 @@ struct InputSettingsView: View {
 struct ModelsSettingsView: View {
     let appState: AppState
 
+    private enum ModelField: Hashable {
+        case asr
+        case llm
+    }
+
     @State private var draftServerURL = ""
     @FocusState private var isURLFocused: Bool
+    @State private var draftASRID = ""
+    @State private var draftLLMID = ""
+    @FocusState private var focusedModelField: ModelField?
     @State private var showCustomASRID = false
     @State private var showCustomLLMID = false
 
@@ -853,7 +881,14 @@ struct ModelsSettingsView: View {
         .navigationTitle(DashboardTab.models.title)
         .onAppear {
             draftServerURL = appState.settings.omlxBaseURL
+            draftASRID = appState.settings.omlxASRModelID
+            draftLLMID = appState.settings.omlxLLMModelID
             appState.refreshOMLXModels()
+        }
+        .onDisappear {
+            commitServerURL()
+            commitASRModelID()
+            commitLLMModelID()
         }
         .onChange(of: appState.settings.omlxBaseURL) { _, newURL in
             if !isURLFocused {
@@ -863,6 +898,24 @@ struct ModelsSettingsView: View {
         .onChange(of: isURLFocused) { _, focused in
             if !focused {
                 commitServerURL()
+            }
+        }
+        .onChange(of: appState.settings.omlxASRModelID) { _, newID in
+            if focusedModelField != .asr {
+                draftASRID = newID
+            }
+        }
+        .onChange(of: appState.settings.omlxLLMModelID) { _, newID in
+            if focusedModelField != .llm {
+                draftLLMID = newID
+            }
+        }
+        .onChange(of: focusedModelField) { oldField, newField in
+            if oldField == .asr && newField != .asr {
+                commitASRModelID()
+            }
+            if oldField == .llm && newField != .llm {
+                commitLLMModelID()
             }
         }
     }
@@ -940,9 +993,39 @@ struct ModelsSettingsView: View {
     private func commitServerURL(forceReconnect: Bool = false) {
         let trimmed = draftServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty && trimmed != appState.settings.omlxBaseURL {
+            draftServerURL = trimmed
             appState.updateSettings { $0.omlxBaseURL = trimmed }
         } else if forceReconnect {
-            appState.refreshOMLXModels()
+            if trimmed.isEmpty {
+                draftServerURL = appState.settings.omlxBaseURL
+            }
+            appState.refreshOMLXModels(force: true)
+        } else if trimmed.isEmpty {
+            draftServerURL = appState.settings.omlxBaseURL
+        }
+    }
+
+    private func commitASRModelID() {
+        let trimmed = draftASRID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            draftASRID = appState.settings.omlxASRModelID
+            return
+        }
+        draftASRID = trimmed
+        if trimmed != appState.settings.omlxASRModelID {
+            appState.updateSettings { $0.omlxASRModelID = trimmed }
+        }
+    }
+
+    private func commitLLMModelID() {
+        let trimmed = draftLLMID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            draftLLMID = appState.settings.omlxLLMModelID
+            return
+        }
+        draftLLMID = trimmed
+        if trimmed != appState.settings.omlxLLMModelID {
+            appState.updateSettings { $0.omlxLLMModelID = trimmed }
         }
     }
 
@@ -967,8 +1050,14 @@ struct ModelsSettingsView: View {
                     set: { value in
                         if value == customTag {
                             showCustomASRID = true
+                            draftASRID = appState.settings.omlxASRModelID
+                            focusedModelField = .asr
                         } else {
                             showCustomASRID = false
+                            if focusedModelField == .asr {
+                                focusedModelField = nil
+                            }
+                            draftASRID = value
                             appState.updateSettings { $0.omlxASRModelID = value }
                         }
                     }
@@ -992,16 +1081,17 @@ struct ModelsSettingsView: View {
                 }
             }
 
-            if showCustomASRID || omlxMissing {
+            if showCustomASRID || omlxMissing || focusedModelField == .asr {
                 HStack(spacing: 10) {
                     Text("Model ID")
                         .frame(width: 96, alignment: .leading)
-                    TextField("", text: Binding(
-                        get: { appState.settings.omlxASRModelID },
-                        set: { id in appState.updateSettings { $0.omlxASRModelID = id } }
-                    ))
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
+                    TextField("", text: $draftASRID)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .focused($focusedModelField, equals: .asr)
+                        .onSubmit {
+                            commitASRModelID()
+                        }
                 }
             }
 
@@ -1055,8 +1145,14 @@ struct ModelsSettingsView: View {
                     set: { value in
                         if value == customTag {
                             showCustomLLMID = true
+                            draftLLMID = appState.settings.omlxLLMModelID
+                            focusedModelField = .llm
                         } else {
                             showCustomLLMID = false
+                            if focusedModelField == .llm {
+                                focusedModelField = nil
+                            }
+                            draftLLMID = value
                             appState.updateSettings { $0.omlxLLMModelID = value }
                         }
                     }
@@ -1080,16 +1176,17 @@ struct ModelsSettingsView: View {
                 }
             }
 
-            if showCustomLLMID || omlxMissing {
+            if showCustomLLMID || omlxMissing || focusedModelField == .llm {
                 HStack(spacing: 10) {
                     Text("Model ID")
                         .frame(width: 96, alignment: .leading)
-                    TextField("", text: Binding(
-                        get: { appState.settings.omlxLLMModelID },
-                        set: { id in appState.updateSettings { $0.omlxLLMModelID = id } }
-                    ))
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
+                    TextField("", text: $draftLLMID)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .focused($focusedModelField, equals: .llm)
+                        .onSubmit {
+                            commitLLMModelID()
+                        }
                 }
             }
 

@@ -119,7 +119,7 @@ enum UsageAnalytics {
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> UsageStatistics {
-        let validRows = rows.filter { !$0.finalText.isEmpty }
+        let validRows = rows.filter { $0.wordCount >= 0 || !$0.finalText.isEmpty }
         guard !validRows.isEmpty else {
             return UsageStatistics(
                 totalDictations: 0,
@@ -139,11 +139,15 @@ enum UsageAnalytics {
         var totalAudioSeconds = 0.0
         var appCounts: [String: (count: Int, bundleID: String)] = [:]
         var activeDays: Set<Date> = []
+        var dailyBucket30: [Date: Int] = [:]
 
         let startOfToday = calendar.startOfDay(for: now)
+        let dailyDays = 30
+        let earliest30Day = calendar.date(byAdding: .day, value: -(dailyDays - 1), to: startOfToday)
+            .map { calendar.startOfDay(for: $0) }
 
         for rec in validRows {
-            let words = countWords(in: rec.finalText)
+            let words = rec.wordCount >= 0 ? rec.wordCount : countWords(in: rec.finalText)
             totalWords += words
             totalAudioSeconds += max(0, rec.audioDurationSeconds)
 
@@ -151,6 +155,9 @@ enum UsageAnalytics {
             activeDays.insert(day)
             if day == startOfToday {
                 todayWords += words
+            }
+            if let earliest30Day, day >= earliest30Day && day <= startOfToday {
+                dailyBucket30[day, default: 0] += words
             }
 
             if !rec.appName.isEmpty && rec.appName != "Unknown" {
@@ -180,7 +187,12 @@ enum UsageAnalytics {
             }
             .prefix(4)
 
-        let daily30 = dailyWords(fromRows: validRows, days: 30, now: now, calendar: calendar)
+        let daily30 = buildDailySeries(
+            bucket: dailyBucket30,
+            earliestDay: earliest30Day,
+            days: dailyDays,
+            calendar: calendar
+        )
 
         return UsageStatistics(
             totalDictations: validRows.count,
@@ -221,22 +233,40 @@ enum UsageAnalytics {
     ) -> [DailyWordCount] {
         guard days > 0 else { return [] }
         let startOfToday = calendar.startOfDay(for: now)
-        guard let earliestDay = calendar.date(byAdding: .day, value: -(days - 1), to: startOfToday) else {
+        guard let rawEarliest = calendar.date(byAdding: .day, value: -(days - 1), to: startOfToday) else {
             return []
         }
+        let earliestDay = calendar.startOfDay(for: rawEarliest)
 
         var bucket: [Date: Int] = [:]
-        for row in rows where !row.finalText.isEmpty {
+        for row in rows where row.wordCount >= 0 || !row.finalText.isEmpty {
             let day = calendar.startOfDay(for: row.createdAt)
             if day >= earliestDay && day <= startOfToday {
-                bucket[day, default: 0] += countWords(in: row.finalText)
+                let words = row.wordCount >= 0 ? row.wordCount : countWords(in: row.finalText)
+                bucket[day, default: 0] += words
             }
         }
 
+        return buildDailySeries(
+            bucket: bucket,
+            earliestDay: earliestDay,
+            days: days,
+            calendar: calendar
+        )
+    }
+
+    private static func buildDailySeries(
+        bucket: [Date: Int],
+        earliestDay: Date?,
+        days: Int,
+        calendar: Calendar
+    ) -> [DailyWordCount] {
+        guard days > 0, let earliestDay else { return [] }
         var result: [DailyWordCount] = []
         result.reserveCapacity(days)
         for offset in 0..<days {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: earliestDay) else { continue }
+            guard let rawDay = calendar.date(byAdding: .day, value: offset, to: earliestDay) else { continue }
+            let day = calendar.startOfDay(for: rawDay)
             result.append(DailyWordCount(date: day, words: bucket[day] ?? 0))
         }
         return result
@@ -286,8 +316,9 @@ enum UsageAnalytics {
         var cursor: Date
         if activeDays.contains(startOfToday) {
             cursor = startOfToday
-        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday),
-                  activeDays.contains(yesterday) {
+        } else if let rawYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) {
+            let yesterday = calendar.startOfDay(for: rawYesterday)
+            guard activeDays.contains(yesterday) else { return 0 }
             cursor = yesterday
         } else {
             return 0
@@ -296,8 +327,8 @@ enum UsageAnalytics {
         var streak = 0
         while activeDays.contains(cursor) {
             streak += 1
-            guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
-            cursor = prev
+            guard let rawPrev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = calendar.startOfDay(for: rawPrev)
         }
         return streak
     }

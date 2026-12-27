@@ -22,7 +22,14 @@ enum DictionaryCSV {
     }
 
     static func parse(_ csvText: String) -> [DictionaryImportItem] {
-        let rows = parseRows(csvText)
+        let normalizedText: String
+        if csvText.unicodeScalars.first == "\u{FEFF}" {
+            normalizedText = String(csvText.unicodeScalars.dropFirst())
+        } else {
+            normalizedText = csvText
+        }
+
+        let rows = parseRows(normalizedText)
         guard !rows.isEmpty else { return [] }
 
         var startIndex = 0
@@ -32,17 +39,33 @@ enum DictionaryCSV {
         var categoryCol: Int?
 
         let firstRowLower = rows[0].map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}"))
-                .lowercased()
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
 
-        let headerHints: Set<String> = [
-            "spoken", "spoken_form", "misheard", "from",
-            "written", "written_form", "word", "term", "phrase", "to", "spelling",
-            "notes", "note", "category", "tag"
+        let strongHeaderNames: Set<String> = [
+            "spoken_form", "written_form", "misheard", "spelling"
         ]
-        if firstRowLower.contains(where: { headerHints.contains($0) }) {
+        let singleColumnHeaderNames: Set<String> = strongHeaderNames.union([
+            "written", "spoken", "word", "term", "phrase"
+        ])
+        let headerHints: Set<String> = strongHeaderNames.union([
+            "spoken", "from",
+            "written", "word", "term", "phrase", "to",
+            "notes", "note", "category", "tag"
+        ])
+
+        let isHeader: Bool
+        if firstRowLower.count == 1 {
+            let cell = firstRowLower[0]
+            isHeader = strongHeaderNames.contains(cell)
+                || (rows.count > 1 && singleColumnHeaderNames.contains(cell))
+        } else {
+            let hasStrongHeader = firstRowLower.contains { strongHeaderNames.contains($0) }
+            let hintMatchCount = firstRowLower.filter { headerHints.contains($0) }.count
+            isHeader = hasStrongHeader || hintMatchCount >= 2
+        }
+
+        if isHeader {
             startIndex = 1
             for (idx, col) in firstRowLower.enumerated() {
                 switch col {
@@ -100,7 +123,10 @@ enum DictionaryCSV {
     }
 
     private static func escapeCSVField(_ value: String) -> String {
-        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+        let needsQuoting = value.unicodeScalars.contains {
+            $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r"
+        }
+        if needsQuoting {
             let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
             return "\"\(escaped)\""
         }
@@ -110,48 +136,53 @@ enum DictionaryCSV {
     private static func parseRows(_ text: String) -> [[String]] {
         var rows: [[String]] = []
         var currentRow: [String] = []
-        var currentField = ""
+        var currentField = String.UnicodeScalarView()
         var inQuotes = false
 
-        let chars = Array(text)
+        let quote: Unicode.Scalar = "\""
+        let comma: Unicode.Scalar = ","
+        let lf: Unicode.Scalar = "\n"
+        let cr: Unicode.Scalar = "\r"
+
+        let scalars = Array(text.unicodeScalars)
         var i = 0
-        while i < chars.count {
-            let c = chars[i]
+        while i < scalars.count {
+            let s = scalars[i]
             if inQuotes {
-                if c == "\"" {
-                    if i + 1 < chars.count && chars[i + 1] == "\"" {
-                        currentField.append("\"")
+                if s == quote {
+                    if i + 1 < scalars.count && scalars[i + 1] == quote {
+                        currentField.append(quote)
                         i += 2
                         continue
                     } else {
                         inQuotes = false
                     }
                 } else {
-                    currentField.append(c)
+                    currentField.append(s)
                 }
             } else {
-                if c == "\"" && currentField.isEmpty {
+                if s == quote && currentField.isEmpty {
                     inQuotes = true
-                } else if c == "," {
-                    currentRow.append(currentField)
-                    currentField = ""
-                } else if c == "\n" || c == "\r" {
-                    if c == "\r" && i + 1 < chars.count && chars[i + 1] == "\n" {
+                } else if s == comma {
+                    currentRow.append(String(currentField))
+                    currentField.removeAll(keepingCapacity: true)
+                } else if s == lf || s == cr {
+                    if s == cr && i + 1 < scalars.count && scalars[i + 1] == lf {
                         i += 1
                     }
-                    currentRow.append(currentField)
+                    currentRow.append(String(currentField))
                     rows.append(currentRow)
                     currentRow = []
-                    currentField = ""
+                    currentField.removeAll(keepingCapacity: true)
                 } else {
-                    currentField.append(c)
+                    currentField.append(s)
                 }
             }
             i += 1
         }
 
         if !currentField.isEmpty || !currentRow.isEmpty {
-            currentRow.append(currentField)
+            currentRow.append(String(currentField))
             rows.append(currentRow)
         }
         return rows

@@ -2449,6 +2449,22 @@
         }
       }
     },
+    "Couldn’t export recording": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t export recording"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导出录音"
+          }
+        }
+      }
+    },
     "Couldn’t start recording": {
       "localizations": {
         "en": {
@@ -6385,6 +6401,38 @@
         }
       }
     },
+    "Output hit length limit; kept full transcript": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output hit length limit; kept full transcript"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输出达到长度上限，已保留完整原话"
+          }
+        }
+      }
+    },
+    "Output reached length limit and may be truncated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output reached length limit and may be truncated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输出达到长度上限，内容可能不完整"
+          }
+        }
+      }
+    },
     "Overview": {
       "localizations": {
         "en": {
@@ -7313,6 +7361,22 @@
         }
       }
     },
+    "Recording exported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording exported"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录音已导出"
+          }
+        }
+      }
+    },
     "Records what you say": {
       "localizations": {
         "en": {
@@ -8049,6 +8113,22 @@
         }
       }
     },
+    "Selected text is too long to rewrite without truncation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected text is too long to rewrite without truncation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中文本过长，改写会被截断。"
+          }
+        }
+      }
+    },
     "Selected: %@": {
       "localizations": {
         "en": {
@@ -8109,6 +8189,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "选中文本语音编辑"
+          }
+        }
+      }
+    },
+    "Selection too long to rewrite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection too long to rewrite"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选中文本过长，无法完整改写"
           }
         }
       }

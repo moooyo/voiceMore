@@ -235,6 +235,8 @@ struct MenuBarView: View {
         .environment(\.controlActiveState, .active)
         .onDisappear {
             copyResetTask?.cancel()
+            copyResetTask = nil
+            copiedRecently = false
         }
     }
 
@@ -284,6 +286,8 @@ struct MenuBarView: View {
 
     private func openMainWindow(tab: DashboardTab?) {
         dismiss()
+        appState.commitPendingDeletion()
+        appState.dismissToast()
         if let tab {
             appState.selectedTab = tab
         }
