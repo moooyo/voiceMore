@@ -2153,4 +2153,119 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertNil(raw)
     }
+
+    func testGlobeKeyUsageDetectionAndConflictPolicy() {
+        let domain = "com.voicemore.tests.globe-key.\(UUID().uuidString)" as CFString
+        defer {
+            CFPreferencesSetValue(
+                "AppleFnUsageType" as CFString,
+                nil,
+                domain,
+                kCFPreferencesCurrentUser,
+                kCFPreferencesAnyHost
+            )
+            CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+
+        // Unset key defaults to Change Input Source with multiple input sources, Show Emoji with one.
+        XCTAssertEqual(
+            DesktopPreferences.globeKeyUsage(domain: domain, hasMultipleKeyboardInputSources: true),
+            .changeInputSource
+        )
+        XCTAssertEqual(
+            DesktopPreferences.globeKeyUsage(domain: domain, hasMultipleKeyboardInputSources: false),
+            .showEmojiAndSymbols
+        )
+
+        // Explicit AppleFnUsageType values map cleanly.
+        for (raw, expected): (Int, GlobeKeyUsage) in [
+            (0, .doNothing),
+            (1, .changeInputSource),
+            (2, .showEmojiAndSymbols),
+            (3, .startDictation)
+        ] {
+            CFPreferencesSetValue(
+                "AppleFnUsageType" as CFString,
+                NSNumber(value: raw),
+                domain,
+                kCFPreferencesCurrentUser,
+                kCFPreferencesAnyHost
+            )
+            CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            XCTAssertEqual(
+                DesktopPreferences.globeKeyUsage(domain: domain, hasMultipleKeyboardInputSources: true),
+                expected
+            )
+        }
+
+        XCTAssertFalse(GlobeKeyUsage.doNothing.isConflictWithFnShortcut)
+        XCTAssertTrue(GlobeKeyUsage.changeInputSource.isConflictWithFnShortcut)
+        XCTAssertTrue(GlobeKeyUsage.showEmojiAndSymbols.isConflictWithFnShortcut)
+        XCTAssertTrue(GlobeKeyUsage.startDictation.isConflictWithFnShortcut)
+
+        // Fn shortcut detection covers standalone Fn and Fn chords, ignores non-Fn shortcuts.
+        XCTAssertTrue(ShortcutBinding.leftFn.usesFnKey)
+        XCTAssertTrue(ShortcutBinding.fnLeftShift.usesFnKey)
+        XCTAssertFalse(ShortcutBinding.rightOption.usesFnKey)
+        XCTAssertFalse(ShortcutBinding.rightCommand.usesFnKey)
+
+        // Permission polling keeps dashboard live-updating while Globe key conflict exists,
+        // but stops completely when dashboard & onboarding are closed.
+        XCTAssertTrue(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                globeKeyNeedsMonitoring: true,
+                isDashboardVisible: true,
+                isOnboardingVisible: false
+            )
+        )
+        XCTAssertFalse(
+            AppState.shouldPollPermissions(
+                permissionsGranted: true,
+                isHotkeyActive: true,
+                imeNeedsMonitoring: false,
+                globeKeyNeedsMonitoring: true,
+                isDashboardVisible: false,
+                isOnboardingVisible: false
+            )
+        )
+    }
+
+    @MainActor
+    func testAppStateHasGlobeKeyConflictTracksShortcutAndSystemUsage() {
+        let state = AppState()
+        state.settings.dictationShortcuts = [.leftFn]
+        state.settings.translationShortcuts = [.fnLeftShift]
+        state.globeKeyUsage = .changeInputSource
+        XCTAssertTrue(state.usesFnShortcut)
+        XCTAssertTrue(state.hasGlobeKeyConflict)
+
+        state.globeKeyUsage = .doNothing
+        XCTAssertFalse(state.hasGlobeKeyConflict)
+
+        state.globeKeyUsage = .changeInputSource
+        state.settings.dictationShortcuts = [.rightOption]
+        state.settings.translationShortcuts = []
+        XCTAssertFalse(state.usesFnShortcut)
+        XCTAssertFalse(state.hasGlobeKeyConflict)
+    }
+
+    @MainActor
+    func testMenuBarIconMapsAllPhasesAndProducesRetinaTemplateImages() {
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .idle), .idle)
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .recording(locked: false)), .recording)
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .transcribing), .processing)
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .rewriting), .processing)
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .loadingModels("ASR")), .processing)
+        XCTAssertEqual(MenuBarIcon.State.from(phase: .error("Failed", fix: .general)), .error)
+
+        for state in MenuBarIcon.State.allCases {
+            let img = MenuBarIcon.image(for: state)
+            XCTAssertTrue(img.isTemplate)
+            XCTAssertEqual(img.size, NSSize(width: MenuBarIcon.pointSize, height: MenuBarIcon.pointSize))
+            XCTAssertEqual(img.representations.count, 2)
+        }
+    }
 }

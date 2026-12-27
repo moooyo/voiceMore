@@ -28,7 +28,8 @@ struct VoiceMoreApp: App {
         MenuBarExtra {
             MenuBarView(appState: appState)
         } label: {
-            Image(systemName: menuBarSymbol)
+            Image(nsImage: MenuBarIcon.image(for: appState.phase))
+                .accessibilityLabel(Text(verbatim: "Voice More"))
                 .onAppear {
                     configureLaunchBehavior()
                 }
@@ -108,19 +109,6 @@ struct VoiceMoreApp: App {
             appState.setDashboardVisible(true)
             openWindow(id: "dashboard")
             NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-
-    private var menuBarSymbol: String {
-        switch appState.phase {
-        case .recording:
-            "waveform.circle.fill"
-        case .transcribing, .rewriting, .loadingModels:
-            "ellipsis.circle.fill"
-        case .error:
-            "exclamationmark.triangle"
-        case .idle, .selectionPreview, .completed, .copied, .keptRaw:
-            "waveform"
         }
     }
 }
