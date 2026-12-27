@@ -95,15 +95,25 @@ enum AudioRecorderError: Error, LocalizedError {
 
 final class AudioRecorder: @unchecked Sendable {
     static let targetSampleRate: Double = 16_000
+    /// Minimum time after hotkey release before accepting a CoreAudio tap callback as covering
+    /// the final spoken syllable (accounts for ~15-25 ms ADC/HAL input pipeline latency).
+    static let defaultTailDrainMinPostReleaseSeconds: Double = 0.03
+    /// Upper bound on post-release drain wait (macOS AVAudioInputNode taps deliver every ~100 ms).
+    static let defaultTailDrainMaxWaitSeconds: Double = 0.14
 
     private let lock = NSLock()
     private let reconfigureQueue = DispatchQueue(label: "com.voicemore.audio.reconfigure", qos: .userInitiated)
+    private let allowIdleWarmup: Bool
     private var engine: AVAudioEngine?
     private var configChangeObserver: NSObjectProtocol?
+    private var idleEngine: AVAudioEngine?
+    private var idleEngineDeviceUID: String = ""
+    private var idleEngineObserver: NSObjectProtocol?
     private var configGeneration: UInt64 = 0
     private var activeConfig = AudioCaptureConfig()
     private var samples: [Float] = []
     private var drainedCount: Int = 0
+    private var lastTapUptime: TimeInterval = 0
     private var isRecording = false
     private var activeWhisperMode = false
     private var activeVoiceProcessing = false
@@ -113,19 +123,97 @@ final class AudioRecorder: @unchecked Sendable {
     private var targetFormat: AVAudioFormat?
     private var levelHandler: (@Sendable (Float) -> Void)?
 
+    init(enableIdleWarmup: Bool = true) {
+        self.allowIdleWarmup = enableIdleWarmup
+    }
+
     deinit {
-        tearDownEngine()
+        tearDownEngine(preserveForReuse: false)
+        invalidateIdleEngine()
     }
 
     var isVoiceProcessingActive: Bool {
         lock.withLock { activeVoiceProcessing }
     }
 
+    /// Pre-prepares a stopped AVAudioEngine off the main thread for non-Bluetooth raw HAL mics
+    /// so pressing the dictation hotkey starts capture in ~55 ms instead of ~175 ms, with 0% idle
+    /// CPU and no persistent macOS microphone indicator.
+    func warmUpIfAppropriate(config: AudioCaptureConfig) {
+        guard allowIdleWarmup else { return }
+        reconfigureQueue.async { [weak self] in
+            guard let self else { return }
+            guard self.canReuseIdleEngine(for: config) else {
+                self.invalidateIdleEngine()
+                return
+            }
+            let shouldSkip: Bool = self.lock.withLock {
+                self.isRecording || (self.idleEngine != nil && self.idleEngineDeviceUID == config.deviceUID)
+            }
+            guard !shouldSkip else { return }
+
+            let newEngine = AVAudioEngine()
+            let inputNode = newEngine.inputNode
+            if let deviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID),
+               !self.applyInputDevice(deviceID, to: inputNode) {
+                return
+            }
+            let probeFormat = inputNode.outputFormat(forBus: 0)
+            guard probeFormat.sampleRate > 0, probeFormat.channelCount > 0 else { return }
+
+            newEngine.prepare()
+            self.storeIdleEngine(newEngine, deviceUID: config.deviceUID)
+        }
+    }
+
+    func invalidateIdleEngine() {
+        let (staleEngine, staleObserver): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
+            let eng = idleEngine
+            let obs = idleEngineObserver
+            idleEngine = nil
+            idleEngineDeviceUID = ""
+            idleEngineObserver = nil
+            return (eng, obs)
+        }
+        if let staleObserver {
+            NotificationCenter.default.removeObserver(staleObserver)
+        }
+        if let staleEngine, staleEngine.isRunning {
+            staleEngine.stop()
+        }
+    }
+
+    /// Briefly waits after hotkey release so CoreAudio's pending ~100 ms input tap block flushes
+    /// into `samples` instead of clipping the final spoken syllable.
+    func waitForTailDrain(
+        minPostReleaseSeconds: Double = defaultTailDrainMinPostReleaseSeconds,
+        maxWaitSeconds: Double = defaultTailDrainMaxWaitSeconds
+    ) async {
+        let startGen: UInt64? = lock.withLock {
+            isRecording ? configGeneration : nil
+        }
+        guard let startGen else { return }
+
+        let releaseUptime = ProcessInfo.processInfo.systemUptime
+        let minTarget = releaseUptime + minPostReleaseSeconds
+        let deadline = releaseUptime + maxWaitSeconds
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            let (stillActive, lastTap): (Bool, TimeInterval) = lock.withLock {
+                (isRecording && configGeneration == startGen, lastTapUptime)
+            }
+            guard stillActive else { return }
+            if lastTap >= minTarget {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
     func start(
         config: AudioCaptureConfig = AudioCaptureConfig(),
         onLevel: @escaping @Sendable (Float) -> Void
     ) throws {
-        stopAndDiscard()
+        stopAndDiscard(invalidateWarmEngine: false)
 
         guard let target = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
@@ -142,6 +230,7 @@ final class AudioRecorder: @unchecked Sendable {
             self.samples.removeAll(keepingCapacity: true)
             self.samples.reserveCapacity(Int(Self.targetSampleRate * 15))
             self.drainedCount = 0
+            self.lastTapUptime = 0
             self.isRecording = true
             self.activeWhisperMode = config.whisperMode
             self.activeVoiceProcessing = false
@@ -156,7 +245,7 @@ final class AudioRecorder: @unchecked Sendable {
         do {
             try startCaptureEngine(config: config, generation: gen)
         } catch {
-            stopAndDiscard()
+            stopAndDiscard(invalidateWarmEngine: true)
             throw error
         }
     }
@@ -169,7 +258,7 @@ final class AudioRecorder: @unchecked Sendable {
             } catch {
                 // VPIO can fail at prepare()/start() on Bluetooth/AirPods, input-only mics, or
                 // virtual/aggregate devices; retry on a clean AVAudioEngine with raw HAL input.
-                tearDownEngine()
+                tearDownEngine(preserveForReuse: false)
             }
         }
         try attachAndStartEngine(config: config, useVPIO: false, generation: generation)
@@ -180,6 +269,15 @@ final class AudioRecorder: @unchecked Sendable {
         useVPIO: Bool,
         generation: UInt64
     ) throws {
+        if !useVPIO, let warmed = takeIdleEngine(forDeviceUID: config.deviceUID) {
+            do {
+                try activateEngine(warmed, useVPIO: false, generation: generation, needsPrepare: false)
+                return
+            } catch {
+                tearDownEngine(preserveForReuse: false)
+            }
+        }
+
         let newEngine = AVAudioEngine()
         let inputNode = newEngine.inputNode
         let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
@@ -207,6 +305,16 @@ final class AudioRecorder: @unchecked Sendable {
             }
         }
 
+        try activateEngine(newEngine, useVPIO: useVPIO, generation: generation, needsPrepare: true)
+    }
+
+    private func activateEngine(
+        _ newEngine: AVAudioEngine,
+        useVPIO: Bool,
+        generation: UInt64,
+        needsPrepare: Bool
+    ) throws {
+        let inputNode = newEngine.inputNode
         let probeFormat = inputNode.outputFormat(forBus: 0)
         guard probeFormat.sampleRate > 0, probeFormat.channelCount > 0 else {
             throw AudioRecorderError.invalidInputFormat
@@ -241,11 +349,13 @@ final class AudioRecorder: @unchecked Sendable {
             self?.handleInputBuffer(buffer)
         }
 
-        newEngine.prepare()
+        if needsPrepare {
+            newEngine.prepare()
+        }
         do {
             try newEngine.start()
         } catch {
-            tearDownEngine()
+            tearDownEngine(preserveForReuse: false)
             throw error
         }
     }
@@ -261,7 +371,8 @@ final class AudioRecorder: @unchecked Sendable {
                 return self.activeConfig
             }
             guard let configToRestore else { return }
-            self.tearDownEngine()
+            self.tearDownEngine(preserveForReuse: false)
+            self.invalidateIdleEngine()
             try? self.startCaptureEngine(config: configToRestore, generation: generation)
         }
     }
@@ -282,7 +393,7 @@ final class AudioRecorder: @unchecked Sendable {
             configGeneration &+= 1
             isRecording = false
         }
-        tearDownEngine()
+        tearDownEngine(preserveForReuse: true)
 
         return lock.withLock {
             activeVoiceProcessing = false
@@ -301,6 +412,7 @@ final class AudioRecorder: @unchecked Sendable {
             }
             samples.removeAll(keepingCapacity: false)
             drainedCount = 0
+            lastTapUptime = 0
             return (tail, allCopy, totalDuration)
         }
     }
@@ -310,7 +422,7 @@ final class AudioRecorder: @unchecked Sendable {
             configGeneration &+= 1
             isRecording = false
         }
-        tearDownEngine()
+        tearDownEngine(preserveForReuse: true)
 
         let (rawSamples, whisper): ([Float], Bool) = lock.withLock {
             activeVoiceProcessing = false
@@ -323,6 +435,7 @@ final class AudioRecorder: @unchecked Sendable {
             let wasWhisper = activeWhisperMode
             samples.removeAll(keepingCapacity: false)
             drainedCount = 0
+            lastTapUptime = 0
             return (copy, wasWhisper)
         }
 
@@ -336,12 +449,15 @@ final class AudioRecorder: @unchecked Sendable {
         return RecordedAudio(samples: trimmed, sampleRate: Int(Self.targetSampleRate), durationSeconds: duration)
     }
 
-    func stopAndDiscard() {
+    func stopAndDiscard(invalidateWarmEngine: Bool = false) {
         lock.withLock {
             configGeneration &+= 1
             isRecording = false
         }
-        tearDownEngine()
+        tearDownEngine(preserveForReuse: !invalidateWarmEngine)
+        if invalidateWarmEngine {
+            invalidateIdleEngine()
+        }
         lock.withLock {
             activeVoiceProcessing = false
             converter = nil
@@ -351,18 +467,78 @@ final class AudioRecorder: @unchecked Sendable {
             levelHandler = nil
             samples.removeAll(keepingCapacity: false)
             drainedCount = 0
+            lastTapUptime = 0
         }
     }
 
     // MARK: - Private Helpers
 
-    private func tearDownEngine() {
-        let (currentEngine, observer): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
+    private func canReuseIdleEngine(for config: AudioCaptureConfig) -> Bool {
+        allowIdleWarmup
+            && config.backgroundAudioMode == .raw
+            && !AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID)
+    }
+
+    private func takeIdleEngine(forDeviceUID deviceUID: String) -> AVAudioEngine? {
+        let (reused, observer): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
+            guard let eng = idleEngine, idleEngineDeviceUID == deviceUID else {
+                return (nil, nil)
+            }
+            let obs = idleEngineObserver
+            idleEngine = nil
+            idleEngineDeviceUID = ""
+            idleEngineObserver = nil
+            return (eng, obs)
+        }
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        return reused
+    }
+
+    private func storeIdleEngine(_ engine: AVAudioEngine, deviceUID: String) {
+        let observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.invalidateIdleEngine()
+        }
+
+        let (discardNew, oldEngine, oldObserver): (Bool, AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
+            if isRecording {
+                return (true, nil, nil)
+            }
+            let prevEng = idleEngine
+            let prevObs = idleEngineObserver
+            idleEngine = engine
+            idleEngineDeviceUID = deviceUID
+            idleEngineObserver = observer
+            return (false, prevEng, prevObs)
+        }
+
+        if discardNew {
+            NotificationCenter.default.removeObserver(observer)
+            if engine.isRunning { engine.stop() }
+            return
+        }
+        if let oldObserver {
+            NotificationCenter.default.removeObserver(oldObserver)
+        }
+        if let oldEngine, oldEngine.isRunning {
+            oldEngine.stop()
+        }
+    }
+
+    private func tearDownEngine(preserveForReuse: Bool) {
+        let (currentEngine, observer, wasVPIO, currentConfig): (AVAudioEngine?, NSObjectProtocol?, Bool, AudioCaptureConfig) = lock.withLock {
             let eng = engine
             let obs = configChangeObserver
+            let vpio = activeVoiceProcessing
+            let cfg = activeConfig
             engine = nil
             configChangeObserver = nil
-            return (eng, obs)
+            return (eng, obs, vpio, cfg)
         }
         if let observer {
             NotificationCenter.default.removeObserver(observer)
@@ -371,6 +547,15 @@ final class AudioRecorder: @unchecked Sendable {
         currentEngine.inputNode.removeTap(onBus: 0)
         if currentEngine.isRunning {
             currentEngine.stop()
+        }
+        if preserveForReuse && !wasVPIO && allowIdleWarmup {
+            reconfigureQueue.async { [weak self] in
+                guard let self, self.canReuseIdleEngine(for: currentConfig) else { return }
+                let stillIdle: Bool = self.lock.withLock { !self.isRecording && self.idleEngine == nil }
+                guard stillIdle else { return }
+                currentEngine.prepare()
+                self.storeIdleEngine(currentEngine, deviceUID: currentConfig.deviceUID)
+            }
         }
     }
 
@@ -442,6 +627,7 @@ final class AudioRecorder: @unchecked Sendable {
         }
 
         let count = Int(outBuffer.frameLength)
+        let tapUptime = ProcessInfo.processInfo.systemUptime
         let level: Float
         if whisper {
             var boosted = Array(UnsafeBufferPointer(start: channelData, count: count))
@@ -450,6 +636,7 @@ final class AudioRecorder: @unchecked Sendable {
             lock.withLock {
                 guard isRecording else { return }
                 samples.append(contentsOf: boosted)
+                lastTapUptime = tapUptime
             }
         } else {
             let ptr = UnsafeBufferPointer(start: channelData, count: count)
@@ -457,6 +644,7 @@ final class AudioRecorder: @unchecked Sendable {
             lock.withLock {
                 guard isRecording else { return }
                 samples.append(contentsOf: ptr)
+                lastTapUptime = tapUptime
             }
         }
         handler?(level)

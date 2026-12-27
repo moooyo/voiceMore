@@ -218,12 +218,12 @@ enum StyleLearner {
         let uiLanguageName = preferredLang.lowercased().hasPrefix("zh") ? "Simplified Chinese" : "English"
 
         let system = """
-        You analyze abstract writing style patterns from a user's recent dictated texts.
+        You analyze abstract writing style preferences from a user's recent polished dictations.
         Privacy rule: NEVER include names, projects, dates, personal facts, or verbatim quotes from the samples.
-        Quality rule: NEVER recommend filler words, vocal stutters, repetitions, or fragmented speech artifacts in the summary or traits.
-        Extract ONLY clean written preferences (formality, conciseness, punctuation habits, tone, code-switching preference).
+        Quality rule: NEVER recommend or describe speaking defects (fast speech, filler words, vocal stutters, repetitions, fragmented sentences, high redundancy) in summary, summary_ui, or traits.
+        Extract ONLY target written-style preferences (formality, conciseness, punctuation habits, tone, ZH/EN technical code-switching). Write `summary` as a short imperative writing-style directive (e.g. "Use clear, conversational Chinese with natural English technical terms."), NOT a critique of how the user speaks.
         Respond with strict JSON only:
-        {"formality": 0.0-1.0, "conciseness": 0.0-1.0, "summary": "one short English style directive under 30 words", "summary_ui": "one concise user-facing sentence in \(uiLanguageName)", "traits": ["3 short trait labels"]}
+        {"formality": 0.0-1.0, "conciseness": 0.0-1.0, "summary": "one short imperative English writing-style directive under 25 words", "summary_ui": "one concise positive user-facing sentence in \(uiLanguageName) describing target written style", "traits": ["3 short positive written-style trait labels in \(uiLanguageName)"]}
         """
 
         let user = """

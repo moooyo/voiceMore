@@ -248,7 +248,7 @@ final class AppState {
     private let audioArchive: AudioArchiveStore?
     private let editObserver = PostDictationEditObserver()
     private let audioRecorder = AudioRecorder()
-    private let micTestRecorder = AudioRecorder()
+    private let micTestRecorder = AudioRecorder(enableIdleWarmup: false)
     private let asrEngine = LocalASREngine()
     private let llmEngine = LocalLLMEngine()
     private let omlxClient = OMLXClient()
@@ -500,11 +500,15 @@ final class AppState {
     func refreshPermissions() {
         let updated = PermissionManager.currentStatus()
         let becameReady = !permissions.inputMonitoring && updated.inputMonitoring
+        let micBecameReady = !permissions.microphone && updated.microphone
         permissions = updated
         imeStatus = InputSourceSwitcher.status()
         launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
         isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
 
+        if micBecameReady && !phase.isBusy {
+            audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
+        }
         if !isHotkeyActive && (updated.inputMonitoring || updated.accessibility) {
             startHotkeyMonitor()
         } else if becameReady {
@@ -542,6 +546,10 @@ final class AppState {
 
     func refreshMicrophones() {
         availableMicrophones = AudioDeviceManager.listInputDevices()
+        audioRecorder.invalidateIdleEngine()
+        if permissions.microphone && !phase.isBusy {
+            audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
+        }
     }
 
     func toggleMicrophoneTest() {
@@ -817,6 +825,12 @@ final class AppState {
         }
         if settings.showInDock != oldShowInDock {
             DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: isDashboardVisible)
+        }
+        if currentAudioCaptureConfig != oldAudioConfig {
+            audioRecorder.invalidateIdleEngine()
+            if permissions.microphone && !phase.isBusy {
+                audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
+            }
         }
         if isTestingMicrophone && currentAudioCaptureConfig != oldAudioConfig {
             stopMicrophoneTest()
@@ -1489,23 +1503,6 @@ final class AppState {
 
         if useStreaming {
             asrEngine.markReleasePending()
-            let (remainingSamples, allSamples, totalDuration) = audioRecorder.stopAndDrainRemaining()
-            guard totalDuration >= 0.25 else {
-                Task {
-                    await activeDraft?.cancel()
-                    if let sessionIDToCancel {
-                        await asrEngine.cancelStreamingSession(id: sessionIDToCancel)
-                    }
-                }
-                if selectionEditSession != nil {
-                    phase = .selectionPreview
-                    capsuleController.show()
-                } else {
-                    resetIdleUI()
-                }
-                return
-            }
-
             SoundFeedback.play(.recordingCommit, enabled: settingsSnapshot.enableInteractionSounds)
             phase = .transcribing
             capsuleController.show()
@@ -1514,7 +1511,26 @@ final class AppState {
 
             Task { [weak self] in
                 guard let self else { return }
+                await self.audioRecorder.waitForTailDrain()
+                let (remainingSamples, allSamples, totalDuration) = self.audioRecorder.stopAndDrainRemaining()
                 await activeStreamingTask?.value
+
+                guard totalDuration >= 0.25 else {
+                    if self.pendingRewriteDraftSession === activeDraft {
+                        self.pendingRewriteDraftSession = nil
+                    }
+                    await activeDraft?.cancel()
+                    if let sessionIDToCancel {
+                        await self.asrEngine.cancelStreamingSession(id: sessionIDToCancel)
+                    }
+                    if self.selectionEditSession != nil {
+                        self.phase = .selectionPreview
+                        self.capsuleController.show()
+                    } else {
+                        self.resetIdleUI()
+                    }
+                    return
+                }
 
                 do {
                     let asr = try await self.asrEngine.finishStreamingSession(remainingSamples: remainingSamples)
@@ -1542,18 +1558,6 @@ final class AppState {
                 }
             }
         } else {
-            let recorded = audioRecorder.stop()
-            guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
-                Task { await activeDraft?.cancel() }
-                if selectionEditSession != nil {
-                    phase = .selectionPreview
-                    capsuleController.show()
-                } else {
-                    resetIdleUI()
-                }
-                return
-            }
-
             SoundFeedback.play(.recordingCommit, enabled: settingsSnapshot.enableInteractionSounds)
             phase = .transcribing
             capsuleController.show()
@@ -1562,6 +1566,22 @@ final class AppState {
 
             Task { [weak self] in
                 guard let self else { return }
+                await self.audioRecorder.waitForTailDrain()
+                let recorded = self.audioRecorder.stop()
+                guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
+                    if self.pendingRewriteDraftSession === activeDraft {
+                        self.pendingRewriteDraftSession = nil
+                    }
+                    await activeDraft?.cancel()
+                    if self.selectionEditSession != nil {
+                        self.phase = .selectionPreview
+                        self.capsuleController.show()
+                    } else {
+                        self.resetIdleUI()
+                    }
+                    return
+                }
+
                 do {
                     let asrContext = PromptBuilder.buildASRContext(
                         dictionary: dictionarySnapshot,

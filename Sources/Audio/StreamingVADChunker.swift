@@ -8,11 +8,11 @@ struct StreamingVADChunker: Sendable {
         var frameSize: Int = 512
         var speechThreshold: Float = 0.50
         var preRollFrames: Int = 5          // ~160 ms before speech onset
-        var trailingPadFrames: Int = 4      // ~128 ms after speech ends
+        var trailingPadFrames: Int = 5      // ~160 ms after speech ends
         var minSpeechFrames: Int = 5        // ~160 ms minimum valid speech
-        var minCommitSpeechFrames: Int = 32 // ~1.02 s speech before mid-recording commit
-        var commitSilenceFrames: Int = 14   // ~448 ms pause triggers mid-recording commit
-        var shortSpeechCommitSilenceFrames: Int = 36 // ~1.15 s pause commits short 0.2s–1.0s utterances cleanly
+        var minCommitSpeechFrames: Int = 48 // ~1.54 s speech before mid-recording commit
+        var commitSilenceFrames: Int = 22   // ~704 ms pause triggers mid-recording commit
+        var shortSpeechCommitSilenceFrames: Int = 36 // ~1.15 s pause commits short 0.2s–1.5s utterances cleanly
         var maxSegmentFrames: Int = 625     // ~20.0 s hard split for uninterrupted speech
 
         static let standard = Config()
@@ -25,8 +25,8 @@ struct StreamingVADChunker: Sendable {
             preRollFrames: 7,
             trailingPadFrames: 5,
             minSpeechFrames: 4,
-            minCommitSpeechFrames: 24,
-            commitSilenceFrames: 14,
+            minCommitSpeechFrames: 36,
+            commitSilenceFrames: 22,
             shortSpeechCommitSilenceFrames: 36,
             maxSegmentFrames: 625
         )

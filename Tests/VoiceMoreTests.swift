@@ -1440,22 +1440,24 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 5))
     }
 
-    func testStreamingVADTracksTrailingSilenceAndCommitsAt448msPause() {
+    func testStreamingVADTracksTrailingSilenceAndCommitsAt704msPause() {
         var chunker = StreamingVADChunker(config: .standard)
-        XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 14)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 22)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.minCommitSpeechFrames, 48)
+        XCTAssertEqual(StreamingVADChunker.Config.whisper.commitSilenceFrames, 22)
 
         let frame = Array(repeating: Float(0.15), count: 512)
-        for _ in 0..<32 {
+        for _ in 0..<48 {
             XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.90))
         }
-        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 32)
+        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 48)
         XCTAssertEqual(chunker.trailingSilenceFrames, 0)
 
-        for i in 1...13 {
+        for i in 1...21 {
             XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.05))
             XCTAssertEqual(chunker.trailingSilenceFrames, i)
         }
-        // 14th silence frame (~448ms) commits the segment
+        // 22nd silence frame (~704ms) commits the segment without chopping brief mid-clause pauses
         XCTAssertNotNil(chunker.push(frame: frame, speechProbability: 0.05))
         XCTAssertEqual(chunker.trailingSilenceFrames, 0)
         XCTAssertEqual(chunker.bufferedSpeechFrameCount, 0)
@@ -1954,9 +1956,38 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(prompts.system.contains("implicit restarts"))
         XCTAssertTrue(prompts.system.contains("accidental word repetitions"))
         XCTAssertTrue(prompts.system.contains("never override filler/stutter/self-correction cleanup rules"))
+        XCTAssertTrue(prompts.system.contains("NEVER turn a question into a statement"))
+        XCTAssertTrue(prompts.system.contains("NEVER invent causal connectors"))
+
+        let translationCtx = CapturedContext(
+            bundleID: "com.apple.Notes",
+            appName: "Notes",
+            windowTitle: "",
+            scene: .document,
+            customInstruction: "",
+            selectedText: "",
+            requestedMode: .translation,
+            translationTargetLanguage: TranslationCatalog.language(forCode: "en")
+        )
+        let transPrompts = PromptBuilder.buildRewritePrompts(
+            rawTranscript: "为什么不能自动对齐呢？是不是只能改代码？",
+            context: translationCtx,
+            dictionary: []
+        )
+        XCTAssertTrue(transPrompts.system.contains("questions stay questions"))
 
         let distill = StyleLearner.buildDistillationPrompts(samples: ["第一条测试", "第二条测试", "第三条测试"])
-        XCTAssertTrue(distill.system.contains("NEVER recommend filler words"))
+        XCTAssertTrue(distill.system.contains("NEVER recommend or describe speaking defects"))
+        XCTAssertTrue(distill.system.contains("imperative writing-style directive"))
+    }
+
+    func testAudioRecorderTailDrainReturnsImmediatelyWhenIdle() async {
+        let recorder = AudioRecorder(enableIdleWarmup: false)
+        let start = ContinuousClock.now
+        await recorder.waitForTailDrain(minPostReleaseSeconds: 0.03, maxWaitSeconds: 0.14)
+        let elapsed = start.duration(to: .now)
+        let ms = Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15
+        XCTAssertLessThan(ms, 50.0)
     }
 
     func testPermissionPollingStopsWhenReadyAndIdle() {

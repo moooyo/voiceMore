@@ -153,6 +153,25 @@ enum AudioDeviceManager {
         return listInputDevices().first(where: { $0.uid == trimmed })?.id
     }
 
+    /// Returns true when the resolved input device (explicit UID or system default) uses a Bluetooth
+    /// transport (or when transport cannot be queried), so callers avoid touching idle Bluetooth routes.
+    static func isBluetoothInputDevice(uid: String) -> Bool {
+        let resolvedID = deviceID(forUID: uid) ?? defaultInputDeviceID()
+        guard let id = resolvedID else { return true }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var transport: UInt32 = 0
+        var dataSize = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &dataSize, &transport) == noErr else {
+            return true
+        }
+        return transport == kAudioDeviceTransportTypeBluetooth
+            || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
     static func observeDeviceChanges(onChange: @escaping @Sendable () -> Void) -> AudioDeviceObserver {
         AudioDeviceObserver(onChange: onChange)
     }
