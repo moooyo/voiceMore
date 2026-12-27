@@ -1429,6 +1429,17 @@ final class VoiceMoreTests: XCTestCase {
         )
     }
 
+    func testReleaseCancellationKeepsSilenceSettledInterimForZeroTailReuse() {
+        // Non-settled interim passes (<3 silence frames / <96ms) cannot satisfy reuse and should cancel on release
+        XCTAssertTrue(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 0))
+        XCTAssertTrue(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 1))
+        XCTAssertTrue(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 2))
+
+        // Silence-settled interim passes (>=3 silence frames / >=96ms) must complete rather than creating a zombie oMLX job
+        XCTAssertFalse(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 3))
+        XCTAssertFalse(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 5))
+    }
+
     func testStreamingVADTracksTrailingSilenceAndCommitsAt448msPause() {
         var chunker = StreamingVADChunker(config: .standard)
         XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 14)

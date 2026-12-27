@@ -67,8 +67,13 @@ actor LocalASREngine {
     static let tailReuseMinTrailingSilenceFrames = 5       // >= 160 ms VAD-confirmed trailing silence at release
     static let tailReuseMinInterimSilenceFrames = 3        // >= 96 ms trailing silence already seen by last interim pass
 
+    private struct InFlightRemoteInterim: Sendable {
+        let task: Task<(text: String, language: String?, elapsedMs: Int, wasCancelled: Bool), Never>
+        let trailingSilenceFramesAtStart: Int
+    }
+
     private nonisolated let releasePending = OSAllocatedUnfairLock(initialState: false)
-    private nonisolated let activeRemoteInterimTask = OSAllocatedUnfairLock<Task<(text: String, language: String?, elapsedMs: Int, wasCancelled: Bool), Never>?>(initialState: nil)
+    private nonisolated let activeRemoteInterimTask = OSAllocatedUnfairLock<InFlightRemoteInterim?>(initialState: nil)
     private let omlxClient = OMLXClient()
     private var loadedOMLXBaseURL: String?
     private var loadedID: String?
@@ -104,7 +109,7 @@ actor LocalASREngine {
     }
 
     func unload() {
-        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
+        activeRemoteInterimTask.withLock { $0?.task.cancel(); $0 = nil }
         session = nil
         loadedID = nil
         loadedOMLXBaseURL = nil
@@ -139,9 +144,21 @@ actor LocalASREngine {
 
     // MARK: - Live SileroVAD Streaming Transcription (Committed + Interim)
 
+    /// Returns true when an in-flight oMLX interim pass cannot satisfy post-release silence-verified
+    /// reuse and should be cancelled on hotkey release. Silence-settled passes (>=96 ms trailing silence)
+    /// are allowed to finish instead of creating a zombie server job behind a redundant final request.
+    nonisolated static func shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: Int) -> Bool {
+        trailingSilenceFramesAtStart < tailReuseMinInterimSilenceFrames
+    }
+
     nonisolated func markReleasePending() {
         releasePending.withLock { $0 = true }
-        activeRemoteInterimTask.withLock { $0?.cancel() }
+        activeRemoteInterimTask.withLock { inFlight in
+            if let inFlight,
+               Self.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: inFlight.trailingSilenceFramesAtStart) {
+                inFlight.task.cancel()
+            }
+        }
     }
 
     /// Pure safety predicate deciding whether the last interim transcript already covered the complete
@@ -170,7 +187,7 @@ actor LocalASREngine {
         omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
     ) async throws -> UUID? {
         releasePending.withLock { $0 = false }
-        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
+        activeRemoteInterimTask.withLock { $0?.task.cancel(); $0 = nil }
         try await load(modelID: modelID, omlxBaseURL: omlxBaseURL)
         try loadVAD()
         guard vadEngine != nil else { return nil }
@@ -194,7 +211,7 @@ actor LocalASREngine {
             return
         }
         releasePending.withLock { $0 = false }
-        activeRemoteInterimTask.withLock { $0?.cancel(); $0 = nil }
+        activeRemoteInterimTask.withLock { $0?.task.cancel(); $0 = nil }
         session = nil
     }
 
@@ -295,12 +312,13 @@ actor LocalASREngine {
                     baseURL: omlxBaseURL,
                     modelID: modelID,
                     context: ctx,
-                    forcedLanguage: forcedLanguage
+                    forcedLanguage: forcedLanguage,
+                    trailingSilenceFramesAtStart: trailingSilenceAtStart
                 )
                 guard let latest = session, latest.id == sessionID else { return nil }
                 active = latest
 
-                if !res.wasCancelled && !releasePending.withLock({ $0 }) {
+                if !res.wasCancelled {
                     active.lastInterimSampleCount = liveSamples.count
                     active.lastInterimSpeechFrames = speechFramesAtStart
                     active.lastInterimTrailingSilenceFrames = trailingSilenceAtStart
@@ -337,8 +355,10 @@ actor LocalASREngine {
 
     func finishStreamingSession(remainingSamples: [Float]) async throws -> ASRResult {
         if let remoteInterim = activeRemoteInterimTask.withLock({ $0 }) {
-            remoteInterim.cancel()
-            _ = await remoteInterim.value
+            if Self.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: remoteInterim.trailingSilenceFramesAtStart) {
+                remoteInterim.task.cancel()
+            }
+            _ = await remoteInterim.task.value
         }
 
         // Never run a throwaway interim ASR pass on remaining samples right before the final tail pass.
@@ -437,7 +457,8 @@ actor LocalASREngine {
         baseURL: String,
         modelID: String,
         context: String,
-        forcedLanguage: String?
+        forcedLanguage: String?,
+        trailingSilenceFramesAtStart: Int
     ) async -> (text: String, language: String?, elapsedMs: Int, wasCancelled: Bool) {
         if releasePending.withLock({ $0 }) || Task.isCancelled {
             return ("", nil, 0, true)
@@ -460,13 +481,15 @@ actor LocalASREngine {
                 return ("", nil, 0, true)
             }
         }
-        activeRemoteInterimTask.withLock { $0 = task }
-        if releasePending.withLock({ $0 }) {
+        let inFlight = InFlightRemoteInterim(task: task, trailingSilenceFramesAtStart: trailingSilenceFramesAtStart)
+        activeRemoteInterimTask.withLock { $0 = inFlight }
+        if releasePending.withLock({ $0 }),
+           Self.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: trailingSilenceFramesAtStart) {
             task.cancel()
         }
         let result = await task.value
         activeRemoteInterimTask.withLock { current in
-            if current == task {
+            if current?.task == task {
                 current = nil
             }
         }
