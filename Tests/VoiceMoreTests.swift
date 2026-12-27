@@ -580,7 +580,7 @@ final class VoiceMoreTests: XCTestCase {
 
     func testDefaultOMLXModelsAreConfigured() {
         XCTAssertEqual(ModelCatalog.defaultOMLXBaseURL, "http://127.0.0.1:8000")
-        XCTAssertEqual(ModelCatalog.defaultOMLXASRID, "mlx-community--Qwen3-ASR-1.7B-8bit")
+        XCTAssertEqual(ModelCatalog.defaultOMLXASRID, "Qwen3-ASR-1.7B-8bit")
         XCTAssertEqual(ModelCatalog.defaultOMLXLLMID, "Qwen3.5-4B-8bit")
         XCTAssertEqual(AppSettings().omlxASRModelID, ModelCatalog.defaultOMLXASRID)
         XCTAssertEqual(AppSettings().omlxLLMModelID, ModelCatalog.defaultOMLXLLMID)
@@ -1610,7 +1610,7 @@ final class VoiceMoreTests: XCTestCase {
 
     func testOMLXModelClassificationAndSettingsRoundTrip() throws {
         let qwenChat = OMLXModelInfo(id: "Qwen3.5-4B-8bit", modelType: "vlm")
-        let qwenASR = OMLXModelInfo(id: "mlx-community--Qwen3-ASR-1.7B-8bit", modelType: "audio_stt")
+        let qwenASR = OMLXModelInfo(id: "Qwen3-ASR-1.7B-8bit", modelType: "audio_stt")
         let vad = OMLXModelInfo(id: "mlx-community--silero-vad", modelType: "")
         let decision = OMLXModelInfo(id: "d3-flash-oQ4e", modelType: "decision")
 

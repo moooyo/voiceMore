@@ -11,7 +11,7 @@ A native macOS AI voice dictation app built with Swift, SwiftUI Liquid Glass, bu
   - Double-tap **Left Fn** to lock hands-free continuous dictation; tap again to commit.
   - Automatic combo-key guard (`Fn + Delete`, `Fn + Arrows`, `Fn + F1–F12`) and `Esc` to cancel.
 - **Two-stage dictation pipeline**:
-  - **ASR**: Configurable oMLX speech-to-text model (default `mlx-community--Qwen3-ASR-1.7B-8bit`) with personal vocabulary context injection and live type-as-you-speak cursor drafts.
+  - **ASR**: Configurable oMLX speech-to-text model (default `Qwen3-ASR-1.7B-8bit`) with personal vocabulary context injection and live type-as-you-speak cursor drafts.
   - **Rewrite LLM**: Configurable oMLX chat model (default `Qwen3.5-4B-8bit`) for filler removal, self-correction resolution, translation, and inline selection editing.
 - **App-aware tone & inline selection editing**:
   - Detects the active app (`Chat`, `Email`, `Code`, `Docs`, `General`) with customizable per-app rules.

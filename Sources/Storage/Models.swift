@@ -152,7 +152,7 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable, Sendable {
 
 enum ModelCatalog {
     static let defaultOMLXBaseURL = OMLXClient.defaultBaseURL
-    static let defaultOMLXASRID = "mlx-community--Qwen3-ASR-1.7B-8bit"
+    static let defaultOMLXASRID = "Qwen3-ASR-1.7B-8bit"
     static let defaultOMLXLLMID = "Qwen3.5-4B-8bit"
 }
 
