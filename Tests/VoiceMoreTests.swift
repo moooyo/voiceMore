@@ -1870,4 +1870,94 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(listedAfter.first?.id, trans.id)
         XCTAssertEqual(listedAfter.first?.audioFile, "")
     }
+
+    func testVoiceBarPlacementHandlesMultiScreenNegativeOriginsDockSidesAndFullscreen() {
+        let primaryBottomDock = VoiceBarScreenGeometry(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 70, width: 1440, height: 805)
+        )
+        let leftExternal = VoiceBarScreenGeometry(
+            displayID: 2,
+            frame: CGRect(x: -1920, y: 0, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1055)
+        )
+        let topStacked = VoiceBarScreenGeometry(
+            displayID: 3,
+            frame: CGRect(x: 0, y: 900, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: 0, y: 900, width: 2560, height: 1415)
+        )
+        let screens = [primaryBottomDock, leftExternal, topStacked]
+
+        // Cursor on negative-X left monitor
+        XCTAssertEqual(VoiceBarPlacement.selectScreen(for: CGPoint(x: -800, y: 400), screens: screens)?.displayID, 2)
+        // Cursor on top-stacked monitor
+        XCTAssertEqual(VoiceBarPlacement.selectScreen(for: CGPoint(x: 1200, y: 1500), screens: screens)?.displayID, 3)
+        // Cursor on exact max edge of primary display
+        XCTAssertEqual(VoiceBarPlacement.selectScreen(for: CGPoint(x: 1440, y: 0), screens: screens)?.displayID, 1)
+        // Cursor slightly past seam falls back to nearest display instead of wrong default
+        XCTAssertEqual(VoiceBarPlacement.selectScreen(for: CGPoint(x: -1950, y: 500), screens: screens)?.displayID, 2)
+
+        // Bottom Dock: bar bottom sits 34pt above visibleFrame.minY (panel bottom = minY + 34 - 24 = minY + 10)
+        let barSize = CGSize(width: 232, height: 52)
+        let bottomDockFrame = VoiceBarPlacement.panelFrame(barSize: barSize, in: primaryBottomDock.visibleFrame)
+        XCTAssertEqual(bottomDockFrame.midX, primaryBottomDock.visibleFrame.midX, accuracy: 0.5)
+        XCTAssertEqual(bottomDockFrame.minY + VoiceBarController.panelInset, primaryBottomDock.visibleFrame.minY + 34)
+
+        // Left Dock: bar centers inside visibleFrame (shifted right of Dock, never behind it)
+        let leftDockVisible = CGRect(x: 80, y: 0, width: 1360, height: 875)
+        let leftDockFrame = VoiceBarPlacement.panelFrame(barSize: barSize, in: leftDockVisible)
+        XCTAssertEqual(leftDockFrame.midX, leftDockVisible.midX, accuracy: 0.5)
+        XCTAssertEqual(leftDockFrame.minY + VoiceBarController.panelInset, 34)
+
+        // Right Dock: bar centers inside visibleFrame (shifted left of Dock)
+        let rightDockVisible = CGRect(x: 0, y: 0, width: 1360, height: 875)
+        let rightDockFrame = VoiceBarPlacement.panelFrame(barSize: barSize, in: rightDockVisible)
+        XCTAssertEqual(rightDockFrame.midX, rightDockVisible.midX, accuracy: 0.5)
+
+        // Fullscreen Space: effectiveVisibleFrame switches to full screen.frame to eliminate ghost-Dock gap
+        let fullscreenDisplay = VoiceBarScreenGeometry(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 79, width: 1440, height: 791)
+        )
+        let fsWindows: [[String: Any]] = [
+            [
+                kCGWindowLayer as String: 0,
+                kCGWindowOwnerName as String: "Safari",
+                kCGWindowBounds as String: ["X": 0.0, "Y": 0.0, "Width": 1440.0, "Height": 900.0]
+            ]
+        ]
+        let desktopWindows: [[String: Any]] = [
+            [
+                kCGWindowLayer as String: 0,
+                kCGWindowOwnerName as String: "Finder",
+                kCGWindowBounds as String: ["X": 0.0, "Y": 0.0, "Width": 1440.0, "Height": 900.0]
+            ],
+            [
+                kCGWindowLayer as String: 0,
+                kCGWindowOwnerName as String: "Safari",
+                kCGWindowBounds as String: ["X": 0.0, "Y": 25.0, "Width": 1440.0, "Height": 796.0]
+            ]
+        ]
+        XCTAssertTrue(VoiceBarPlacement.isDisplayOccupiedByFullscreenApp(
+            displayID: 1,
+            displayBounds: fullscreenDisplay.frame,
+            onScreenWindows: fsWindows
+        ))
+        XCTAssertFalse(VoiceBarPlacement.isDisplayOccupiedByFullscreenApp(
+            displayID: 1,
+            displayBounds: fullscreenDisplay.frame,
+            onScreenWindows: desktopWindows
+        ))
+        let fsArea = VoiceBarPlacement.effectiveVisibleFrame(for: fullscreenDisplay, isFullscreenOnDisplay: true)
+        let fsFrame = VoiceBarPlacement.panelFrame(barSize: CGSize(width: 480, height: 160), in: fsArea)
+        XCTAssertEqual(fsFrame.midX, fullscreenDisplay.frame.midX, accuracy: 0.5)
+        XCTAssertEqual(fsFrame.minY + VoiceBarController.panelInset, 34)
+
+        // Narrow portrait display clamps wide Selection Preview cleanly within visibleFrame
+        let narrowPortrait = CGRect(x: 0, y: 0, width: 400, height: 900)
+        let narrowFrame = VoiceBarPlacement.panelFrame(barSize: CGSize(width: 480, height: 160), in: narrowPortrait)
+        XCTAssertLessThanOrEqual(narrowFrame.width - VoiceBarController.panelInset * 2, narrowPortrait.width)
+    }
 }

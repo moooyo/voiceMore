@@ -4,6 +4,98 @@ import SwiftUI
 private final class NonActivatingVoiceBarPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// Prevent AppKit from clamping cross-display moves back onto the previous screen
+    /// when displays have negative origins, vertical stacking, or mismatched heights.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+struct VoiceBarScreenGeometry: Equatable, Sendable {
+    let displayID: UInt32
+    let frame: CGRect
+    let visibleFrame: CGRect
+}
+
+enum VoiceBarPlacement {
+    static func selectScreen(
+        for mouseLocation: CGPoint,
+        screens: [VoiceBarScreenGeometry]
+    ) -> VoiceBarScreenGeometry? {
+        guard !screens.isEmpty else { return nil }
+        if let exact = screens.first(where: { screen in
+            mouseLocation.x >= screen.frame.minX && mouseLocation.x <= screen.frame.maxX
+                && mouseLocation.y >= screen.frame.minY && mouseLocation.y <= screen.frame.maxY
+        }) {
+            return exact
+        }
+        return screens.min { lhs, rhs in
+            squaredDistance(from: mouseLocation, to: lhs.frame) < squaredDistance(from: mouseLocation, to: rhs.frame)
+        }
+    }
+
+    static func panelFrame(
+        barSize: CGSize,
+        in visibleFrame: CGRect,
+        bottomMargin: CGFloat = VoiceBarController.bottomMargin,
+        panelInset: CGFloat = VoiceBarController.panelInset
+    ) -> CGRect {
+        let clampedBarWidth = min(barSize.width, max(110, visibleFrame.width - 16))
+        let panelWidth = clampedBarWidth + panelInset * 2
+        let panelHeight = barSize.height + panelInset * 2
+        let desiredX = round(visibleFrame.midX - panelWidth / 2)
+        let minAllowedX = visibleFrame.minX - panelInset
+        let maxAllowedX = visibleFrame.maxX + panelInset - panelWidth
+        let x = minAllowedX <= maxAllowedX
+            ? min(max(desiredX, minAllowedX), maxAllowedX)
+            : desiredX
+        let y = round(visibleFrame.minY + bottomMargin - panelInset)
+        return CGRect(x: x, y: y, width: panelWidth, height: panelHeight)
+    }
+
+    /// Returns the effective usable frame for placing the Voice Bar on `screen`.
+    /// When a fullscreen Space occupies `screen`, macOS hides the Dock even though `NSScreen.visibleFrame`
+    /// still subtracts the persistent Dock area; using `screen.frame` avoids leaving a ghost-Dock gap.
+    static func effectiveVisibleFrame(
+        for screen: VoiceBarScreenGeometry,
+        isFullscreenOnDisplay: Bool
+    ) -> CGRect {
+        isFullscreenOnDisplay ? screen.frame : screen.visibleFrame
+    }
+
+    /// Detects whether a native fullscreen app window currently occupies the entire bounds of `displayID`.
+    static func isDisplayOccupiedByFullscreenApp(
+        displayID: UInt32,
+        displayBounds: CGRect,
+        onScreenWindows: [[String: Any]]
+    ) -> Bool {
+        let ignoredOwners: Set<String> = ["Finder", "Dock", "Window Server", "Wallpaper"]
+        for info in onScreenWindows {
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
+            guard layer == 0 else { continue }
+            if let owner = info[kCGWindowOwnerName as String] as? String, ignoredOwners.contains(owner) {
+                continue
+            }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let winRect = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+            if abs(winRect.minX - displayBounds.minX) <= 2,
+               abs(winRect.minY - displayBounds.minY) <= 2,
+               winRect.width >= displayBounds.width - 2,
+               winRect.height >= displayBounds.height - 2 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
 }
 
 /// Transparent root view around the Voice Bar glass pill that passes clicks in the
@@ -21,9 +113,9 @@ private final class PassThroughContainerView: NSView {
 
 @MainActor
 final class VoiceBarController {
-    static let panelInset: CGFloat = 24
-    static let bottomMargin: CGFloat = 34
-    static let cornerRadius: CGFloat = 26
+    nonisolated static let panelInset: CGFloat = 24
+    nonisolated static let bottomMargin: CGFloat = 34
+    nonisolated static let cornerRadius: CGFloat = 26
 
     private var panel: NSPanel?
     private var containerView: PassThroughContainerView?
@@ -31,9 +123,24 @@ final class VoiceBarController {
     private var hostingView: NSHostingView<VoiceBarContentView>?
     private weak var appState: AppState?
     private var currentBarSize = CGSize(width: 232, height: 52)
+    private var anchoredDisplayID: UInt32?
+    private var isPanelVisible = false
+    private var screenObserver: NSObjectProtocol?
 
     func bind(appState: AppState) {
         self.appState = appState
+        if screenObserver == nil {
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isPanelVisible else { return }
+                    self.positionPanel(barSize: self.currentBarSize)
+                }
+            }
+        }
     }
 
     func show() {
@@ -71,13 +178,13 @@ final class VoiceBarController {
                 defer: false
             )
             panel.isFloatingPanel = true
-            panel.level = .floating
+            panel.level = .statusBar
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.hasShadow = false
             panel.ignoresMouseEvents = false
             panel.hidesOnDeactivate = false
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
             panel.contentView = container
 
             self.panel = panel
@@ -86,34 +193,47 @@ final class VoiceBarController {
             self.hostingView = hosting
         }
 
-        // Measure current intrinsic content size right away so first paint never clips.
+        // Re-anchor to the screen under the cursor whenever starting a new visible session.
+        if !isPanelVisible {
+            anchoredDisplayID = resolveCurrentMouseDisplayID()
+        }
+
+        // Always position on show() even when barSize matches the previous session on another display.
         if let hostingView {
             hostingView.layoutSubtreeIfNeeded()
             let fit = hostingView.fittingSize
             if fit.width > 40 && fit.height >= 50 {
-                applyBarSize(fit, animated: false)
-            } else {
-                positionPanel(barSize: currentBarSize)
+                currentBarSize = clampedBarSize(fit)
             }
         }
+        positionPanel(barSize: currentBarSize)
+        isPanelVisible = true
         panel?.orderFrontRegardless()
     }
 
     func hide() {
+        isPanelVisible = false
+        anchoredDisplayID = nil
         panel?.orderOut(nil)
     }
 
-    private func applyBarSize(_ rawSize: CGSize, animated: Bool) {
-        let clamped = CGSize(
+    private func clampedBarSize(_ rawSize: CGSize) -> CGSize {
+        CGSize(
             width: max(110, min(560, ceil(rawSize.width))),
             height: max(52, min(320, ceil(rawSize.height)))
         )
+    }
+
+    private func applyBarSize(_ rawSize: CGSize, animated: Bool) {
+        let clamped = clampedBarSize(rawSize)
         let changed = abs(clamped.width - currentBarSize.width) > 0.5
             || abs(clamped.height - currentBarSize.height) > 0.5
         guard changed else { return }
 
         currentBarSize = clamped
-        positionPanel(barSize: clamped)
+        if isPanelVisible {
+            positionPanel(barSize: clamped)
+        }
     }
 
     private func panelSize(for barSize: CGSize) -> CGSize {
@@ -123,26 +243,71 @@ final class VoiceBarController {
         )
     }
 
+    private func currentScreenGeometries() -> [VoiceBarScreenGeometry] {
+        NSScreen.screens.map { screen in
+            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            return VoiceBarScreenGeometry(
+                displayID: id,
+                frame: screen.frame,
+                visibleFrame: screen.visibleFrame
+            )
+        }
+    }
+
+    private func resolveCurrentMouseDisplayID() -> UInt32? {
+        let geometries = currentScreenGeometries()
+        return VoiceBarPlacement.selectScreen(for: NSEvent.mouseLocation, screens: geometries)?.displayID
+    }
+
+    private func targetScreenGeometry() -> VoiceBarScreenGeometry? {
+        let geometries = currentScreenGeometries()
+        if let anchoredDisplayID,
+           let matched = geometries.first(where: { $0.displayID == anchoredDisplayID }) {
+            return matched
+        }
+        let chosen = VoiceBarPlacement.selectScreen(for: NSEvent.mouseLocation, screens: geometries)
+            ?? geometries.first
+        anchoredDisplayID = chosen?.displayID
+        return chosen
+    }
+
     private func positionPanel(barSize: CGSize) {
         guard let panel, let containerView, let glassView, let hostingView else { return }
-        let mouseLocation = NSEvent.mouseLocation
-        let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        guard let screen = targetScreen else { return }
+        guard let screen = targetScreenGeometry() else { return }
 
-        let size = panelSize(for: barSize)
-        let visible = screen.visibleFrame
-        let x = round(visible.midX - size.width / 2)
-        let y = round(visible.minY + Self.bottomMargin - Self.panelInset)
+        let displayBounds = CGDisplayBounds(screen.displayID)
+        let onScreenWindows = (CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]]) ?? []
+        let isFullscreen = VoiceBarPlacement.isDisplayOccupiedByFullscreenApp(
+            displayID: screen.displayID,
+            displayBounds: displayBounds,
+            onScreenWindows: onScreenWindows
+        )
+        let placementArea = VoiceBarPlacement.effectiveVisibleFrame(
+            for: screen,
+            isFullscreenOnDisplay: isFullscreen
+        )
 
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
-        containerView.frame = NSRect(origin: .zero, size: size)
+        let frame = VoiceBarPlacement.panelFrame(
+            barSize: barSize,
+            in: placementArea,
+            bottomMargin: Self.bottomMargin,
+            panelInset: Self.panelInset
+        )
+        let effectiveBarSize = CGSize(
+            width: max(110, frame.width - Self.panelInset * 2),
+            height: max(52, frame.height - Self.panelInset * 2)
+        )
+
+        panel.setFrame(frame, display: true)
+        containerView.frame = NSRect(origin: .zero, size: frame.size)
         glassView.frame = NSRect(
             x: Self.panelInset,
             y: Self.panelInset,
-            width: barSize.width,
-            height: barSize.height
+            width: effectiveBarSize.width,
+            height: effectiveBarSize.height
         )
         hostingView.frame = glassView.bounds
     }
