@@ -414,10 +414,8 @@ struct AudioSettingsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(DashboardTab.audio.title)
         .onAppear {
-            // Only refresh display state when navigating to Audio Settings — never tear down
-            // or recreate CoreAudio VPIO aggregate devices while background media is playing.
             appState.refreshMicrophones(updateDeviceListOnly: true)
-            appState.refreshSystemMicrophoneMode(allowWarmup: false)
+            appState.refreshSystemMicrophoneMode()
         }
         .onDisappear {
             appState.stopMicrophoneTest()

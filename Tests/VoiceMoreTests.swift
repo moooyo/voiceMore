@@ -790,26 +790,23 @@ final class VoiceMoreTests: XCTestCase {
     func testSmartAutoVoiceProcessingPolicyAndInternalAggregateFilter() {
         // .raw never engages VPIO; .voiceProcessing always engages VPIO
         XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .raw, isBluetoothInput: false, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: true
+            mode: .raw, isBluetoothInput: false, isBuiltInSpeakerPlaying: true
         ))
         XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .voiceProcessing, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: false
+            mode: .voiceProcessing, isBluetoothInput: false, isBuiltInSpeakerPlaying: false
         ))
 
-        // .auto stays raw when silent without Voice Isolation, or when using Bluetooth headsets
+        // .auto stays raw when silent or when using Bluetooth headsets
         XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: false
+            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false
         ))
         XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: true, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: true
+            mode: .auto, isBluetoothInput: true, isBuiltInSpeakerPlaying: true
         ))
 
-        // .auto engages VPIO automatically when MacBook speakers play audio OR macOS Voice Isolation is enabled
+        // .auto engages VPIO automatically only while MacBook built-in speakers are actively playing
         XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: false
-        ))
-        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: true
+            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: true
         ))
 
         // Private VPIO/HAL aggregate devices are filtered out of user-facing microphone lists

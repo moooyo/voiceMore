@@ -347,14 +347,12 @@ final class AppState {
     private var activeSelectionAudioSamples: [Float] = []
     private var lastWarmupInputDeviceID: AudioDeviceID?
     private var micModeWatchTask: Task<Void, Never>?
-    private var outputPlaybackDebounceTask: Task<Void, Never>?
 
     var currentAudioCaptureConfig: AudioCaptureConfig {
         AudioCaptureConfig(
             deviceUID: settings.selectedMicrophoneUID,
             backgroundAudioMode: settings.backgroundAudioMode,
-            whisperMode: settings.enableWhisperMode,
-            prefersVoiceIsolation: systemMicrophoneMode == .voiceIsolation
+            whisperMode: settings.enableWhisperMode
         )
     }
 
@@ -382,18 +380,11 @@ final class AppState {
             systemMicrophoneMode = SystemMicrophoneMode.current
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones(forceWarmup: true)
-            deviceObserver = AudioDeviceManager.observeDeviceChanges(
-                onChange: { [weak self] in
-                    Task { @MainActor in
-                        self?.refreshMicrophones()
-                    }
-                },
-                onOutputPlaybackChange: { [weak self] in
-                    Task { @MainActor in
-                        self?.handleOutputPlaybackStateChanged()
-                    }
+            deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
+                Task { @MainActor in
+                    self?.refreshMicrophones()
                 }
-            )
+            }
             capsuleController.bind(appState: self)
             if settings.enableLiveCursorDraft {
                 imeStatus = InputSourceSwitcher.status()
@@ -649,41 +640,12 @@ final class AppState {
         }
     }
 
-    private func handleOutputPlaybackStateChanged() {
-        guard settings.backgroundAudioMode == .auto,
-              permissions.microphone,
-              !phase.isBusy,
-              !isTestingMicrophone else {
-            return
-        }
-        // Debounce asymmetrically so short notification chimes, video seeks, buffering, or
-        // switching clips never churn VPAUAggregateAudioDevice and cause speaker playback stutters.
-        outputPlaybackDebounceTask?.cancel()
-        let playingNow = AudioDeviceManager.isBuiltInSpeakerPlayingAudio()
-        let delaySeconds: Double = playingNow ? 1.2 : 45.0
-        outputPlaybackDebounceTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, let self else { return }
-            guard self.settings.backgroundAudioMode == .auto,
-                  self.permissions.microphone,
-                  !self.phase.isBusy,
-                  !self.isTestingMicrophone else {
-                return
-            }
-            self.audioRecorder.warmUpIfAppropriate(config: self.currentAudioCaptureConfig)
-        }
-    }
-
-    func refreshSystemMicrophoneMode(allowWarmup: Bool = true) {
+    func refreshSystemMicrophoneMode() {
         let updated = SystemMicrophoneMode.current
         guard updated != systemMicrophoneMode else { return }
         systemMicrophoneMode = updated
         if updated == .voiceIsolation && isWaitingForVoiceIsolationSetup {
             stopMicrophoneTest()
-            return
-        }
-        if allowWarmup && permissions.microphone && !phase.isBusy && !isTestingMicrophone {
-            audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
         }
     }
 
@@ -702,10 +664,6 @@ final class AppState {
             return
         }
 
-        // Tear down any pre-warmed VPIO idleEngine first so only one VPAUAggregateAudioDevice
-        // exists at a time (avoids CoreAudio HAL contention that stutters playing video).
-        outputPlaybackDebounceTask?.cancel()
-        outputPlaybackDebounceTask = nil
         audioRecorder.invalidateIdleEngine()
         if isTestingMicrophone {
             micTestRecorder.stopAndDiscard()
@@ -775,11 +733,7 @@ final class AppState {
         }
         micModeWatchTask?.cancel()
         micModeWatchTask = nil
-        outputPlaybackDebounceTask?.cancel()
-        outputPlaybackDebounceTask = nil
         isWaitingForVoiceIsolationSetup = false
-        // Invalidate idle VPIO engine and test with lightweight raw HAL so checking input level
-        // never creates a conflicting VPAUAggregateAudioDevice or stutters playing video.
         audioRecorder.invalidateIdleEngine()
         var testConfig = currentAudioCaptureConfig
         testConfig.backgroundAudioMode = .raw

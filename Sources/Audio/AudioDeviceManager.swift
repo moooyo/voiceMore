@@ -12,19 +12,9 @@ final class AudioDeviceObserver: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.voicemore.audiodevice.observer")
     private var devicesBlock: AudioObjectPropertyListenerBlock?
     private var defaultInputBlock: AudioObjectPropertyListenerBlock?
-    private var defaultOutputBlock: AudioObjectPropertyListenerBlock?
-    private var outputRunningBlock: AudioObjectPropertyListenerBlock?
-    private var outputDataSourceBlock: AudioObjectPropertyListenerBlock?
-    private var observedOutputDeviceID: AudioDeviceID = AudioDeviceID(kAudioObjectUnknown)
-    private let onOutputPlaybackChange: (@Sendable () -> Void)?
     private var isActive = false
 
-    init(
-        onChange: @escaping @Sendable () -> Void,
-        onOutputPlaybackChange: (@Sendable () -> Void)? = nil
-    ) {
-        self.onOutputPlaybackChange = onOutputPlaybackChange
-
+    init(onChange: @escaping @Sendable () -> Void) {
         let inputBlock: AudioObjectPropertyListenerBlock = { _, _ in
             onChange()
         }
@@ -45,26 +35,7 @@ final class AudioDeviceObserver: @unchecked Sendable {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
         let s1 = AudioObjectAddPropertyListenerBlock(systemObject, &devicesAddress, queue, inputBlock)
         let s2 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultInputAddress, queue, inputBlock)
-        var s3: OSStatus = noErr
-
-        if let onOutputPlaybackChange {
-            let outputChangedBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                self?.rebindDefaultOutputListenersOnQueue()
-                onOutputPlaybackChange()
-            }
-            self.defaultOutputBlock = outputChangedBlock
-            var defaultOutputAddress = AudioObjectPropertyAddress(
-                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            s3 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultOutputAddress, queue, outputChangedBlock)
-            queue.sync {
-                self.rebindDefaultOutputListenersOnQueue()
-            }
-        }
-
-        isActive = (s1 == noErr || s2 == noErr || s3 == noErr)
+        isActive = (s1 == noErr || s2 == noErr)
     }
 
     deinit {
@@ -91,75 +62,8 @@ final class AudioDeviceObserver: @unchecked Sendable {
             )
             AudioObjectRemovePropertyListenerBlock(systemObject, &defaultAddress, queue, defaultInputBlock)
         }
-        if let defaultOutputBlock {
-            var defaultOutAddress = AudioObjectPropertyAddress(
-                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            AudioObjectRemovePropertyListenerBlock(systemObject, &defaultOutAddress, queue, defaultOutputBlock)
-        }
-        queue.sync {
-            removeOutputDeviceListenersOnQueue()
-        }
         devicesBlock = nil
         defaultInputBlock = nil
-        defaultOutputBlock = nil
-    }
-
-    private func rebindDefaultOutputListenersOnQueue() {
-        removeOutputDeviceListenersOnQueue()
-        guard let onOutputPlaybackChange,
-              let outID = AudioDeviceManager.defaultOutputDeviceID() else {
-            return
-        }
-
-        let playbackBlock: AudioObjectPropertyListenerBlock = { _, _ in
-            onOutputPlaybackChange()
-        }
-        var runningAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var dataSourceAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDataSource,
-            mScope: kAudioObjectPropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        if AudioObjectAddPropertyListenerBlock(outID, &runningAddr, queue, playbackBlock) == noErr {
-            outputRunningBlock = playbackBlock
-        }
-        if AudioObjectHasProperty(outID, &dataSourceAddr),
-           AudioObjectAddPropertyListenerBlock(outID, &dataSourceAddr, queue, playbackBlock) == noErr {
-            outputDataSourceBlock = playbackBlock
-        }
-        observedOutputDeviceID = outID
-    }
-
-    private func removeOutputDeviceListenersOnQueue() {
-        guard observedOutputDeviceID != AudioDeviceID(kAudioObjectUnknown) else { return }
-        let outID = observedOutputDeviceID
-        if let runningBlock = outputRunningBlock {
-            var runningAddr = AudioObjectPropertyAddress(
-                mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            AudioObjectRemovePropertyListenerBlock(outID, &runningAddr, queue, runningBlock)
-            outputRunningBlock = nil
-        }
-        if let dsBlock = outputDataSourceBlock {
-            var dataSourceAddr = AudioObjectPropertyAddress(
-                mSelector: kAudioDevicePropertyDataSource,
-                mScope: kAudioObjectPropertyScopeOutput,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            AudioObjectRemovePropertyListenerBlock(outID, &dataSourceAddr, queue, dsBlock)
-            outputDataSourceBlock = nil
-        }
-        observedOutputDeviceID = AudioDeviceID(kAudioObjectUnknown)
     }
 }
 
@@ -334,11 +238,8 @@ enum AudioDeviceManager {
         return running != 0
     }
 
-    static func observeDeviceChanges(
-        onChange: @escaping @Sendable () -> Void,
-        onOutputPlaybackChange: (@Sendable () -> Void)? = nil
-    ) -> AudioDeviceObserver {
-        AudioDeviceObserver(onChange: onChange, onOutputPlaybackChange: onOutputPlaybackChange)
+    static func observeDeviceChanges(onChange: @escaping @Sendable () -> Void) -> AudioDeviceObserver {
+        AudioDeviceObserver(onChange: onChange)
     }
 
     // MARK: - CoreAudio Helpers

@@ -7,7 +7,6 @@ struct AudioCaptureConfig: Equatable, Sendable {
     var deviceUID: String = ""
     var backgroundAudioMode: BackgroundAudioProcessingMode = .auto
     var whisperMode: Bool = false
-    var prefersVoiceIsolation: Bool = false
 }
 
 enum AudioProcessing {
@@ -109,7 +108,6 @@ final class AudioRecorder: @unchecked Sendable {
     private var configChangeObserver: NSObjectProtocol?
     private var idleEngine: AVAudioEngine?
     private var idleEngineDeviceUID: String = ""
-    private var idleEngineUseVPIO: Bool = false
     private var idleEngineObserver: NSObjectProtocol?
     private var configGeneration: UInt64 = 0
     private var activeConfig = AudioCaptureConfig()
@@ -139,12 +137,11 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     /// Pure policy deciding whether to engage Apple VoiceProcessingIO (hardware-reference AEC +
-    /// optional macOS Neural Engine Voice Isolation) for a recording session.
+    /// macOS Neural Engine Voice Isolation) for a recording session.
     static func shouldUseVoiceProcessing(
         mode: BackgroundAudioProcessingMode,
         isBluetoothInput: Bool,
-        isBuiltInSpeakerPlaying: Bool,
-        prefersVoiceIsolation: Bool
+        isBuiltInSpeakerPlaying: Bool
     ) -> Bool {
         switch mode {
         case .raw:
@@ -153,9 +150,8 @@ final class AudioRecorder: @unchecked Sendable {
             return true
         case .auto:
             // Never force VPIO on Bluetooth headsets (avoids A2DP -> low-quality HFP drop);
-            // automatically engage VPIO when MacBook speakers are playing video/audio or when
-            // the user enabled macOS Voice Isolation in Control Center.
-            return !isBluetoothInput && (isBuiltInSpeakerPlaying || prefersVoiceIsolation)
+            // automatically engage VPIO only while MacBook built-in speakers are actively playing.
+            return !isBluetoothInput && isBuiltInSpeakerPlaying
         }
     }
 
@@ -163,14 +159,14 @@ final class AudioRecorder: @unchecked Sendable {
         Self.shouldUseVoiceProcessing(
             mode: config.backgroundAudioMode,
             isBluetoothInput: AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID),
-            isBuiltInSpeakerPlaying: AudioDeviceManager.isBuiltInSpeakerPlayingAudio(),
-            prefersVoiceIsolation: config.prefersVoiceIsolation
+            isBuiltInSpeakerPlaying: AudioDeviceManager.isBuiltInSpeakerPlayingAudio()
         )
     }
 
-    /// Pre-prepares a stopped AVAudioEngine (raw HAL or VPIO) off the main thread for non-Bluetooth
-    /// mics so pressing the dictation hotkey starts capture in ~45-75 ms (instead of ~900 ms for
-    /// cold VPIO) with 0% idle CPU and no persistent macOS microphone indicator.
+    /// Pre-prepares a stopped raw HAL AVAudioEngine off the main thread for non-Bluetooth mics
+    /// so quiet/headphone dictation starts in ~50 ms with 0% idle CPU and zero speaker impact.
+    /// Never pre-warms VPIO while idle because an initialized VoiceProcessingIO unit attaches a
+    /// VPAUAggregateAudioDevice that forces MacBook Pro speakers into degraded voice-call DSP mode.
     func warmUpIfAppropriate(config: AudioCaptureConfig) {
         guard allowIdleWarmup else { return }
         reconfigureQueue.async { [weak self] in
@@ -179,34 +175,23 @@ final class AudioRecorder: @unchecked Sendable {
                 self.invalidateIdleEngine()
                 return
             }
-            let wantsVPIO = self.resolveUseVPIO(for: config)
             let shouldSkip: Bool = self.lock.withLock {
                 self.isRecording
-                    || (self.idleEngine != nil
-                        && self.idleEngineDeviceUID == config.deviceUID
-                        && self.idleEngineUseVPIO == wantsVPIO)
+                    || (self.idleEngine != nil && self.idleEngineDeviceUID == config.deviceUID)
             }
             guard !shouldSkip else { return }
 
             let newEngine = AVAudioEngine()
             let inputNode = newEngine.inputNode
-            let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
-            if let deviceID = requestedDeviceID,
+            if let deviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID),
                !self.applyInputDevice(deviceID, to: inputNode) {
                 return
-            }
-            if wantsVPIO {
-                do {
-                    try self.configureVoiceProcessing(on: inputNode, requestedDeviceID: requestedDeviceID)
-                } catch {
-                    return
-                }
             }
             let probeFormat = inputNode.outputFormat(forBus: 0)
             guard probeFormat.sampleRate > 0, probeFormat.channelCount > 0 else { return }
 
             newEngine.prepare()
-            self.storeIdleEngine(newEngine, deviceUID: config.deviceUID, useVPIO: wantsVPIO)
+            self.storeIdleEngine(newEngine, deviceUID: config.deviceUID)
         }
     }
 
@@ -216,7 +201,6 @@ final class AudioRecorder: @unchecked Sendable {
             let obs = idleEngineObserver
             idleEngine = nil
             idleEngineDeviceUID = ""
-            idleEngineUseVPIO = false
             idleEngineObserver = nil
             return (eng, obs)
         }
@@ -332,9 +316,9 @@ final class AudioRecorder: @unchecked Sendable {
         useVPIO: Bool,
         generation: UInt64
     ) throws {
-        if let warmed = takeIdleEngine(forDeviceUID: config.deviceUID, useVPIO: useVPIO) {
+        if !useVPIO, let warmed = takeIdleEngine(forDeviceUID: config.deviceUID) {
             do {
-                try activateEngine(warmed, useVPIO: useVPIO, generation: generation, needsPrepare: false)
+                try activateEngine(warmed, useVPIO: false, generation: generation, needsPrepare: false)
                 return
             } catch {
                 tearDownEngine(preserveForReuse: false)
@@ -542,20 +526,18 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func canReuseIdleEngine(for config: AudioCaptureConfig) -> Bool {
         allowIdleWarmup
+            && config.backgroundAudioMode != .voiceProcessing
             && !AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID)
     }
 
-    private func takeIdleEngine(forDeviceUID deviceUID: String, useVPIO: Bool) -> AVAudioEngine? {
+    private func takeIdleEngine(forDeviceUID deviceUID: String) -> AVAudioEngine? {
         let (reused, observer): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
-            guard let eng = idleEngine,
-                  idleEngineDeviceUID == deviceUID,
-                  idleEngineUseVPIO == useVPIO else {
+            guard let eng = idleEngine, idleEngineDeviceUID == deviceUID else {
                 return (nil, nil)
             }
             let obs = idleEngineObserver
             idleEngine = nil
             idleEngineDeviceUID = ""
-            idleEngineUseVPIO = false
             idleEngineObserver = nil
             return (eng, obs)
         }
@@ -565,7 +547,7 @@ final class AudioRecorder: @unchecked Sendable {
         return reused
     }
 
-    private func storeIdleEngine(_ engine: AVAudioEngine, deviceUID: String, useVPIO: Bool) {
+    private func storeIdleEngine(_ engine: AVAudioEngine, deviceUID: String) {
         let observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -582,7 +564,6 @@ final class AudioRecorder: @unchecked Sendable {
             let prevObs = idleEngineObserver
             idleEngine = engine
             idleEngineDeviceUID = deviceUID
-            idleEngineUseVPIO = useVPIO
             idleEngineObserver = observer
             return (false, prevEng, prevObs)
         }
@@ -618,17 +599,15 @@ final class AudioRecorder: @unchecked Sendable {
         if currentEngine.isRunning {
             currentEngine.stop()
         }
-        if preserveForReuse && allowIdleWarmup {
+        // Never retain a VPIO engine after recording ends — destroy it immediately so macOS
+        // releases VPAUAggregateAudioDevice and restores full MacBook Pro speaker sound quality.
+        if preserveForReuse && !wasVPIO && allowIdleWarmup {
             reconfigureQueue.async { [weak self] in
-                guard let self,
-                      self.canReuseIdleEngine(for: currentConfig),
-                      self.resolveUseVPIO(for: currentConfig) == wasVPIO else {
-                    return
-                }
+                guard let self, self.canReuseIdleEngine(for: currentConfig) else { return }
                 let stillIdle: Bool = self.lock.withLock { !self.isRecording && self.idleEngine == nil }
                 guard stillIdle else { return }
                 currentEngine.prepare()
-                self.storeIdleEngine(currentEngine, deviceUID: currentConfig.deviceUID, useVPIO: wasVPIO)
+                self.storeIdleEngine(currentEngine, deviceUID: currentConfig.deviceUID)
             }
         }
     }
