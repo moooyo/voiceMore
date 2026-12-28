@@ -167,6 +167,23 @@ enum ContextCapture {
         return bundleID.hasPrefix("com.runningwithcrayons.Alfred")
     }
 
+    /// Identifies helper processes owned by the frontmost app (XPC services or nested helper `.app`
+    /// bundles such as Electron/Chromium/Qt/QQNT renderer helpers) so their focused controls are
+    /// treated as part of the frontmost app rather than an external non-activating overlay.
+    nonisolated static func isEmbeddedHelperBundle(
+        focusedBundleURL: URL?,
+        frontmostBundleURL: URL?
+    ) -> Bool {
+        guard let focusedBundleURL else { return false }
+        if focusedBundleURL.pathExtension == "xpc" {
+            return true
+        }
+        guard let frontmostBundleURL else { return false }
+        let frontPath = frontmostBundleURL.standardizedFileURL.path
+        let focusedPath = focusedBundleURL.standardizedFileURL.path
+        return !frontPath.isEmpty && focusedPath.hasPrefix(frontPath + "/")
+    }
+
     /// Classifies whether the focused input belongs to an ephemeral floating overlay
     /// (Spotlight, Raycast, Alfred, menu-bar popovers, or floating panels) where IME
     /// activation nudges or re-activation after blur would dismiss the overlay or paste
@@ -232,9 +249,10 @@ enum ContextCapture {
     }
 
     static func isTargetStillFocused(for context: CapturedContext) -> Bool {
-        let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        let currentFrontApp = NSWorkspace.shared.frontmostApplication
+        let currentFrontPID = currentFrontApp?.processIdentifier ?? 0
         var currentFocusedPID: pid_t?
-        var currentFocusedIsXPC = false
+        var currentFocusedIsHelper = false
         var currentFocusIsOverlay = false
 
         if AXIsProcessTrusted(), let focusedElement = copySystemFocusedElement() {
@@ -243,7 +261,10 @@ enum ContextCapture {
             if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
                 currentFocusedPID = pid
                 if pid != currentFrontPID, let focusedApp = NSRunningApplication(processIdentifier: pid) {
-                    currentFocusedIsXPC = (focusedApp.bundleURL?.pathExtension == "xpc")
+                    currentFocusedIsHelper = isEmbeddedHelperBundle(
+                        focusedBundleURL: focusedApp.bundleURL,
+                        frontmostBundleURL: currentFrontApp?.bundleURL
+                    )
                 }
             }
             if context.isFloatingOverlay {
@@ -254,12 +275,12 @@ enum ContextCapture {
                 let winRole = win.flatMap { copyStringAttribute($0, kAXRoleAttribute as CFString) }
                 let winSubrole = win.flatMap { copyStringAttribute($0, kAXSubroleAttribute as CFString) }
                 let focusedBundle = (currentFocusedPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier })
-                    ?? (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+                    ?? (currentFrontApp?.bundleIdentifier ?? "")
                 let directOverlay = classifyFloatingOverlay(
                     frontmostPID: currentFrontPID,
                     focusedPID: currentFocusedPID ?? 0,
                     focusedBundleID: focusedBundle,
-                    isFocusedProcessXPC: currentFocusedIsXPC,
+                    isFocusedProcessXPC: currentFocusedIsHelper,
                     windowRole: winRole,
                     windowSubrole: winSubrole,
                     hasPopoverAncestor: false
@@ -274,7 +295,7 @@ enum ContextCapture {
             isFloatingOverlay: context.isFloatingOverlay,
             isLauncher: isLauncherBundle(context.bundleID),
             currentFrontPID: currentFrontPID,
-            currentFocusedPID: currentFocusedIsXPC ? currentFrontPID : currentFocusedPID,
+            currentFocusedPID: currentFocusedIsHelper ? currentFrontPID : currentFocusedPID,
             currentFocusIsOverlay: currentFocusIsOverlay
         )
     }
@@ -346,7 +367,10 @@ enum ContextCapture {
                 if AXUIElementGetPid(focusedElement, &pid) == .success, pid > 0 {
                     focusedPID = pid
                     if pid != frontPID, let focusedApp = NSRunningApplication(processIdentifier: pid) {
-                        isFocusedXPC = (focusedApp.bundleURL?.pathExtension == "xpc")
+                        isFocusedXPC = isEmbeddedHelperBundle(
+                            focusedBundleURL: focusedApp.bundleURL,
+                            frontmostBundleURL: frontApp.bundleURL
+                        )
                         if !isFocusedXPC {
                             effectiveBundleID = focusedApp.bundleIdentifier ?? frontBundleID
                             effectiveAppName = focusedApp.localizedName ?? effectiveBundleID

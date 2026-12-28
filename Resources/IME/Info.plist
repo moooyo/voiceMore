@@ -28,10 +28,10 @@
 	<string>VoiceMoreIMKController</string>
 	<key>InputMethodType</key>
 	<string>palette</string>
-	<key>LSBackgroundOnly</key>
-	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrincipalClass</key>
@@ -40,13 +40,6 @@
 	<true/>
 	<key>TISInputSourceID</key>
 	<string>com.voicemore.inputmethod.VoiceMore</string>
-	<key>TISIntendedLanguage</key>
-	<string>zh-Hans</string>
-	<key>tsInputMethodCharacterRepertoireKey</key>
-	<array>
-		<string>Hans</string>
-		<string>Latn</string>
-	</array>
 	<key>tsInputMethodIconFileKey</key>
 	<string>ime_icon.png</string>
 </dict>

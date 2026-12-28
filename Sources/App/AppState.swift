@@ -298,6 +298,9 @@ final class AppState {
             updateUserKeyDownObservation()
         }
     }
+    private var currentRecordingDraftUnavailableReason: IMELiveBridge.UnavailableReason?
+    private var hintedStaleIMEAppPIDs: Set<pid_t> = []
+    private var hintedSecureInputOwnerPIDs: Set<pid_t> = []
 
     private func updateUserKeyDownObservation() {
         hotkeyMonitor?.setObserveUserKeyDown(liveDraftSession != nil || pendingRewriteDraftSession != nil)
@@ -1519,13 +1522,20 @@ final class AppState {
             SoundFeedback.play(locked ? .recordingLocked : .recordingStart, enabled: settings.enableInteractionSounds)
             capsuleController.show()
 
+            currentRecordingDraftUnavailableReason = nil
             if settings.enableLiveCursorDraft,
                let session = LiveDraftSession(
                    context: captured,
                    excludedBundleIDs: settings.imeExcludedBundleIDs
-               ),
-               session.isIMEAvailable {
-                liveDraftSession = session
+               ) {
+                if session.isIMEAvailable {
+                    liveDraftSession = session
+                    hintedSecureInputOwnerPIDs.removeAll()
+                } else {
+                    currentRecordingDraftUnavailableReason = session.unavailableReason
+                    session.finish()
+                    liveDraftSession = nil
+                }
             } else {
                 liveDraftSession = nil
             }
@@ -1600,7 +1610,9 @@ final class AppState {
                             self.livePreviewText = update.fullLiveTranscript
                             if let draft = self.liveDraftSession, self.streamingLoopRunning {
                                 let applied = await draft.apply(targetText: update.fullLiveTranscript)
-                                if !applied && !draft.isIMEAvailable {
+                                if applied {
+                                    self.isLiveCursorDraftActive = true
+                                } else if !draft.isIMEAvailable {
                                     self.isLiveCursorDraftActive = false
                                 }
                             }
@@ -1641,6 +1653,7 @@ final class AppState {
 
         let draft = liveDraftSession
         liveDraftSession = nil
+        currentRecordingDraftUnavailableReason = nil
 
         if sessionIDToCancel != nil {
             asrEngine.markReleasePending()
@@ -1679,11 +1692,13 @@ final class AppState {
         let activeStreamingTask = streamingTask
         let sessionIDToCancel = activeStreamingSessionID
         let activeDraft = liveDraftSession
+        let earlyUnavailableReason = currentRecordingDraftUnavailableReason
         streamingLoopRunning = false
         streamingTask = nil
         activeStreamingSessionID = nil
         usingStreamingForCurrentRecording = false
         liveDraftSession = nil
+        currentRecordingDraftUnavailableReason = nil
 
         let captured = activeContext ?? CapturedContext(
             bundleID: "",
@@ -1761,7 +1776,8 @@ final class AppState {
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
-                        draftSession: activeDraft
+                        draftSession: activeDraft,
+                        earlyDraftUnavailableReason: earlyUnavailableReason
                     )
                 } catch {
                     if self.pendingRewriteDraftSession === activeDraft {
@@ -1822,7 +1838,8 @@ final class AppState {
                         captured: captured,
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
-                        draftSession: activeDraft
+                        draftSession: activeDraft,
+                        earlyDraftUnavailableReason: earlyUnavailableReason
                     )
                 } catch {
                     if self.pendingRewriteDraftSession === activeDraft {
@@ -1881,7 +1898,8 @@ final class AppState {
         captured: CapturedContext,
         dictionarySnapshot: [DictionaryEntry],
         settingsSnapshot: AppSettings,
-        draftSession: LiveDraftSession?
+        draftSession: LiveDraftSession?,
+        earlyDraftUnavailableReason: IMELiveBridge.UnavailableReason? = nil
     ) async {
         pendingRewriteDraftSession = draftSession
         defer {
@@ -1912,7 +1930,9 @@ final class AppState {
         livePreviewText = asr.text
         if let draftSession, draftSession.insertedText != asr.text {
             let applied = await draftSession.apply(targetText: asr.text)
-            if !applied && !draftSession.isIMEAvailable {
+            if applied {
+                isLiveCursorDraftActive = true
+            } else if !draftSession.isIMEAvailable {
                 isLiveCursorDraftActive = false
             }
         }
@@ -2040,6 +2060,7 @@ final class AppState {
 
         var rewriteSkippedByUser = false
         var didDeliverFinalText = false
+        var committedViaIME = false
         var copiedInsteadOfInjected = false
 
         if let draftSession {
@@ -2053,6 +2074,7 @@ final class AppState {
             switch outcome {
             case .committedInPlace:
                 didDeliverFinalText = true
+                committedViaIME = true
             case .skippedByUser:
                 rewriteSkippedByUser = true
             case .fallbackToPaste:
@@ -2129,13 +2151,48 @@ final class AppState {
             capsuleController.show()
             scheduleCapsuleDismiss(after: 2.4)
         } else if didDeliverFinalText {
-            let perceivedMs = asr.tailElapsedMs + llmMs
-            let seconds = String(format: "%.1f", max(0.1, Double(perceivedMs) / 1000.0))
-            phase = .completed(String(localized: "\(seconds) s"))
-            capsuleController.show()
-            scheduleCapsuleDismiss(after: 1.0)
+            let fallbackReason = draftSession?.unavailableReason ?? earlyDraftUnavailableReason
+            if !committedViaIME,
+               effectiveContext.effectiveMode == .dictation,
+               let hint = resolveLiveDraftFallbackHint(reason: fallbackReason, context: effectiveContext) {
+                phase = .completed(hint)
+                capsuleController.show()
+                scheduleCapsuleDismiss(after: 2.6)
+            } else {
+                let perceivedMs = asr.tailElapsedMs + llmMs
+                let seconds = String(format: "%.1f", max(0.1, Double(perceivedMs) / 1000.0))
+                phase = .completed(String(localized: "\(seconds) s"))
+                capsuleController.show()
+                scheduleCapsuleDismiss(after: 1.0)
+            }
         } else {
             resetIdleUI()
+        }
+    }
+
+    private func resolveLiveDraftFallbackHint(
+        reason: IMELiveBridge.UnavailableReason?,
+        context: CapturedContext
+    ) -> String? {
+        guard let reason else { return nil }
+        switch reason {
+        case .clientTimeout(let targetPredatesPalette) where targetPredatesPalette:
+            guard context.targetPID > 0,
+                  !context.appName.isEmpty,
+                  hintedStaleIMEAppPIDs.insert(context.targetPID).inserted else {
+                return nil
+            }
+            return String(localized: "Reopen \(context.appName) for live draft")
+        case .secureInput(let owner):
+            guard let owner,
+                  owner.pid != context.targetPID,
+                  !owner.appName.isEmpty,
+                  hintedSecureInputOwnerPIDs.insert(owner.pid).inserted else {
+                return nil
+            }
+            return String(localized: "Live draft paused by \(owner.appName)")
+        default:
+            return nil
         }
     }
 

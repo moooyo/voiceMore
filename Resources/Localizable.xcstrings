@@ -5319,6 +5319,22 @@
         }
       }
     },
+    "Live draft paused by %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live draft paused by %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在锁定安全输入"
+          }
+        }
+      }
+    },
     "Load Models at Launch": {
       "localizations": {
         "en": {
@@ -7645,6 +7661,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "去掉语气词和改口，补好标点与分段"
+          }
+        }
+      }
+    },
+    "Reopen %@ for live draft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen %@ for live draft"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重开 %@ 即可光标实时上屏"
           }
         }
       }

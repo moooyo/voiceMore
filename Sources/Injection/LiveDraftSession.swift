@@ -24,6 +24,7 @@ final class LiveDraftSession {
         "org.alacritty"
     ]
 
+    let context: CapturedContext
     let targetPID: pid_t
     let targetBundleID: String
     private(set) var insertedText: String = ""
@@ -37,14 +38,24 @@ final class LiveDraftSession {
         return imeBridge.state == .activating || imeBridge.state == .active
     }
 
+    var unavailableReason: IMELiveBridge.UnavailableReason? {
+        imeBridge?.unavailableReason
+    }
+
     static func supportsLiveCursorDraft(
         for context: CapturedContext,
         excludedBundleIDs: [String] = []
     ) -> Bool {
         guard context.effectiveMode == .dictation else { return false }
-        guard !context.isFloatingOverlay else { return false }
-        guard !terminalBundles.contains(context.bundleID) else { return false }
         guard !ContextCapture.isLauncherBundle(context.bundleID) else { return false }
+        // External non-activating overlays owned by a different PID (e.g. menu-bar popovers)
+        // stay on single-shot paste; same-PID in-app floating panels and popovers work safely
+        // with our non-activating Palette IME.
+        let isCrossProcessOverlay = context.focusedPID > 0
+            && context.targetPID > 0
+            && context.focusedPID != context.targetPID
+        guard !isCrossProcessOverlay else { return false }
+        guard !terminalBundles.contains(context.bundleID) else { return false }
         guard !isBundleExcluded(context.bundleID, excludedBundleIDs: excludedBundleIDs) else { return false }
         return true
     }
@@ -92,10 +103,14 @@ final class LiveDraftSession {
               let app = NSWorkspace.shared.frontmostApplication else {
             return nil
         }
+        self.context = context
         self.targetPID = app.processIdentifier
         self.targetBundleID = context.bundleID
 
-        let bridge = IMELiveBridge { [weak self] in
+        let bridge = IMELiveBridge(
+            targetPID: app.processIdentifier,
+            targetBundleID: context.bundleID
+        ) { [weak self] in
             self?.markUserIntervened()
         }
         self.imeBridge = bridge
@@ -130,6 +145,21 @@ final class LiveDraftSession {
         imeBridge?.closeImmediately()
     }
 
+    private func isTargetStillFocusedForDraft() -> Bool {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard frontPID == targetPID else {
+            liveDraftLogger.info("Skip live draft: frontmost PID changed (expected=\(self.targetPID), got=\(frontPID ?? -1))")
+            return false
+        }
+        if context.isFloatingOverlay {
+            guard ContextCapture.isTargetStillFocused(for: context) else {
+                liveDraftLogger.info("Skip live draft: in-app floating overlay no longer focused")
+                return false
+            }
+        }
+        return true
+    }
+
     /// Incrementally updates the underlined IME marked text at the cursor to match `targetText`.
     @discardableResult
     func apply(targetText: String) async -> Bool {
@@ -138,7 +168,7 @@ final class LiveDraftSession {
             return false
         }
 
-        if imeBridge.state == .activating {
+        if imeBridge.state == .activating || imeBridge.state == .waitingForClient {
             _ = await imeBridge.ensureActive()
             guard !isClosed, !hasUserIntervened else { return false }
         }
@@ -147,10 +177,8 @@ final class LiveDraftSession {
             return false
         }
 
-        // Never update marked text in a different app if the user switched focus mid-dictation.
-        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        guard frontPID == targetPID else {
-            liveDraftLogger.info("Skip apply: frontmost PID changed (expected=\(self.targetPID), got=\(frontPID ?? -1))")
+        // Never update marked text in a different app (or after closing an in-app popover).
+        guard isTargetStillFocusedForDraft() else {
             return false
         }
 
@@ -178,8 +206,12 @@ final class LiveDraftSession {
             }
         }
 
-        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        guard frontPID == targetPID else {
+        if imeBridge.state == .waitingForClient {
+            await finishAsync()
+            return false
+        }
+
+        guard isTargetStillFocusedForDraft() else {
             await finishAsync()
             return false
         }

@@ -4,8 +4,11 @@ import Foundation
 if CommandLine.arguments.contains("--register-ime") {
     let url = IMEBridge.installedIMEURL
     if FileManager.default.fileExists(atPath: url.path) {
-        InputSourceSwitcher.ensurePaletteEnabledInPreferences()
+        let prefsUpdated = InputSourceSwitcher.ensurePaletteEnabledInPreferences()
         _ = TISRegisterInputSource(url as CFURL)
+        if prefsUpdated {
+            InputSourceSwitcher.postInputSourcesChangedNotifications()
+        }
     }
     exit(0)
 }

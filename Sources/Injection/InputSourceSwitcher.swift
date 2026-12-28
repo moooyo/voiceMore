@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Foundation
+import IOKit
 import OSLog
 
 private let tisLogger = Logger(subsystem: "com.voicemore.app", category: "InputSource")
@@ -15,11 +16,20 @@ enum IMEInstallStatus: Equatable, Sendable {
     }
 }
 
+struct SecureInputOwner: Equatable, Sendable {
+    let pid: pid_t
+    let appName: String
+    let bundleID: String
+}
+
 @MainActor
 enum InputSourceSwitcher {
     private nonisolated static let thirdPartyInputSourcesDomain = "com.apple.inputsources"
     private nonisolated static let thirdPartyInputSourcesKey = "AppleEnabledThirdPartyInputSources"
     private nonisolated static let nonKeyboardKind = "Non Keyboard Input Method"
+    private nonisolated static let paletteEnabledAtDefaultsKey = "VoiceMore.PaletteEnabledAt"
+    private nonisolated static let installedInputSourcesChangedNotification = Notification.Name("AppleInstalledInputSourcesChangedNotification")
+    private nonisolated static let enabledInputSourcesChangedNotification = Notification.Name("AppleEnabledInputSourcesChangedNotification")
 
     /// Refreshes com.apple.inputsources and HIToolbox's on-disk IntlDataCache in a short-lived
     /// child process before the host app makes its first TIS call. Calling TISRegisterInputSource
@@ -47,10 +57,15 @@ enum InputSourceSwitcher {
     /// Ensures VoiceMoreIME is enabled as a Non-Keyboard Palette Input Method in
     /// `com.apple.inputsources` (`AppleEnabledThirdPartyInputSources`), removing any stale
     /// keyboard/mode entries for our bundle ID while preserving all other third-party input sources.
+    /// Returns `true` if preferences were modified.
+    @discardableResult
     nonisolated static func ensurePaletteEnabledInPreferences(
-        domain: CFString = thirdPartyInputSourcesDomain as CFString
-    ) {
+        domain: CFString = thirdPartyInputSourcesDomain as CFString,
+        defaults: UserDefaults = .standard,
+        now: Date = Date()
+    ) -> Bool {
         let key = thirdPartyInputSourcesKey as CFString
+        let isSystemDomain = (domain as String) == thirdPartyInputSourcesDomain
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         let existing = (CFPreferencesCopyValue(
             key,
@@ -63,7 +78,12 @@ enum InputSourceSwitcher {
         let alreadyCanonical = ownEntries.count == 1
             && (ownEntries[0]["InputSourceKind"] as? String) == nonKeyboardKind
             && ownEntries[0]["Input Mode"] == nil
-        guard !alreadyCanonical else { return }
+        if alreadyCanonical {
+            if isSystemDomain {
+                recordPaletteEnabledTimestampIfMissing(defaults: defaults, now: now)
+            }
+            return false
+        }
 
         var updated = existing.filter { ($0["Bundle ID"] as? String) != IMEBridge.imeBundleID }
         updated.append([
@@ -78,10 +98,109 @@ enum InputSourceSwitcher {
             kCFPreferencesAnyHost
         )
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        if isSystemDomain {
+            defaults.set(now.timeIntervalSince1970, forKey: paletteEnabledAtDefaultsKey)
+        }
+        return true
+    }
+
+    nonisolated static func postInputSourcesChangedNotifications() {
+        let center = DistributedNotificationCenter.default()
+        center.postNotificationName(
+            installedInputSourcesChangedNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        center.postNotificationName(
+            enabledInputSourcesChangedNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+    }
+
+    nonisolated static func paletteEnabledAt(defaults: UserDefaults = .standard) -> Date? {
+        guard let timestamp = defaults.object(forKey: paletteEnabledAtDefaultsKey) as? Double,
+              timestamp > 0 else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: timestamp)
+    }
+
+    nonisolated static func recordPaletteEnabledTimestampIfMissing(
+        defaults: UserDefaults = .standard,
+        now: Date = Date()
+    ) {
+        if defaults.object(forKey: paletteEnabledAtDefaultsKey) == nil {
+            defaults.set(now.timeIntervalSince1970, forKey: paletteEnabledAtDefaultsKey)
+        }
+    }
+
+    nonisolated static func doesProcessLaunchPredatePalette(
+        launchDate: Date?,
+        paletteEnabledAt: Date?
+    ) -> Bool {
+        guard let launchDate, let paletteEnabledAt else { return false }
+        return launchDate < paletteEnabledAt
+    }
+
+    static func doesProcessPredatePaletteRegistration(
+        pid: pid_t,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        guard pid > 0,
+              let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate else {
+            return false
+        }
+        return doesProcessLaunchPredatePalette(
+            launchDate: launchDate,
+            paletteEnabledAt: paletteEnabledAt(defaults: defaults)
+        )
     }
 
     static func isSecureInputActive() -> Bool {
         IsSecureEventInputEnabled()
+    }
+
+    nonisolated static func parseSecureInputPID(from consoleUsers: [[String: Any]]) -> pid_t? {
+        for user in consoleUsers {
+            if let onConsole = user["kCGSSessionOnConsoleKey"] as? Bool, !onConsole {
+                continue
+            }
+            if let pidNum = user["kCGSSessionSecureInputPID"] as? NSNumber {
+                let pid = pid_t(pidNum.int32Value)
+                if pid > 0 { return pid }
+            }
+        }
+        for user in consoleUsers {
+            if let pidNum = user["kCGSSessionSecureInputPID"] as? NSNumber {
+                let pid = pid_t(pidNum.int32Value)
+                if pid > 0 { return pid }
+            }
+        }
+        return nil
+    }
+
+    /// Identifies the process holding macOS Secure Event Input via IORegistry `IOConsoleUsers`.
+    static func secureInputOwner() -> SecureInputOwner? {
+        guard IsSecureEventInputEnabled() else { return nil }
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        guard root != 0 else { return nil }
+        defer { IOObjectRelease(root) }
+        guard let consoleUsers = IORegistryEntryCreateCFProperty(
+            root,
+            "IOConsoleUsers" as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? [[String: Any]],
+              let pid = parseSecureInputPID(from: consoleUsers) else {
+            return nil
+        }
+        let app = NSRunningApplication(processIdentifier: pid)
+        let bundleID = app?.bundleIdentifier ?? ""
+        let appName = app?.localizedName ?? (bundleID.isEmpty ? "PID \(pid)" : bundleID)
+        return SecureInputOwner(pid: pid, appName: appName, bundleID: bundleID)
     }
 
     static func status() -> IMEInstallStatus {
@@ -109,6 +228,7 @@ enum InputSourceSwitcher {
             return
         }
         tisLogger.notice("VoiceMoreIME palette enabled in TIS at startup")
+        recordPaletteEnabledTimestampIfMissing()
 
         // Ensure palette is not left selected if Voice More previously crashed mid-dictation.
         deselectPaletteInputSource()
@@ -174,7 +294,7 @@ enum InputSourceSwitcher {
             return .notInstalled
         }
 
-        ensurePaletteEnabledInPreferences()
+        let prefsUpdated = ensurePaletteEnabledInPreferences()
         prewarmRegistrationOutOfProcessIfInstalled()
 
         if !isPaletteInputSourceEnabled() {
@@ -186,6 +306,9 @@ enum InputSourceSwitcher {
                 let enableStatus = TISEnableInputSource(source)
                 tisLogger.info("TISEnableInputSource(\(IMEBridge.imeInputSourceID, privacy: .public)) -> \(enableStatus)")
             }
+            postInputSourcesChangedNotifications()
+        } else if prefsUpdated {
+            postInputSourcesChangedNotifications()
         }
 
         let updated = status()

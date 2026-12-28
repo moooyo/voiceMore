@@ -9,8 +9,8 @@ MainActor.assumeIsolated {
         reason: "VoiceMoreIME low-latency dictation bridge"
     )
     let app = NSApplication.shared
-    // Non-keyboard palette helper must never steal activation or show UI chrome.
-    app.setActivationPolicy(.prohibited)
+    // Non-keyboard palette helper must never show a Dock icon or steal activation.
+    app.setActivationPolicy(.accessory)
     let bundleID = Bundle.main.bundleIdentifier ?? IMEBridge.imeBundleID
     let connectionName = (Bundle.main.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String)
         ?? IMEBridge.connectionName

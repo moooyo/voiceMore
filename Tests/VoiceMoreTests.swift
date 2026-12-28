@@ -375,8 +375,24 @@ final class VoiceMoreTests: XCTestCase {
 
         // Non-activating overlay: focused PID differs from frontmost app PID
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 200, focusedBundleID: "com.example.MenuBarTool"))
-        // Embedded XPC helper (e.g. WebContent / openAndSavePanelService) is NOT an overlay
+        // Embedded XPC or nested app helper (e.g. WebContent, Electron/Chromium/QQNT Helper) is NOT an overlay
         XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 200, focusedBundleID: "com.apple.Notes", isFocusedProcessXPC: true))
+        XCTAssertTrue(ContextCapture.isEmbeddedHelperBundle(
+            focusedBundleURL: URL(fileURLWithPath: "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc"),
+            frontmostBundleURL: URL(fileURLWithPath: "/Applications/Safari.app")
+        ))
+        XCTAssertTrue(ContextCapture.isEmbeddedHelperBundle(
+            focusedBundleURL: URL(fileURLWithPath: "/Applications/QQ.app/Contents/Frameworks/QQ Helper (Renderer).app"),
+            frontmostBundleURL: URL(fileURLWithPath: "/Applications/QQ.app")
+        ))
+        XCTAssertFalse(ContextCapture.isEmbeddedHelperBundle(
+            focusedBundleURL: URL(fileURLWithPath: "/Applications/Raycast.app"),
+            frontmostBundleURL: URL(fileURLWithPath: "/Applications/QQ.app")
+        ))
+        XCTAssertFalse(ContextCapture.isEmbeddedHelperBundle(
+            focusedBundleURL: URL(fileURLWithPath: "/Applications/QQExtra.app"),
+            frontmostBundleURL: URL(fileURLWithPath: "/Applications/QQ.app")
+        ))
 
         // Popover & floating window subroles
         XCTAssertTrue(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Safari", hasPopoverAncestor: true))
@@ -389,7 +405,8 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowRole: "AXWindow", windowSubrole: "AXStandardWindow"))
         XCTAssertFalse(ContextCapture.classifyFloatingOverlay(frontmostPID: 100, focusedPID: 100, focusedBundleID: "com.apple.Notes", windowRole: "AXWindow", windowSubrole: "AXDialog"))
 
-        // LiveDraftSession skips launchers and any detected floating overlay
+        // LiveDraftSession skips launchers and cross-PID non-activating overlays, while allowing
+        // same-PID in-app floating panels and popovers (safe with non-activating Palette IME).
         let raycastCtx = CapturedContext(
             bundleID: "com.raycast.macos",
             appName: "Raycast",
@@ -400,6 +417,19 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: raycastCtx))
 
+        let crossPIDOverlayCtx = CapturedContext(
+            bundleID: "com.example.MenuBarTool",
+            appName: "MenuBarTool",
+            windowTitle: "",
+            scene: .general,
+            customInstruction: "",
+            selectedText: "",
+            targetPID: 100,
+            focusedPID: 200,
+            isFloatingOverlay: true
+        )
+        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: crossPIDOverlayCtx))
+
         let popoverCtx = CapturedContext(
             bundleID: "com.apple.Safari",
             appName: "Safari",
@@ -407,9 +437,11 @@ final class VoiceMoreTests: XCTestCase {
             scene: .general,
             customInstruction: "",
             selectedText: "",
+            targetPID: 100,
+            focusedPID: 100,
             isFloatingOverlay: true
         )
-        XCTAssertFalse(LiveDraftSession.supportsLiveCursorDraft(for: popoverCtx))
+        XCTAssertTrue(LiveDraftSession.supportsLiveCursorDraft(for: popoverCtx))
 
         let regularCtx = CapturedContext(
             bundleID: "com.apple.Notes",
@@ -2421,7 +2453,8 @@ final class VoiceMoreTests: XCTestCase {
         CFPreferencesSetValue(key, seeded as CFArray, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
 
-        InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+        let changedFirst = InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+        XCTAssertTrue(changedFirst)
 
         let result = CFPreferencesCopyValue(
             key,
@@ -2436,7 +2469,8 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertNil(result?[1]["Input Mode"])
 
         // Calling a second time is idempotent.
-        InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+        let changedSecond = InputSourceSwitcher.ensurePaletteEnabledInPreferences(domain: domain)
+        XCTAssertFalse(changedSecond)
         let second = CFPreferencesCopyValue(
             key,
             domain,
@@ -2444,6 +2478,85 @@ final class VoiceMoreTests: XCTestCase {
             kCFPreferencesAnyHost
         ) as? [[String: Any]]
         XCTAssertEqual(second?.count, 2)
+    }
+
+    func testBundledPaletteIMEInfoPlistUsesLSUIElementWithoutLanguageRestriction() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let imePlistURL = try XCTUnwrap(
+            appBundle.resourceURL?
+                .appendingPathComponent(IMEBridge.imeAppName)
+                .appendingPathComponent("Contents/Info.plist")
+        )
+        let data = try Data(contentsOf: imePlistURL)
+        let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+
+        XCTAssertEqual(plist["InputMethodType"] as? String, "palette")
+        XCTAssertEqual(plist["LSUIElement"] as? Bool, true)
+        XCTAssertNil(plist["LSBackgroundOnly"])
+        XCTAssertNil(plist["TISIntendedLanguage"])
+        XCTAssertNil(plist["tsInputMethodCharacterRepertoireKey"])
+        XCTAssertEqual(plist["ComponentInvisibleInSystemUI"] as? Bool, true)
+    }
+
+    func testPaletteRegistrationTimestampAndSecureInputOwnerParsing() {
+        let registeredAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let olderLaunch = registeredAt.addingTimeInterval(-600)
+        let newerLaunch = registeredAt.addingTimeInterval(15)
+
+        XCTAssertTrue(InputSourceSwitcher.doesProcessLaunchPredatePalette(launchDate: olderLaunch, paletteEnabledAt: registeredAt))
+        XCTAssertFalse(InputSourceSwitcher.doesProcessLaunchPredatePalette(launchDate: newerLaunch, paletteEnabledAt: registeredAt))
+        XCTAssertFalse(InputSourceSwitcher.doesProcessLaunchPredatePalette(launchDate: nil, paletteEnabledAt: registeredAt))
+        XCTAssertFalse(InputSourceSwitcher.doesProcessLaunchPredatePalette(launchDate: olderLaunch, paletteEnabledAt: nil))
+
+        let suiteName = "com.voicemore.tests.palette-ts.\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertNil(InputSourceSwitcher.paletteEnabledAt(defaults: testDefaults))
+        InputSourceSwitcher.recordPaletteEnabledTimestampIfMissing(defaults: testDefaults, now: registeredAt)
+        XCTAssertEqual(InputSourceSwitcher.paletteEnabledAt(defaults: testDefaults)?.timeIntervalSince1970 ?? 0, registeredAt.timeIntervalSince1970, accuracy: 0.001)
+        // Subsequent recordIfMissing does not overwrite an existing registration timestamp.
+        InputSourceSwitcher.recordPaletteEnabledTimestampIfMissing(defaults: testDefaults, now: newerLaunch)
+        XCTAssertEqual(InputSourceSwitcher.paletteEnabledAt(defaults: testDefaults)?.timeIntervalSince1970 ?? 0, registeredAt.timeIntervalSince1970, accuracy: 0.001)
+
+        // Secure Input PID parsing prefers the active on-console user entry.
+        let consoleUsers: [[String: Any]] = [
+            ["kCGSSessionOnConsoleKey": false, "kCGSSessionSecureInputPID": NSNumber(value: 999)],
+            ["kCGSSessionOnConsoleKey": true, "kCGSSessionSecureInputPID": NSNumber(value: 8112)]
+        ]
+        XCTAssertEqual(InputSourceSwitcher.parseSecureInputPID(from: consoleUsers), 8112)
+        XCTAssertNil(InputSourceSwitcher.parseSecureInputPID(from: [["kCGSSessionOnConsoleKey": true]]))
+        XCTAssertNil(InputSourceSwitcher.parseSecureInputPID(from: [["kCGSSessionOnConsoleKey": true, "kCGSSessionSecureInputPID": NSNumber(value: 0)]]))
+    }
+
+    func testFallbackHintLocalizationsExistInEnglishAndChinese() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let zhPath = try XCTUnwrap(appBundle.path(forResource: "zh-Hans", ofType: "lproj"))
+        let enPath = try XCTUnwrap(appBundle.path(forResource: "en", ofType: "lproj"))
+        let zhBundle = try XCTUnwrap(Bundle(path: zhPath))
+        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+
+        let appName = "BaoCode"
+        XCTAssertEqual(
+            String(localized: "Reopen \(appName) for live draft", bundle: zhBundle),
+            "重开 BaoCode 即可光标实时上屏"
+        )
+        XCTAssertEqual(
+            String(localized: "Reopen \(appName) for live draft", bundle: enBundle),
+            "Reopen BaoCode for live draft"
+        )
+        let ownerName = "OpenVault"
+        XCTAssertEqual(
+            String(localized: "Live draft paused by \(ownerName)", bundle: zhBundle),
+            "OpenVault 正在锁定安全输入"
+        )
+        XCTAssertEqual(
+            String(localized: "Live draft paused by \(ownerName)", bundle: enBundle),
+            "Live draft paused by OpenVault"
+        )
     }
 
     @MainActor

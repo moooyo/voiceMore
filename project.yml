@@ -91,7 +91,7 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
-        LSBackgroundOnly: true
+        LSUIElement: true
         ComponentInvisibleInSystemUI: true
         InputMethodType: "palette"
         NSHighResolutionCapable: true
@@ -100,11 +100,7 @@ targets:
         InputMethodServerControllerClass: "VoiceMoreIMKController"
         TISInputSourceID: "com.voicemore.inputmethod.VoiceMore"
         TISIconIsTemplate: true
-        TISIntendedLanguage: "zh-Hans"
         tsInputMethodIconFileKey: "ime_icon.png"
-        tsInputMethodCharacterRepertoireKey:
-          - Hans
-          - Latn
     entitlements:
       path: Resources/IME/VoiceMoreIME.entitlements
       properties:
