@@ -178,7 +178,7 @@ final class IMEBridgeCoordinator {
         let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
         let client = activeController?.client()
         let bundleID = client?.bundleIdentifier() ?? ""
-        imeLogger.notice("handlePing: hasClient=\(client != nil) bundle=\(bundleID, privacy: .public)")
+        imeLogger.debug("handlePing: hasClient=\(client != nil) bundle=\(bundleID, privacy: .public)")
         post(
             IMEBridge.NotificationName.pong,
             userInfo: [

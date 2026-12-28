@@ -124,15 +124,6 @@ final class IMELiveBridge {
                 unavailableReason = nil
                 return true
             }
-            if isTargetFrontmostForAttach() {
-                post(
-                    IMEBridge.NotificationName.ping,
-                    userInfo: [
-                        IMEBridge.Key.sessionID: sessionID,
-                        IMEBridge.Key.hostPID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
-                    ]
-                )
-            }
             return false
         case .activating:
             if let task = activationTask {
