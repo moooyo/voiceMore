@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Voice More reads the active application context to adapt dictation tone and style.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Voice More captures a read-only system audio reference while speakers are playing to cancel video and media echo without lowering volume.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
