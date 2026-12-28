@@ -661,17 +661,23 @@ final class AppState {
     }
 
     func requestSystemAudioReferenceAccess() {
-        Task.detached(priority: .userInitiated) {
-            let ready = SystemAudioTap.requestOrVerifyAccess()
-            await MainActor.run { [weak self] in
+        let preStatus = PermissionManager.systemAudioCaptureStatus()
+        if preStatus == .granted {
+            refreshPermissions()
+            showToast(String(localized: "System audio reference is ready"))
+            return
+        }
+        if preStatus == .denied {
+            showToast(String(localized: "Enable “System Audio Recording Only” for Voice More in System Settings"))
+        }
+        PermissionManager.requestSystemAudioCapture { [weak self] granted in
+            Task { @MainActor in
                 guard let self else { return }
-                if ready {
+                self.refreshPermissions()
+                if granted {
                     self.showToast(String(localized: "System audio reference is ready"))
-                } else {
+                } else if preStatus != .denied {
                     self.showToast(String(localized: "Enable “System Audio Recording Only” for Voice More in System Settings"))
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
-                        NSWorkspace.shared.open(url)
-                    }
                 }
             }
         }

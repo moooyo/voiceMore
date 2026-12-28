@@ -1141,12 +1141,12 @@
         }
       }
     },
-    "Authorize / Check…": {
+    "Authorize…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "授权 / 检查…"
+            "value": "去授权…"
           }
         }
       }

@@ -346,10 +346,19 @@ struct AudioSettingsView: View {
 
                 if appState.settings.backgroundAudioMode == .hybridAEC {
                     LabeledContent {
-                        Button("Authorize / Check…") {
-                            appState.requestSystemAudioReferenceAccess()
+                        if appState.permissions.systemAudioCapture {
+                            HStack(spacing: 5) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("Granted")
+                            }
+                            .foregroundStyle(Color("StatusGreenText"))
+                        } else {
+                            Button("Authorize…") {
+                                appState.requestSystemAudioReferenceAccess()
+                            }
+                            .disabled(appState.phase.isBusy)
                         }
-                        .disabled(appState.phase.isBusy)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("System Audio Reference")
@@ -371,6 +380,7 @@ struct AudioSettingsView: View {
         .navigationTitle(DashboardTab.audio.title)
         .onAppear {
             appState.refreshMicrophones(updateDeviceListOnly: true)
+            appState.refreshPermissions()
         }
         .onDisappear {
             appState.stopMicrophoneTest()

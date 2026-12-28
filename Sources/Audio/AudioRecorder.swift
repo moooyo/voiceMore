@@ -278,9 +278,10 @@ final class AudioRecorder: @unchecked Sendable {
             return self.configGeneration
         }
 
-        // Smart bypass: engage read-only Process Tap + Hybrid RES only when enabled AND a
-        // non-headphone speaker output is actively playing audio.
+        // Smart bypass: engage read-only Process Tap + Hybrid RES only when enabled, not denied,
+        // and a non-headphone speaker output is actively playing audio.
         if config.backgroundAudioMode == .hybridAEC
+            && PermissionManager.systemAudioCaptureStatus() != .denied
             && AudioDeviceManager.shouldEngageSpeakerEchoCancellation() {
             startHybridAECIfAvailable(generation: gen)
         }
