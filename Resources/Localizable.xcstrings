@@ -2161,6 +2161,22 @@
         }
       }
     },
+    "Click the orange Microphone icon in the macOS menu bar (top-right) and choose “Voice Isolation”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click the orange Microphone icon in the macOS menu bar (top-right) and choose “Voice Isolation”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请点击屏幕右上角菜单栏的橙色麦克风图标，在「麦克风模式」中选择「语音突显」，选完会自动生效并关闭测试。"
+          }
+        }
+      }
+    },
     "Code": {
       "localizations": {
         "en": {

@@ -341,35 +341,58 @@ struct AudioSettingsView: View {
                     }
                 }
 
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        Text(
-                            appState.systemMicrophoneMode == .voiceIsolation
-                                ? String(localized: "Voice Isolation On")
-                                : appState.systemMicrophoneMode.displayName
-                        )
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(
-                            appState.systemMicrophoneMode == .voiceIsolation
-                                ? Color("StatusGreenText")
-                                : .secondary
-                        )
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Text(
+                                appState.systemMicrophoneMode == .voiceIsolation
+                                    ? String(localized: "Voice Isolation On")
+                                    : appState.systemMicrophoneMode.displayName
+                            )
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(
+                                appState.systemMicrophoneMode == .voiceIsolation
+                                    ? Color("StatusGreenText")
+                                    : .secondary
+                            )
 
-                        Button(
-                            appState.systemMicrophoneMode == .voiceIsolation
-                                ? String(localized: "Change…")
-                                : String(localized: "Set Up…")
-                        ) {
-                            appState.openSystemMicrophoneModes()
+                            Button(
+                                appState.isWaitingForVoiceIsolationSetup
+                                    ? String(localized: "Done")
+                                    : (appState.systemMicrophoneMode == .voiceIsolation
+                                        ? String(localized: "Change…")
+                                        : String(localized: "Set Up…"))
+                            ) {
+                                appState.openSystemMicrophoneModes()
+                            }
+                            .disabled(!appState.permissions.microphone || appState.phase.isBusy)
                         }
-                        .disabled(!appState.permissions.microphone || appState.phase.isBusy)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("macOS Voice Isolation")
+                            Text("Uses Apple neural voice isolation to further separate your voice from video dialogue")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("macOS Voice Isolation")
-                        Text("Uses Apple neural voice isolation to further separate your voice from video dialogue")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+
+                    if appState.isWaitingForVoiceIsolationSetup {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "mic.badge.plus")
+                                .foregroundStyle(Color("StatusOrangeText"))
+                                .padding(.top, 1)
+                            Text("Click the orange Microphone icon in the macOS menu bar (top-right) and choose “Voice Isolation”.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.04))
+                        )
                     }
                 }
 
