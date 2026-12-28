@@ -362,17 +362,31 @@ struct OMLXClient: Sendable {
 
     func warmUpPrefix(systemPrompt: String, baseURL: String, modelID: String) async {
         do {
-            let prompts = RewritePrompts(
-                system: systemPrompt,
-                user: "<raw_transcript>\n测试\n</raw_transcript>"
-            )
-            _ = try await rewrite(
-                prompts: prompts,
+            // Probe once: if SSD/paged cache already holds the shared system_prefix_end snapshot,
+            // cachedPromptTokens > 0 and we skip the second probe with zero redundant work.
+            let first = try await rewrite(
+                prompts: RewritePrompts(
+                    system: systemPrompt,
+                    user: "<raw_transcript>\n测试\n</raw_transcript>"
+                ),
                 baseURL: baseURL,
                 modelID: modelID,
                 maxTokens: 1
             )
-            omlxLogger.notice("Warmed up oMLX LLM prefix cache for \(modelID, privacy: .public)")
+            // oMLX creates a shared system_prefix_end tail snapshot for hybrid GDN models only
+            // on the second observation of a system prompt with a distinct user suffix.
+            if first.cachedPromptTokens == 0 && !Task.isCancelled {
+                _ = try await rewrite(
+                    prompts: RewritePrompts(
+                        system: systemPrompt,
+                        user: "<raw_transcript>\n你好\n</raw_transcript>"
+                    ),
+                    baseURL: baseURL,
+                    modelID: modelID,
+                    maxTokens: 1
+                )
+            }
+            omlxLogger.notice("Warmed up oMLX LLM prefix cache for \(modelID, privacy: .public) (firstCached=\(first.cachedPromptTokens))")
         } catch {
             omlxLogger.notice("oMLX LLM prefix warmup skipped: \(error.localizedDescription, privacy: .public)")
         }

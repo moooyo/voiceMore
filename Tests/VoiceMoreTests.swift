@@ -721,8 +721,8 @@ final class VoiceMoreTests: XCTestCase {
             context: ctx,
             dictionary: []
         )
-        XCTAssertTrue(prompts.system.contains("(scene: Code & Technical)"))
-        XCTAssertTrue(prompts.system.contains("Precise technical style."))
+        XCTAssertTrue(prompts.user.contains("(scene: Code & Technical)"))
+        XCTAssertTrue(prompts.user.contains("Precise technical style."))
     }
 
     // MARK: - Wave 1: Audio, Whisper Mode, Sounds, Settings & Model Cache
@@ -802,7 +802,7 @@ final class VoiceMoreTests: XCTestCase {
             dictionary: []
         )
         XCTAssertTrue(prompts.system.contains("homophone misrecognitions"))
-        XCTAssertTrue(prompts.system.contains("Window title: voiceMore — Main"))
+        XCTAssertTrue(prompts.user.contains("Window title: voiceMore — Main"))
     }
 
     func testSileroVADEngineMatchesReferenceProbabilitiesOnSilenceAndFormants() throws {
@@ -1262,11 +1262,11 @@ final class VoiceMoreTests: XCTestCase {
             selectedText: ""
         )
         let ctxB = CapturedContext(
-            bundleID: "com.apple.Notes",
-            appName: "Notes",
-            windowTitle: "Meeting B",
-            scene: .document,
-            customInstruction: "",
+            bundleID: "com.apple.dt.Xcode",
+            appName: "Xcode",
+            windowTitle: "App.swift",
+            scene: .code,
+            customInstruction: "Keep code terms exact",
             selectedText: ""
         )
         let promptsA = PromptBuilder.buildRewritePrompts(
@@ -1286,16 +1286,20 @@ final class VoiceMoreTests: XCTestCase {
 
         let dictIdx = try! XCTUnwrap(promptsA.system.range(of: "Personal dictionary")?.lowerBound)
         let globalIdx = try! XCTUnwrap(promptsA.system.range(of: "User global preference")?.lowerBound)
-        let appIdx = try! XCTUnwrap(promptsA.system.range(of: "Active app:")?.lowerBound)
-        let titleIdx = try! XCTUnwrap(promptsA.system.range(of: "Window title:")?.lowerBound)
-
         XCTAssertLessThan(dictIdx, globalIdx)
-        XCTAssertLessThan(globalIdx, appIdx)
-        XCTAssertLessThan(appIdx, titleIdx)
 
-        // Switching notes inside the same app should share the entire prefix up to Window title.
-        let prefixA = String(promptsA.system[..<titleIdx])
-        XCTAssertTrue(promptsB.system.hasPrefix(prefixA))
+        // Switching apps, scenes, or window titles must produce an identical system prompt so
+        // hybrid GDN models on oMLX hit system_prefix_end on every dictation.
+        XCTAssertEqual(promptsA.system, promptsB.system)
+        XCTAssertFalse(promptsA.system.contains("Active app:"))
+        XCTAssertFalse(promptsA.system.contains("Window title:"))
+
+        // Volatile app metadata belongs inside <context> before <raw_transcript> in the user prompt.
+        let appIdx = try! XCTUnwrap(promptsB.user.range(of: "Active app: Xcode")?.lowerBound)
+        let titleIdx = try! XCTUnwrap(promptsB.user.range(of: "Window title: App.swift")?.lowerBound)
+        let rawIdx = try! XCTUnwrap(promptsB.user.range(of: "<raw_transcript>")?.lowerBound)
+        XCTAssertLessThan(appIdx, titleIdx)
+        XCTAssertLessThan(titleIdx, rawIdx)
     }
 
     func testHotkeyMonitorConsumePolicyAndForceLockedFollowUpSync() {
@@ -2487,9 +2491,20 @@ final class VoiceMoreTests: XCTestCase {
     }
 
     func testLLMEngineRecommendedMaxTokensScalesDynamicallyUpTo4096() {
-        let shortBudget = LocalLLMEngine.recommendedMaxTokens(forUserPrompt: "<raw_transcript>\n你好\n</raw_transcript>")
+        let shortWithContext = """
+        <context>
+        Active app: Xcode (scene: Code & Technical)
+        Style guideline: Precise technical style.
+        Window title: SomeVeryLongWindowTitleThatShouldNotInflateShortDictationMaxTokens.swift
+        </context>
+
+        <raw_transcript>
+        你好
+        </raw_transcript>
+        """
+        let shortBudget = LocalLLMEngine.recommendedMaxTokens(forUserPrompt: shortWithContext)
         XCTAssertGreaterThanOrEqual(shortBudget, 128)
-        XCTAssertLessThan(shortBudget, 1024)
+        XCTAssertLessThan(shortBudget, 256)
 
         let longDictation = "<raw_transcript>\n" + String(repeating: "测试长文本听写内容", count: 200) + "\n</raw_transcript>"
         let longBudget = LocalLLMEngine.recommendedMaxTokens(forUserPrompt: longDictation)

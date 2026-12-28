@@ -91,12 +91,19 @@ actor LocalLLMEngine {
     }
 
     static func recommendedMaxTokens(forUserPrompt userPrompt: String) -> Int {
-        // Scale dynamically up to 4096 tokens so long monologues, translations, and large
-        // selection edits (up to 4,000 chars) are never silently truncated mid-sentence.
-        if userPrompt.contains("<selected_text>") || userPrompt.contains("<original_selected_text>") {
-            return max(1024, min(4096, userPrompt.count * 2 + 256))
+        // Measure only the payload after any leading <context>...</context> block so short
+        // dictations keep tight generation budgets while long texts scale smoothly to 4096 tokens.
+        let payload: Substring
+        if let closeContext = userPrompt.range(of: "</context>") {
+            payload = userPrompt[closeContext.upperBound...]
+        } else {
+            payload = userPrompt[...]
         }
-        let contentChars = max(userPrompt.count - 36, 16)
+
+        if payload.contains("<selected_text>") || payload.contains("<original_selected_text>") {
+            return max(1024, min(4096, payload.count * 2 + 256))
+        }
+        let contentChars = max(payload.count - 36, 16)
         return max(128, min(4096, contentChars * 3 + 128))
     }
 }

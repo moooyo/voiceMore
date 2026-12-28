@@ -271,6 +271,7 @@ final class AppState {
     private var toastTask: Task<Void, Never>?
     private var pendingCommitDeleteAction: (() -> Void)?
     private var modelLoadTask: Task<Void, Never>?
+    private var prefixWarmupTask: Task<Void, Never>?
     private var onboardingModelTask: Task<Void, Never>?
     private var permissionTimer: Timer?
     private var appActiveObserver: NSObjectProtocol?
@@ -883,6 +884,8 @@ final class AppState {
             || settings.omlxBaseURL != oldOMLXBaseURL
         if llmConfigChanged {
             llmLoaded = false
+            prefixWarmupTask?.cancel()
+            prefixWarmupTask = nil
             Task { await llmEngine.unload() }
         }
         if settings.omlxBaseURL != oldOMLXBaseURL {
@@ -994,6 +997,8 @@ final class AppState {
     }
 
     func cancelModelLoading() {
+        prefixWarmupTask?.cancel()
+        prefixWarmupTask = nil
         guard isLoadingModels else { return }
         modelLoadTask?.cancel()
         modelLoadTask = nil
@@ -1049,27 +1054,6 @@ final class AppState {
                 try Task.checkCancellation()
                 llmLoaded = true
                 omlxConnected = true
-
-                let warmContext = CapturedContext(
-                    bundleID: "",
-                    appName: "Notes",
-                    windowTitle: "",
-                    scene: .general,
-                    customInstruction: "",
-                    selectedText: ""
-                )
-                let warmPrompts = PromptBuilder.buildRewritePrompts(
-                    rawTranscript: "",
-                    context: warmContext,
-                    dictionary: dictionaryEntries,
-                    globalInstruction: settings.customGlobalInstruction,
-                    personalStyleSummary: settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
-                )
-                await llmEngine.warmUpPrefix(
-                    systemPrompt: warmPrompts.system,
-                    modelID: activeLLMID,
-                    omlxBaseURL: settings.omlxBaseURL
-                )
             }
 
             var loadedModels = [asrShortName]
@@ -1083,6 +1067,12 @@ final class AppState {
             modelStatusMessage = String(localized: "Ready · \(modelSummary)")
             if case .loadingModels = phase {
                 phase = .idle
+            }
+
+            // Warm up invariant system prefixes in the background after reporting Ready so startup
+            // stays snappy while first dictation, selection edit, and translation hit KV cache immediately.
+            if settings.enableLLMRewrite {
+                scheduleBackgroundPrefixWarmup()
             }
         } catch is CancellationError {
             modelStatusMessage = String(localized: "Model loading cancelled")
@@ -1103,7 +1093,80 @@ final class AppState {
         }
     }
 
+    private func scheduleBackgroundPrefixWarmup() {
+        prefixWarmupTask?.cancel()
+        let modelID = settings.omlxLLMModelID
+        let baseURL = settings.omlxBaseURL
+        let dictSnapshot = dictionaryEntries
+        let globalInstruction = settings.customGlobalInstruction
+        let personalStyle = settings.enablePersonalStyleLearning ? styleProfile.styleSummary : ""
+        let includeSelectionEdit = settings.enableSelectionEdit
+        let includeTranslation = !settings.translationShortcuts.isEmpty
+        let translationLang = settings.activeTranslationLanguage
+
+        var systemPrompts: [String] = []
+        let dictationContext = CapturedContext(
+            bundleID: "", appName: "", windowTitle: "",
+            scene: .general, customInstruction: "", selectedText: ""
+        )
+        systemPrompts.append(
+            PromptBuilder.buildRewritePrompts(
+                rawTranscript: "",
+                context: dictationContext,
+                dictionary: dictSnapshot,
+                globalInstruction: globalInstruction,
+                personalStyleSummary: personalStyle
+            ).system
+        )
+        if includeSelectionEdit {
+            let editContext = CapturedContext(
+                bundleID: "", appName: "", windowTitle: "",
+                scene: .general, customInstruction: "", selectedText: "x"
+            )
+            systemPrompts.append(
+                PromptBuilder.buildRewritePrompts(
+                    rawTranscript: "",
+                    context: editContext,
+                    dictionary: dictSnapshot,
+                    globalInstruction: globalInstruction,
+                    personalStyleSummary: personalStyle
+                ).system
+            )
+        }
+        if includeTranslation {
+            let translationContext = CapturedContext(
+                bundleID: "", appName: "", windowTitle: "",
+                scene: .general, customInstruction: "", selectedText: "",
+                requestedMode: .translation,
+                translationTargetLanguage: translationLang
+            )
+            systemPrompts.append(
+                PromptBuilder.buildRewritePrompts(
+                    rawTranscript: "",
+                    context: translationContext,
+                    dictionary: dictSnapshot,
+                    globalInstruction: globalInstruction,
+                    personalStyleSummary: personalStyle
+                ).system
+            )
+        }
+
+        let engine = llmEngine
+        prefixWarmupTask = Task.detached(priority: .utility) {
+            for systemPrompt in systemPrompts {
+                guard !Task.isCancelled else { return }
+                await engine.warmUpPrefix(
+                    systemPrompt: systemPrompt,
+                    modelID: modelID,
+                    omlxBaseURL: baseURL
+                )
+            }
+        }
+    }
+
     func unloadModels() async {
+        prefixWarmupTask?.cancel()
+        prefixWarmupTask = nil
         await asrEngine.unload()
         await llmEngine.unload()
         asrLoaded = false

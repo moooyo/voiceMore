@@ -88,7 +88,7 @@ enum BenchmarkRunner {
         )
         let asrContext = PromptBuilder.buildASRContext(dictionary: dictionary, context: codeCtx)
 
-        // Warmup run (primes oMLX prefix cache)
+        // Warmup run (primes oMLX shared system_prefix_end snapshots for dictation & selection edit)
         _ = try await asrEngine.transcribe(
             samples: shortSamples,
             modelID: settings.omlxASRModelID,
@@ -97,8 +97,18 @@ enum BenchmarkRunner {
             omlxBaseURL: settings.omlxBaseURL
         )
         let warmPrompts = PromptBuilder.buildRewritePrompts(rawTranscript: "测试热身", context: codeCtx, dictionary: dictionary)
-        _ = try await llmEngine.rewrite(
-            prompts: warmPrompts,
+        await llmEngine.warmUpPrefix(
+            systemPrompt: warmPrompts.system,
+            modelID: settings.omlxLLMModelID,
+            omlxBaseURL: settings.omlxBaseURL
+        )
+        let warmEditCtx = CapturedContext(
+            bundleID: "", appName: "", windowTitle: "",
+            scene: .general, customInstruction: "", selectedText: "x"
+        )
+        let warmEditPrompts = PromptBuilder.buildRewritePrompts(rawTranscript: "", context: warmEditCtx, dictionary: dictionary)
+        await llmEngine.warmUpPrefix(
+            systemPrompt: warmEditPrompts.system,
             modelID: settings.omlxLLMModelID,
             omlxBaseURL: settings.omlxBaseURL
         )
