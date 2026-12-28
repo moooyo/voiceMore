@@ -255,15 +255,15 @@ struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
 }
 
 enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable, Sendable {
-    case voiceProcessing
+    case hybridAEC
     case raw
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .voiceProcessing:
-            String(localized: "Echo Cancel & Denoise (Keep Media)")
+        case .hybridAEC:
+            String(localized: "Smart Speaker Echo Cancel (Recommended)")
         case .raw:
             String(localized: "Off (Raw Microphone Audio)")
         }
@@ -271,10 +271,10 @@ enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable,
 
     var shortDescription: String {
         switch self {
-        case .voiceProcessing:
-            String(localized: "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos.")
+        case .hybridAEC:
+            String(localized: "Automatically cancels speaker video and media audio via read-only system audio reference without lowering volume or altering speaker quality. Bypasses automatically on headphones or silence.")
         case .raw:
-            String(localized: "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces.")
+            String(localized: "Always captures unprocessed microphone audio without reading system playback.")
         }
     }
 }
@@ -299,7 +299,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var customGlobalInstruction: String = ""
     // Audio & feedback
     var selectedMicrophoneUID: String = "" // Empty means macOS system default input
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .hybridAEC
     var enableWhisperMode: Bool = false
     var enableInteractionSounds: Bool = true
     // Desktop preferences
@@ -372,7 +372,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         forcedLanguage = try c.decodeIfPresent(String.self, forKey: .forcedLanguage) ?? ""
         customGlobalInstruction = try c.decodeIfPresent(String.self, forKey: .customGlobalInstruction) ?? ""
         selectedMicrophoneUID = try c.decodeIfPresent(String.self, forKey: .selectedMicrophoneUID) ?? ""
-        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .raw
+        backgroundAudioMode = (try? c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode)) ?? .hybridAEC
         enableWhisperMode = try c.decodeIfPresent(Bool.self, forKey: .enableWhisperMode) ?? false
         enableInteractionSounds = try c.decodeIfPresent(Bool.self, forKey: .enableInteractionSounds) ?? true
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false

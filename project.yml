@@ -31,6 +31,7 @@ targets:
       - path: Resources/Localizable.xcstrings
       - path: Resources/InfoPlist.xcstrings
       - path: Resources/silero_vad_16k.safetensors
+      - path: Resources/dtln_aec_128.safetensors
     info:
       path: Resources/Info.plist
       properties:
@@ -41,6 +42,7 @@ targets:
         LSUIElement: true
         NSHighResolutionCapable: true
         NSMicrophoneUsageDescription: "Voice More records your voice for speech-to-text dictation using the oMLX server you configure."
+        NSAudioCaptureUsageDescription: "Voice More captures a read-only system audio reference while speakers are playing to cancel video and media echo without lowering volume."
         NSAppleEventsUsageDescription: "Voice More reads the active application context to adapt dictation tone and style."
     entitlements:
       path: Resources/VoiceMore.entitlements
@@ -54,6 +56,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.voicemore.app
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_INCLUDE_PATHS:
+          - "$(SRCROOT)/ThirdParty/WebRTCAEC3/include"
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/ThirdParty/WebRTCAEC3/lib"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lvoicemore_aec3"
+          - "-lc++"
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
@@ -120,3 +131,5 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Voice More.app/Contents/MacOS/Voice More"
         BUNDLE_LOADER: "$(TEST_HOST)"
+        SWIFT_INCLUDE_PATHS:
+          - "$(SRCROOT)/ThirdParty/WebRTCAEC3/include"

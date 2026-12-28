@@ -353,6 +353,7 @@ final class AppState {
             globeKeyUsage = DesktopPreferences.globeKeyUsage()
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones(forceWarmup: true)
+            audioRecorder.preloadAECModel()
             deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
                 Task { @MainActor in
                     self?.refreshMicrophones()
@@ -656,6 +657,23 @@ final class AppState {
         micTestTick &+= 1
         if rewarmIdleEngine && permissions.microphone && !phase.isBusy {
             audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
+        }
+    }
+
+    func requestSystemAudioReferenceAccess() {
+        Task.detached(priority: .userInitiated) {
+            let ready = SystemAudioTap.requestOrVerifyAccess()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if ready {
+                    self.showToast(String(localized: "System audio reference is ready"))
+                } else {
+                    self.showToast(String(localized: "Enable “System Audio Recording Only” for Voice More in System Settings"))
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
         }
     }
 

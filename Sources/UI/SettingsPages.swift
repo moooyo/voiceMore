@@ -326,8 +326,8 @@ struct AudioSettingsView: View {
                         get: { appState.settings.backgroundAudioMode },
                         set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
                     )) {
+                        Text("Smart Speaker Echo Cancel").tag(BackgroundAudioProcessingMode.hybridAEC)
                         Text("Leave As Is").tag(BackgroundAudioProcessingMode.raw)
-                        Text("Remove Echo and Noise").tag(BackgroundAudioProcessingMode.voiceProcessing)
                     }
                     .labelsHidden()
                     .fixedSize()
@@ -335,12 +335,28 @@ struct AudioSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Background Sound")
                         Text(
-                            appState.settings.backgroundAudioMode == .raw
-                                ? String(localized: "Lowest latency. Best with wired headsets or audio interfaces")
-                                : String(localized: "Reduces speaker and room noise without pausing music")
+                            appState.settings.backgroundAudioMode == .hybridAEC
+                                ? String(localized: "Cancels speaker video echo without lowering volume or changing speaker sound. Auto-bypasses on headphones or silence")
+                                : String(localized: "Always captures unprocessed microphone audio without reading system playback")
                         )
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                    }
+                }
+
+                if appState.settings.backgroundAudioMode == .hybridAEC {
+                    LabeledContent {
+                        Button("Authorize / Check…") {
+                            appState.requestSystemAudioReferenceAccess()
+                        }
+                        .disabled(appState.phase.isBusy)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("System Audio Reference")
+                            Text("Requires macOS “System Audio Recording Only” permission (no screen recording)")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 

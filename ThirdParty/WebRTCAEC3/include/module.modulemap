@@ -1,0 +1,4 @@
+module VoiceMoreAEC3 {
+    header "voicemore_aec3.h"
+    export *
+}

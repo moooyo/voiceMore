@@ -1,3 +1,4 @@
+import CoreAudio
 import XCTest
 @testable import VoiceMore
 
@@ -769,14 +770,14 @@ final class VoiceMoreTests: XCTestCase {
     func testAppSettingsWave1DefaultsAndRoundTrip() throws {
         var settings = AppSettings()
         XCTAssertEqual(settings.selectedMicrophoneUID, "")
-        XCTAssertEqual(settings.backgroundAudioMode, .raw)
+        XCTAssertEqual(settings.backgroundAudioMode, .hybridAEC)
         XCTAssertFalse(settings.enableWhisperMode)
         XCTAssertTrue(settings.enableInteractionSounds)
         XCTAssertFalse(settings.showInDock)
         XCTAssertEqual(settings.appearance, .system)
 
         settings.selectedMicrophoneUID = "BuiltInMicrophoneDevice"
-        settings.backgroundAudioMode = .voiceProcessing
+        settings.backgroundAudioMode = .raw
         settings.enableWhisperMode = true
         settings.enableInteractionSounds = false
         settings.showInDock = true
@@ -785,18 +786,135 @@ final class VoiceMoreTests: XCTestCase {
         let encoded = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         XCTAssertEqual(decoded, settings)
+
+        // Legacy/removed audio mode strings fall back cleanly to .hybridAEC without breaking decode
+        let legacyJSON = #"{"backgroundAudioMode":"voiceProcessing"}"#.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy.backgroundAudioMode, .hybridAEC)
     }
 
-    func testInternalAggregateDeviceFilterExcludesPrivateVPIODevices() {
+    func testInternalAggregateDeviceFilterAndSpeakerSmartBypassPolicy() {
+        // Private HAL / VPIO / Process Tap aggregate devices are filtered out of Microphone lists
         XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
             uid: "VPAUAggregateAudioDevice-0x1234", name: "VPAUAggregateAudioDevice-0x1234"
         ))
         XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
             uid: "CADefaultDeviceAggregate-100-0", name: "CADefaultDeviceAggregate-100-0"
         ))
+        XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
+            uid: "com.voicemore.systap.abc-123", name: "VoiceMoreSystemAudioTap"
+        ))
         XCTAssertFalse(AudioDeviceManager.isInternalAggregateDevice(
             uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone"
         ))
+
+        // Smart bypass output route classification: speakers engage AEC, headphones bypass
+        XCTAssertTrue(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeBuiltIn,
+            dataSource: AudioDeviceManager.internalSpeakerDataSource,
+            name: "MacBook Pro Speakers"
+        ))
+        XCTAssertFalse(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeBuiltIn,
+            dataSource: AudioDeviceManager.headphoneDataSource,
+            name: "External Headphones"
+        ))
+        XCTAssertFalse(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeBluetooth,
+            dataSource: nil,
+            name: "AirPods Pro"
+        ))
+        XCTAssertFalse(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeBluetoothLE,
+            dataSource: nil,
+            name: "Bluetooth Headset"
+        ))
+        XCTAssertFalse(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeUSB,
+            dataSource: nil,
+            name: "USB-C Studio Headphones"
+        ))
+        XCTAssertTrue(AudioDeviceManager.isSpeakerOutput(
+            transportType: kAudioDeviceTransportTypeDisplayPort,
+            dataSource: nil,
+            name: "Studio Display Speakers"
+        ))
+    }
+
+    func testDTLN128EngineMatchesReferenceTFLiteOutput() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let dtln = try DTLN128Engine.loadBundled(in: appBundle)
+
+        let n = 1600
+        var ref = [Float](repeating: 0, count: n)
+        var near = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Double(i) / 16_000.0
+            ref[i] = Float(0.30 * sin(2 * .pi * 220 * t) + 0.15 * sin(2 * .pi * 660 * t))
+        }
+        for i in 0..<n {
+            let t = Double(i) / 16_000.0
+            let echo = i >= 128 ? 0.35 * ref[i - 128] : 0
+            near[i] = Float(0.20 * sin(2 * .pi * 440 * t)) + echo
+        }
+
+        let output = dtln.processOffline(near: near, ref: ref)
+        XCTAssertEqual(output.count, n)
+        XCTAssertFalse(output.contains(where: { !$0.isFinite }))
+
+        let expected: [(Int, Float)] = [
+            (0, 0.000682), (200, -0.000232), (400, 0.008344), (600, -0.006600),
+            (800, 0.006021), (1000, -0.006611), (1200, 0.002512), (1400, -0.000214),
+        ]
+        for (idx, expVal) in expected {
+            XCTAssertEqual(output[idx], expVal, accuracy: 5e-4, "Mismatch at sample \(idx)")
+        }
+        let rms = sqrt(output.reduce(0) { $0 + $1 * $1 } / Float(n))
+        XCTAssertEqual(rms, 0.011407, accuracy: 5e-4)
+    }
+
+    func testHybridAECProcessorBypassesSilenceAndCancelsActiveEcho() throws {
+        let appBundle = Bundle(for: AppState.self)
+        let dtln = try DTLN128Engine.loadBundled(in: appBundle)
+
+        // 1. Smart digital-silence bypass: silent reference passes raw mic through bit-identically
+        let silentProcessor = HybridAECProcessor(dtlnEngine: dtln)
+        let rawMic: [Float] = (0..<3337).map { i in Float(0.25 * sin(2 * .pi * 300 * Double(i) / 16_000.0)) }
+        let silentRef = [Float](repeating: 0, count: rawMic.count)
+        let bypassed = silentProcessor.processOffline(mic: rawMic, ref: silentRef)
+        XCTAssertEqual(bypassed.count, rawMic.count)
+        for i in rawMic.indices {
+            XCTAssertEqual(bypassed[i], rawMic[i], accuracy: 1e-6)
+        }
+
+        // 2. Active echo cancellation on a 2.5 s broadband speech-like signal with 38.7 ms (619-sample) delay
+        let total = 40_337 // intentionally not a multiple of 160 or 128
+        var ref = [Float](repeating: 0, count: total)
+        var rngState: UInt64 = 0x1234_5678_9ABC_DEF0
+        for i in 0..<total {
+            rngState = rngState &* 6364136223846793005 &+ 1442695040888963407
+            let u = Float(Int32(truncatingIfNeeded: rngState >> 33)) / Float(Int32.max)
+            let env = Float(0.5 + 0.5 * sin(2 * .pi * 3.5 * Double(i) / 16_000.0))
+            ref[i] = u * 0.25 * env
+        }
+        let lag = 619 // 38.69 ms MacBook acoustic delay
+        var echoMic = [Float](repeating: 0, count: total)
+        for i in lag..<total {
+            echoMic[i] = 0.45 * ref[i - lag]
+        }
+
+        let echoProcessor = HybridAECProcessor(dtlnEngine: dtln)
+        let cleaned = echoProcessor.processOffline(mic: echoMic, ref: ref)
+        XCTAssertEqual(cleaned.count, total)
+        XCTAssertFalse(cleaned.contains(where: { !$0.isFinite }))
+
+        // Measure echo attenuation in the converged second half (1.0 s .. 2.5 s)
+        let tailSliceIn = echoMic[16_000..<total]
+        let tailSliceOut = cleaned[16_000..<total]
+        let inRMS = sqrt(tailSliceIn.reduce(0) { $0 + $1 * $1 } / Float(tailSliceIn.count))
+        let outRMS = sqrt(tailSliceOut.reduce(0) { $0 + $1 * $1 } / Float(tailSliceOut.count))
+        let suppressionDB = 20.0 * log10(max(outRMS, 1e-9) / max(inRMS, 1e-9))
+        XCTAssertLessThan(suppressionDB, -15.0, "Expected > 15 dB echo attenuation, got \(suppressionDB) dB")
     }
 
     func testPromptBuilderIncludesHomophoneRepairAndWindowTitleContext() {
@@ -863,6 +981,14 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "Echo Cancel & Denoise (Keep Media)", value: nil, table: "Localizable"),
             "回声消除与降噪（不暂停媒体）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "Smart Speaker Echo Cancel", value: nil, table: "Localizable"),
+            "智能外放回声消除（推荐）"
+        )
+        XCTAssertEqual(
+            zhBundle.localizedString(forKey: "System Audio Reference", value: nil, table: "Localizable"),
+            "系统音频参考权限"
         )
         XCTAssertEqual(
             zhBundle.localizedString(forKey: "Concise & direct", value: nil, table: "Localizable"),

@@ -849,6 +849,26 @@
         }
       }
     },
+    "Always captures unprocessed microphone audio without reading system playback": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终采集原始麦克风音频，不读取系统外放参考"
+          }
+        }
+      }
+    },
+    "Always captures unprocessed microphone audio without reading system playback.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终采集原始麦克风音频，不读取系统外放参考。"
+          }
+        }
+      }
+    },
     "Analyze Again": {
       "localizations": {
         "en": {
@@ -1121,6 +1141,16 @@
         }
       }
     },
+    "Authorize / Check…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授权 / 检查…"
+          }
+        }
+      }
+    },
     "Auto": {
       "localizations": {
         "en": {
@@ -1245,6 +1275,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动（中文 / 英语）"
+          }
+        }
+      }
+    },
+    "Automatically cancels speaker video and media audio via read-only system audio reference without lowering volume or altering speaker quality. Bypasses automatically on headphones or silence.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外放播放时通过只读系统音频参考自动消除视频与媒体回声，不降音、不改外放音质；戴耳机或安静时自动直通原声。"
           }
         }
       }
@@ -1565,6 +1605,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消录音（Esc）"
+          }
+        }
+      }
+    },
+    "Cancels speaker video echo without lowering volume or changing speaker sound. Auto-bypasses on headphones or silence": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外放播放时自动消除视频人声，不降音、不变声；戴耳机或安静时自动直通原声"
           }
         }
       }
@@ -3249,6 +3299,16 @@
         }
       }
     },
+    "Enable “System Audio Recording Only” for Voice More in System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置中为 Voice More 开启「仅系统音频录制」"
+          }
+        }
+      }
+    },
     "Enabled": {
       "localizations": {
         "en": {
@@ -3485,6 +3545,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "创建 16 kHz 单声道音频转换器失败。"
+          }
+        }
+      }
+    },
+    "Failed to create 16 kHz reference audio converter.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建 16 kHz 参考音频转换器。"
           }
         }
       }
@@ -5857,6 +5927,16 @@
         }
       }
     },
+    "No active speaker output device found.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到可用的扬声器输出设备。"
+          }
+        }
+      }
+    },
     "No cached MLX models found on disk.": {
       "localizations": {
         "en": {
@@ -7633,6 +7713,16 @@
         }
       }
     },
+    "Requires macOS “System Audio Recording Only” permission (no screen recording)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 macOS「仅系统音频录制」权限（不含屏幕录制）"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "en": {
@@ -8529,6 +8619,26 @@
         }
       }
     },
+    "Smart Speaker Echo Cancel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能外放回声消除（推荐）"
+          }
+        }
+      }
+    },
+    "Smart Speaker Echo Cancel (Recommended)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能外放回声消除（推荐）"
+          }
+        }
+      }
+    },
     "Sounds": {
       "localizations": {
         "en": {
@@ -8929,6 +9039,16 @@
         }
       }
     },
+    "System Audio Reference": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统音频参考权限"
+          }
+        }
+      }
+    },
     "System Default": {
       "localizations": {
         "en": {
@@ -8957,6 +9077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统默认（自动检测）"
+          }
+        }
+      }
+    },
+    "System audio reference is ready": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统音频参考权限已就绪"
           }
         }
       }

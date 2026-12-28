@@ -2,10 +2,11 @@ import AudioToolbox
 import AVFoundation
 import CoreAudio
 import Foundation
+import OSLog
 
 struct AudioCaptureConfig: Equatable, Sendable {
     var deviceUID: String = ""
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .hybridAEC
     var whisperMode: Bool = false
 }
 
@@ -101,8 +102,11 @@ final class AudioRecorder: @unchecked Sendable {
     /// Upper bound on post-release drain wait (macOS AVAudioInputNode taps deliver every ~100 ms).
     static let defaultTailDrainMaxWaitSeconds: Double = 0.14
 
+    private static let logger = Logger(subsystem: "com.voicemore.app", category: "AudioRecorder")
+
     private let lock = NSLock()
     private let reconfigureQueue = DispatchQueue(label: "com.voicemore.audio.reconfigure", qos: .userInitiated)
+    private let aecQueue = DispatchQueue(label: "com.voicemore.audio.hybrid-aec", qos: .userInteractive)
     private let allowIdleWarmup: Bool
     private var engine: AVAudioEngine?
     private var configChangeObserver: NSObjectProtocol?
@@ -116,7 +120,10 @@ final class AudioRecorder: @unchecked Sendable {
     private var lastTapUptime: TimeInterval = 0
     private var isRecording = false
     private var activeWhisperMode = false
-    private var activeVoiceProcessing = false
+    private var activeHybridAEC = false
+    private var sharedDTLN: DTLN128Engine?
+    private var systemAudioTap: SystemAudioTap?
+    private var hybridAEC: HybridAECProcessor?
     private var converter: AVAudioConverter?
     private var converterSourceFormat: AVAudioFormat?
     private var monoDownmixFormat: AVAudioFormat?
@@ -128,12 +135,40 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     deinit {
+        stopSystemAudioTap()
         tearDownEngine(preserveForReuse: false)
         invalidateIdleEngine()
     }
 
-    var isVoiceProcessingActive: Bool {
-        lock.withLock { activeVoiceProcessing }
+    var isHybridAECActive: Bool {
+        lock.withLock { activeHybridAEC }
+    }
+
+    /// Loads bundled DTLN-128 weights once off the main thread so the first speaker-echo dictation
+    /// starts with zero model-load latency.
+    func preloadAECModel() {
+        reconfigureQueue.async { [weak self] in
+            guard let self else { return }
+            _ = self.resolveDTLNEngine()
+        }
+    }
+
+    private func resolveDTLNEngine() -> DTLN128Engine? {
+        if let existing = lock.withLock({ sharedDTLN }) {
+            return existing
+        }
+        do {
+            let loaded = try DTLN128Engine.loadBundled()
+            lock.withLock {
+                if sharedDTLN == nil {
+                    sharedDTLN = loaded
+                }
+            }
+            return loaded
+        } catch {
+            Self.logger.error("Failed to load bundled DTLN-128 weights: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Pre-prepares a stopped raw HAL AVAudioEngine off the main thread for non-Bluetooth mics
@@ -233,13 +268,21 @@ final class AudioRecorder: @unchecked Sendable {
             self.lastTapUptime = 0
             self.isRecording = true
             self.activeWhisperMode = config.whisperMode
-            self.activeVoiceProcessing = false
+            self.activeHybridAEC = false
+            self.hybridAEC = nil
             self.converter = nil
             self.converterSourceFormat = nil
             self.monoDownmixFormat = nil
             self.targetFormat = target
             self.levelHandler = onLevel
             return self.configGeneration
+        }
+
+        // Smart bypass: engage read-only Process Tap + Hybrid RES only when enabled AND a
+        // non-headphone speaker output is actively playing audio.
+        if config.backgroundAudioMode == .hybridAEC
+            && AudioDeviceManager.shouldEngageSpeakerEchoCancellation() {
+            startHybridAECIfAvailable(generation: gen)
         }
 
         do {
@@ -250,46 +293,78 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    private func startCaptureEngine(config: AudioCaptureConfig, generation: UInt64) throws {
-        if config.backgroundAudioMode == .voiceProcessing {
-            do {
-                try attachAndStartEngine(config: config, useVPIO: true, generation: generation)
-                return
-            } catch {
-                // VPIO can fail at prepare()/start() on Bluetooth/AirPods, input-only mics, or
-                // virtual/aggregate devices; retry on a clean AVAudioEngine with raw HAL input.
-                tearDownEngine(preserveForReuse: false)
+    private func startHybridAECIfAvailable(generation: UInt64) {
+        let dtln = resolveDTLNEngine()
+        let processor = HybridAECProcessor(dtlnEngine: dtln)
+        let tap = SystemAudioTap()
+        do {
+            try tap.start { [weak self, weak processor] refSamples, hostNs in
+                guard let self, let processor else { return }
+                self.aecQueue.async {
+                    processor.pushReference(samples: refSamples, startHostNs: hostNs)
+                }
             }
+            let committed: Bool = lock.withLock {
+                guard isRecording, configGeneration == generation else { return false }
+                self.systemAudioTap = tap
+                self.hybridAEC = processor
+                self.activeHybridAEC = true
+                return true
+            }
+            if !committed {
+                tap.stop()
+            } else {
+                Self.logger.info("Hybrid RES engaged (Process Tap + AEC3 linear -> DTLN-128)")
+            }
+        } catch {
+            tap.stop()
+            Self.logger.notice("System Audio Tap unavailable, continuing with raw mic: \(error.localizedDescription, privacy: .public)")
         }
-        try attachAndStartEngine(config: config, useVPIO: false, generation: generation)
     }
 
-    private func configureVoiceProcessing(
-        on inputNode: AVAudioInputNode,
-        requestedDeviceID: AudioDeviceID?
-    ) throws {
-        try inputNode.setVoiceProcessingEnabled(true)
-        // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
-        inputNode.isVoiceProcessingAGCEnabled = false
-        // Keep playing videos/music at full volume without muting or ducking.
-        inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
-            enableAdvancedDucking: false,
-            duckingLevel: .min
-        )
-        // Re-assert explicit device if needed after VPIO unit swap; fail cleanly to raw HAL if rejected.
-        if let deviceID = requestedDeviceID, !applyInputDevice(deviceID, to: inputNode) {
-            throw AudioRecorderError.invalidInputFormat
+    private func stopSystemAudioTap() {
+        let tap: SystemAudioTap? = lock.withLock {
+            let t = systemAudioTap
+            systemAudioTap = nil
+            return t
         }
+        tap?.stop()
+    }
+
+    private func flushHybridAECIfActive(whisper: Bool) {
+        let processor: HybridAECProcessor? = lock.withLock {
+            let p = hybridAEC
+            hybridAEC = nil
+            activeHybridAEC = false
+            return p
+        }
+        guard let processor else { return }
+
+        // Drain all queued async chunks and flush DTLN overlap-add lookahead synchronously
+        // without holding `lock`.
+        var flushed = aecQueue.sync {
+            processor.flush()
+        }
+        guard !flushed.isEmpty else { return }
+        if whisper {
+            AudioProcessing.applyWhisperGain(samples: &flushed)
+        }
+        lock.withLock {
+            samples.append(contentsOf: flushed)
+        }
+    }
+
+    private func startCaptureEngine(config: AudioCaptureConfig, generation: UInt64) throws {
+        try attachAndStartEngine(config: config, generation: generation)
     }
 
     private func attachAndStartEngine(
         config: AudioCaptureConfig,
-        useVPIO: Bool,
         generation: UInt64
     ) throws {
-        if !useVPIO, let warmed = takeIdleEngine(forDeviceUID: config.deviceUID) {
+        if let warmed = takeIdleEngine(forDeviceUID: config.deviceUID) {
             do {
-                try activateEngine(warmed, useVPIO: false, generation: generation, needsPrepare: false)
+                try activateEngine(warmed, generation: generation, needsPrepare: false)
                 return
             } catch {
                 tearDownEngine(preserveForReuse: false)
@@ -298,27 +373,15 @@ final class AudioRecorder: @unchecked Sendable {
 
         let newEngine = AVAudioEngine()
         let inputNode = newEngine.inputNode
-        let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
-
-        // Apply an explicit microphone BEFORE enabling VPIO so VPIO never binds to an unintended
-        // default Bluetooth headset (forcing A2DP -> HFP) when the user picked another mic.
-        if let deviceID = requestedDeviceID {
-            let applied = applyInputDevice(deviceID, to: inputNode)
-            if !applied && useVPIO {
-                throw AudioRecorderError.invalidInputFormat
-            }
+        if let deviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID) {
+            _ = applyInputDevice(deviceID, to: inputNode)
         }
 
-        if useVPIO {
-            try configureVoiceProcessing(on: inputNode, requestedDeviceID: requestedDeviceID)
-        }
-
-        try activateEngine(newEngine, useVPIO: useVPIO, generation: generation, needsPrepare: true)
+        try activateEngine(newEngine, generation: generation, needsPrepare: true)
     }
 
     private func activateEngine(
         _ newEngine: AVAudioEngine,
-        useVPIO: Bool,
         generation: UInt64,
         needsPrepare: Bool
     ) throws {
@@ -341,10 +404,10 @@ final class AudioRecorder: @unchecked Sendable {
             self?.scheduleConfigurationRecovery(forGeneration: generation)
         }
 
-        // Pass `format: nil` so AVAudioInputNode uses its native hardware/VPIO format and never
+        // Pass `format: nil` so AVAudioInputNode uses its native hardware format and never
         // raises an NSException or -10868 when a custom mic or Bluetooth route changes sample rates.
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-            self?.handleInputBuffer(buffer)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, when in
+            self?.handleInputBuffer(buffer, when: when, generation: generation)
         }
 
         if needsPrepare {
@@ -367,7 +430,6 @@ final class AudioRecorder: @unchecked Sendable {
             guard isRecording, configGeneration == generation else { return false }
             self.engine = newEngine
             self.configChangeObserver = observer
-            self.activeVoiceProcessing = useVPIO
             self.converter = nil
             self.converterSourceFormat = nil
             self.monoDownmixFormat = nil
@@ -411,14 +473,16 @@ final class AudioRecorder: @unchecked Sendable {
 
     /// Stops recording and returns any undrained tail samples alongside the full captured buffer and duration.
     func stopAndDrainRemaining() -> (remainingSamples: [Float], allSamples: [Float], totalDurationSeconds: Double) {
-        lock.withLock {
+        let wasWhisper: Bool = lock.withLock {
             configGeneration &+= 1
             isRecording = false
+            return activeWhisperMode
         }
         tearDownEngine(preserveForReuse: true)
+        stopSystemAudioTap()
+        flushHybridAECIfActive(whisper: wasWhisper)
 
         return lock.withLock {
-            activeVoiceProcessing = false
             converter = nil
             converterSourceFormat = nil
             monoDownmixFormat = nil
@@ -440,28 +504,29 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     func stop() -> RecordedAudio {
-        lock.withLock {
+        let wasWhisper: Bool = lock.withLock {
             configGeneration &+= 1
             isRecording = false
+            return activeWhisperMode
         }
         tearDownEngine(preserveForReuse: true)
+        stopSystemAudioTap()
+        flushHybridAECIfActive(whisper: wasWhisper)
 
-        let (rawSamples, whisper): ([Float], Bool) = lock.withLock {
-            activeVoiceProcessing = false
+        let rawSamples: [Float] = lock.withLock {
             converter = nil
             converterSourceFormat = nil
             monoDownmixFormat = nil
             targetFormat = nil
             levelHandler = nil
             let copy = samples
-            let wasWhisper = activeWhisperMode
             samples.removeAll(keepingCapacity: false)
             drainedCount = 0
             lastTapUptime = 0
-            return (copy, wasWhisper)
+            return copy
         }
 
-        let threshold: Float = whisper ? 0.003 : 0.008
+        let threshold: Float = wasWhisper ? 0.003 : 0.008
         let trimmed = AudioProcessing.trimSilence(
             samples: rawSamples,
             sampleRate: Int(Self.targetSampleRate),
@@ -475,13 +540,15 @@ final class AudioRecorder: @unchecked Sendable {
         lock.withLock {
             configGeneration &+= 1
             isRecording = false
+            hybridAEC = nil
+            activeHybridAEC = false
         }
         tearDownEngine(preserveForReuse: !invalidateWarmEngine)
+        stopSystemAudioTap()
         if invalidateWarmEngine {
             invalidateIdleEngine()
         }
         lock.withLock {
-            activeVoiceProcessing = false
             converter = nil
             converterSourceFormat = nil
             monoDownmixFormat = nil
@@ -496,8 +563,9 @@ final class AudioRecorder: @unchecked Sendable {
     // MARK: - Private Helpers
 
     private func canReuseIdleEngine(for config: AudioCaptureConfig) -> Bool {
+        // Both .hybridAEC and .raw use pure raw HAL input (no VPIO), so the warmed idle engine
+        // always gives ~50 ms start latency with zero speaker DSP impact.
         allowIdleWarmup
-            && config.backgroundAudioMode == .raw
             && !AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID)
     }
 
@@ -553,14 +621,13 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func tearDownEngine(preserveForReuse: Bool) {
-        let (currentEngine, observer, wasVPIO, currentConfig): (AVAudioEngine?, NSObjectProtocol?, Bool, AudioCaptureConfig) = lock.withLock {
+        let (currentEngine, observer, currentConfig): (AVAudioEngine?, NSObjectProtocol?, AudioCaptureConfig) = lock.withLock {
             let eng = engine
             let obs = configChangeObserver
-            let vpio = activeVoiceProcessing
             let cfg = activeConfig
             engine = nil
             configChangeObserver = nil
-            return (eng, obs, vpio, cfg)
+            return (eng, obs, cfg)
         }
         if let observer {
             NotificationCenter.default.removeObserver(observer)
@@ -570,9 +637,7 @@ final class AudioRecorder: @unchecked Sendable {
         if currentEngine.isRunning {
             currentEngine.stop()
         }
-        // Never retain a VPIO engine after recording ends — destroy it immediately so macOS
-        // releases VPAUAggregateAudioDevice and restores full MacBook Pro speaker sound quality.
-        if preserveForReuse && !wasVPIO && allowIdleWarmup {
+        if preserveForReuse && allowIdleWarmup {
             reconfigureQueue.async { [weak self] in
                 guard let self, self.canReuseIdleEngine(for: currentConfig) else { return }
                 let stillIdle: Bool = self.lock.withLock { !self.isRecording && self.idleEngine == nil }
@@ -597,27 +662,30 @@ final class AudioRecorder: @unchecked Sendable {
         return status == noErr
     }
 
-    private func handleInputBuffer(_ buffer: AVAudioPCMBuffer) {
+    private func handleInputBuffer(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, generation: UInt64) {
         let incomingFormat = buffer.format
         guard buffer.frameLength > 0, incomingFormat.sampleRate > 0, incomingFormat.channelCount > 0 else {
             return
         }
 
-        let (conv, downmixFmt, target, whisper, handler): (
+        let (conv, downmixFmt, target, whisper, aecProcessor, handler): (
             AVAudioConverter?,
             AVAudioFormat?,
             AVAudioFormat?,
             Bool,
+            HybridAECProcessor?,
             (@Sendable (Float) -> Void)?
         ) = lock.withLock {
-            guard isRecording, let target = targetFormat else { return (nil, nil, nil, false, nil) }
+            guard isRecording, configGeneration == generation, let target = targetFormat else {
+                return (nil, nil, nil, false, nil, nil)
+            }
             if converter == nil || !formatsMatch(converterSourceFormat, incomingFormat) {
                 let (builtConv, builtDownmix) = Self.makeConverter(from: incomingFormat, to: target)
                 converter = builtConv
                 converterSourceFormat = incomingFormat
                 monoDownmixFormat = builtDownmix
             }
-            return (converter, monoDownmixFormat, target, activeWhisperMode, levelHandler)
+            return (converter, monoDownmixFormat, target, activeWhisperMode, hybridAEC, levelHandler)
         }
         guard let conv, let target else { return }
 
@@ -652,13 +720,48 @@ final class AudioRecorder: @unchecked Sendable {
 
         let count = Int(outBuffer.frameLength)
         let tapUptime = ProcessInfo.processInfo.systemUptime
+
+        if let aecProcessor {
+            let chunk = Array(UnsafeBufferPointer(start: channelData, count: count))
+            let hostTime = when.isHostTimeValid ? when.hostTime : mach_absolute_time()
+            let hostNs = SystemAudioTap.hostTimeToNanoseconds(hostTime)
+            aecQueue.async { [weak self] in
+                guard let self else { return }
+                var cleaned = aecProcessor.pushMicrophoneAndProcess(samples: chunk, startHostNs: hostNs)
+                if cleaned.isEmpty {
+                    self.lock.withLock {
+                        if self.isRecording && self.configGeneration == generation {
+                            self.lastTapUptime = tapUptime
+                        }
+                    }
+                    return
+                }
+                if whisper {
+                    AudioProcessing.applyWhisperGain(samples: &cleaned)
+                }
+                let level = cleaned.withUnsafeBufferPointer {
+                    AudioProcessing.computeNormalizedLevel(samples: $0)
+                }
+                let stillActive: Bool = self.lock.withLock {
+                    guard self.isRecording, self.configGeneration == generation else { return false }
+                    self.samples.append(contentsOf: cleaned)
+                    self.lastTapUptime = tapUptime
+                    return true
+                }
+                if stillActive {
+                    handler?(level)
+                }
+            }
+            return
+        }
+
         let level: Float
         if whisper {
             var boosted = Array(UnsafeBufferPointer(start: channelData, count: count))
             AudioProcessing.applyWhisperGain(samples: &boosted)
             level = boosted.withUnsafeBufferPointer { AudioProcessing.computeNormalizedLevel(samples: $0) }
             lock.withLock {
-                guard isRecording else { return }
+                guard isRecording, configGeneration == generation else { return }
                 samples.append(contentsOf: boosted)
                 lastTapUptime = tapUptime
             }
@@ -666,7 +769,7 @@ final class AudioRecorder: @unchecked Sendable {
             let ptr = UnsafeBufferPointer(start: channelData, count: count)
             level = AudioProcessing.computeNormalizedLevel(samples: ptr)
             lock.withLock {
-                guard isRecording else { return }
+                guard isRecording, configGeneration == generation else { return }
                 samples.append(contentsOf: ptr)
                 lastTapUptime = tapUptime
             }
