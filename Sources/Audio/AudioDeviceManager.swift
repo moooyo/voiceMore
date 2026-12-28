@@ -11,31 +11,60 @@ struct AudioInputDevice: Identifiable, Hashable, Sendable {
 final class AudioDeviceObserver: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.voicemore.audiodevice.observer")
     private var devicesBlock: AudioObjectPropertyListenerBlock?
-    private var defaultBlock: AudioObjectPropertyListenerBlock?
+    private var defaultInputBlock: AudioObjectPropertyListenerBlock?
+    private var defaultOutputBlock: AudioObjectPropertyListenerBlock?
+    private var outputRunningBlock: AudioObjectPropertyListenerBlock?
+    private var outputDataSourceBlock: AudioObjectPropertyListenerBlock?
+    private var observedOutputDeviceID: AudioDeviceID = AudioDeviceID(kAudioObjectUnknown)
+    private let onOutputPlaybackChange: (@Sendable () -> Void)?
     private var isActive = false
 
-    init(onChange: @escaping @Sendable () -> Void) {
-        let block: AudioObjectPropertyListenerBlock = { _, _ in
+    init(
+        onChange: @escaping @Sendable () -> Void,
+        onOutputPlaybackChange: (@Sendable () -> Void)? = nil
+    ) {
+        self.onOutputPlaybackChange = onOutputPlaybackChange
+
+        let inputBlock: AudioObjectPropertyListenerBlock = { _, _ in
             onChange()
         }
-        self.devicesBlock = block
-        self.defaultBlock = block
+        self.devicesBlock = inputBlock
+        self.defaultInputBlock = inputBlock
 
         var devicesAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var defaultAddress = AudioObjectPropertyAddress(
+        var defaultInputAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
 
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
-        let s1 = AudioObjectAddPropertyListenerBlock(systemObject, &devicesAddress, queue, block)
-        let s2 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultAddress, queue, block)
-        isActive = (s1 == noErr || s2 == noErr)
+        let s1 = AudioObjectAddPropertyListenerBlock(systemObject, &devicesAddress, queue, inputBlock)
+        let s2 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultInputAddress, queue, inputBlock)
+        var s3: OSStatus = noErr
+
+        if let onOutputPlaybackChange {
+            let outputChangedBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                self?.rebindDefaultOutputListenersOnQueue()
+                onOutputPlaybackChange()
+            }
+            self.defaultOutputBlock = outputChangedBlock
+            var defaultOutputAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            s3 = AudioObjectAddPropertyListenerBlock(systemObject, &defaultOutputAddress, queue, outputChangedBlock)
+            queue.sync {
+                self.rebindDefaultOutputListenersOnQueue()
+            }
+        }
+
+        isActive = (s1 == noErr || s2 == noErr || s3 == noErr)
     }
 
     deinit {
@@ -54,23 +83,109 @@ final class AudioDeviceObserver: @unchecked Sendable {
             )
             AudioObjectRemovePropertyListenerBlock(systemObject, &devicesAddress, queue, devicesBlock)
         }
-        if let defaultBlock {
+        if let defaultInputBlock {
             var defaultAddress = AudioObjectPropertyAddress(
                 mSelector: kAudioHardwarePropertyDefaultInputDevice,
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
-            AudioObjectRemovePropertyListenerBlock(systemObject, &defaultAddress, queue, defaultBlock)
+            AudioObjectRemovePropertyListenerBlock(systemObject, &defaultAddress, queue, defaultInputBlock)
+        }
+        if let defaultOutputBlock {
+            var defaultOutAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(systemObject, &defaultOutAddress, queue, defaultOutputBlock)
+        }
+        queue.sync {
+            removeOutputDeviceListenersOnQueue()
         }
         devicesBlock = nil
-        defaultBlock = nil
+        defaultInputBlock = nil
+        defaultOutputBlock = nil
+    }
+
+    private func rebindDefaultOutputListenersOnQueue() {
+        removeOutputDeviceListenersOnQueue()
+        guard let onOutputPlaybackChange,
+              let outID = AudioDeviceManager.defaultOutputDeviceID() else {
+            return
+        }
+
+        let playbackBlock: AudioObjectPropertyListenerBlock = { _, _ in
+            onOutputPlaybackChange()
+        }
+        var runningAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var dataSourceAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDataSource,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        if AudioObjectAddPropertyListenerBlock(outID, &runningAddr, queue, playbackBlock) == noErr {
+            outputRunningBlock = playbackBlock
+        }
+        if AudioObjectHasProperty(outID, &dataSourceAddr),
+           AudioObjectAddPropertyListenerBlock(outID, &dataSourceAddr, queue, playbackBlock) == noErr {
+            outputDataSourceBlock = playbackBlock
+        }
+        observedOutputDeviceID = outID
+    }
+
+    private func removeOutputDeviceListenersOnQueue() {
+        guard observedOutputDeviceID != AudioDeviceID(kAudioObjectUnknown) else { return }
+        let outID = observedOutputDeviceID
+        if let runningBlock = outputRunningBlock {
+            var runningAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(outID, &runningAddr, queue, runningBlock)
+            outputRunningBlock = nil
+        }
+        if let dsBlock = outputDataSourceBlock {
+            var dataSourceAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDataSource,
+                mScope: kAudioObjectPropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(outID, &dataSourceAddr, queue, dsBlock)
+            outputDataSourceBlock = nil
+        }
+        observedOutputDeviceID = AudioDeviceID(kAudioObjectUnknown)
     }
 }
 
 enum AudioDeviceManager {
+    private static let internalSpeakerDataSource: UInt32 = 0x6973_706B // 'ispk'
+
+    /// Filters out private CoreAudio VoiceProcessingIO / HAL aggregate devices created while VPIO
+    /// is prepared or active so they never clutter the Microphone picker or trigger device-change loops.
+    static func isInternalAggregateDevice(uid: String, name: String) -> Bool {
+        uid.hasPrefix("VPAUAggregateAudioDevice")
+            || uid.hasPrefix("CADefaultDeviceAggregate")
+            || name.hasPrefix("VPAUAggregateAudioDevice")
+            || name.hasPrefix("CADefaultDeviceAggregate")
+    }
+
     static func defaultInputDeviceID() -> AudioDeviceID? {
+        defaultDeviceID(selector: kAudioHardwarePropertyDefaultInputDevice)
+    }
+
+    static func defaultOutputDeviceID() -> AudioDeviceID? {
+        defaultDeviceID(selector: kAudioHardwarePropertyDefaultOutputDevice)
+    }
+
+    private static func defaultDeviceID(selector: AudioObjectPropertySelector) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
@@ -131,6 +246,9 @@ enum AudioDeviceManager {
                 continue
             }
             let name = stringProperty(kAudioObjectPropertyName, for: id) ?? uid
+            if isInternalAggregateDevice(uid: uid, name: name) {
+                continue
+            }
             results.append(AudioInputDevice(
                 id: id,
                 uid: uid,
@@ -172,8 +290,55 @@ enum AudioDeviceManager {
             || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
-    static func observeDeviceChanges(onChange: @escaping @Sendable () -> Void) -> AudioDeviceObserver {
-        AudioDeviceObserver(onChange: onChange)
+    /// Returns true when the default output device is the MacBook's built-in loudspeakers
+    /// (excluding wired 3.5mm headphones `'hdpn'` and Bluetooth headsets) and audio is actively playing.
+    static func isBuiltInSpeakerPlayingAudio() -> Bool {
+        guard let outID = defaultOutputDeviceID() else { return false }
+
+        var transportAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var transport: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(outID, &transportAddr, 0, nil, &size, &transport) == noErr,
+              transport == kAudioDeviceTransportTypeBuiltIn else {
+            return false
+        }
+
+        var dsAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDataSource,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectHasProperty(outID, &dsAddr) {
+            var dataSource: UInt32 = 0
+            var dsSize = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(outID, &dsAddr, 0, nil, &dsSize, &dataSource) == noErr,
+               dataSource != internalSpeakerDataSource {
+                return false
+            }
+        }
+
+        var runningAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var running: UInt32 = 0
+        var rSize = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(outID, &runningAddr, 0, nil, &rSize, &running) == noErr else {
+            return false
+        }
+        return running != 0
+    }
+
+    static func observeDeviceChanges(
+        onChange: @escaping @Sendable () -> Void,
+        onOutputPlaybackChange: (@Sendable () -> Void)? = nil
+    ) -> AudioDeviceObserver {
+        AudioDeviceObserver(onChange: onChange, onOutputPlaybackChange: onOutputPlaybackChange)
     }
 
     // MARK: - CoreAudio Helpers

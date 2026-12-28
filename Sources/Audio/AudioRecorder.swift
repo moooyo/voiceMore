@@ -5,8 +5,9 @@ import Foundation
 
 struct AudioCaptureConfig: Equatable, Sendable {
     var deviceUID: String = ""
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .auto
     var whisperMode: Bool = false
+    var prefersVoiceIsolation: Bool = false
 }
 
 enum AudioProcessing {
@@ -108,6 +109,7 @@ final class AudioRecorder: @unchecked Sendable {
     private var configChangeObserver: NSObjectProtocol?
     private var idleEngine: AVAudioEngine?
     private var idleEngineDeviceUID: String = ""
+    private var idleEngineUseVPIO: Bool = false
     private var idleEngineObserver: NSObjectProtocol?
     private var configGeneration: UInt64 = 0
     private var activeConfig = AudioCaptureConfig()
@@ -136,9 +138,39 @@ final class AudioRecorder: @unchecked Sendable {
         lock.withLock { activeVoiceProcessing }
     }
 
-    /// Pre-prepares a stopped AVAudioEngine off the main thread for non-Bluetooth raw HAL mics
-    /// so pressing the dictation hotkey starts capture in ~55 ms instead of ~175 ms, with 0% idle
-    /// CPU and no persistent macOS microphone indicator.
+    /// Pure policy deciding whether to engage Apple VoiceProcessingIO (hardware-reference AEC +
+    /// optional macOS Neural Engine Voice Isolation) for a recording session.
+    static func shouldUseVoiceProcessing(
+        mode: BackgroundAudioProcessingMode,
+        isBluetoothInput: Bool,
+        isBuiltInSpeakerPlaying: Bool,
+        prefersVoiceIsolation: Bool
+    ) -> Bool {
+        switch mode {
+        case .raw:
+            return false
+        case .voiceProcessing:
+            return true
+        case .auto:
+            // Never force VPIO on Bluetooth headsets (avoids A2DP -> low-quality HFP drop);
+            // automatically engage VPIO when MacBook speakers are playing video/audio or when
+            // the user enabled macOS Voice Isolation in Control Center.
+            return !isBluetoothInput && (isBuiltInSpeakerPlaying || prefersVoiceIsolation)
+        }
+    }
+
+    private func resolveUseVPIO(for config: AudioCaptureConfig) -> Bool {
+        Self.shouldUseVoiceProcessing(
+            mode: config.backgroundAudioMode,
+            isBluetoothInput: AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID),
+            isBuiltInSpeakerPlaying: AudioDeviceManager.isBuiltInSpeakerPlayingAudio(),
+            prefersVoiceIsolation: config.prefersVoiceIsolation
+        )
+    }
+
+    /// Pre-prepares a stopped AVAudioEngine (raw HAL or VPIO) off the main thread for non-Bluetooth
+    /// mics so pressing the dictation hotkey starts capture in ~45-75 ms (instead of ~900 ms for
+    /// cold VPIO) with 0% idle CPU and no persistent macOS microphone indicator.
     func warmUpIfAppropriate(config: AudioCaptureConfig) {
         guard allowIdleWarmup else { return }
         reconfigureQueue.async { [weak self] in
@@ -147,22 +179,34 @@ final class AudioRecorder: @unchecked Sendable {
                 self.invalidateIdleEngine()
                 return
             }
+            let wantsVPIO = self.resolveUseVPIO(for: config)
             let shouldSkip: Bool = self.lock.withLock {
-                self.isRecording || (self.idleEngine != nil && self.idleEngineDeviceUID == config.deviceUID)
+                self.isRecording
+                    || (self.idleEngine != nil
+                        && self.idleEngineDeviceUID == config.deviceUID
+                        && self.idleEngineUseVPIO == wantsVPIO)
             }
             guard !shouldSkip else { return }
 
             let newEngine = AVAudioEngine()
             let inputNode = newEngine.inputNode
-            if let deviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID),
+            let requestedDeviceID = AudioDeviceManager.deviceID(forUID: config.deviceUID)
+            if let deviceID = requestedDeviceID,
                !self.applyInputDevice(deviceID, to: inputNode) {
                 return
+            }
+            if wantsVPIO {
+                do {
+                    try self.configureVoiceProcessing(on: inputNode, requestedDeviceID: requestedDeviceID)
+                } catch {
+                    return
+                }
             }
             let probeFormat = inputNode.outputFormat(forBus: 0)
             guard probeFormat.sampleRate > 0, probeFormat.channelCount > 0 else { return }
 
             newEngine.prepare()
-            self.storeIdleEngine(newEngine, deviceUID: config.deviceUID)
+            self.storeIdleEngine(newEngine, deviceUID: config.deviceUID, useVPIO: wantsVPIO)
         }
     }
 
@@ -172,6 +216,7 @@ final class AudioRecorder: @unchecked Sendable {
             let obs = idleEngineObserver
             idleEngine = nil
             idleEngineDeviceUID = ""
+            idleEngineUseVPIO = false
             idleEngineObserver = nil
             return (eng, obs)
         }
@@ -251,7 +296,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func startCaptureEngine(config: AudioCaptureConfig, generation: UInt64) throws {
-        if config.backgroundAudioMode == .voiceProcessing {
+        if resolveUseVPIO(for: config) {
             do {
                 try attachAndStartEngine(config: config, useVPIO: true, generation: generation)
                 return
@@ -264,14 +309,32 @@ final class AudioRecorder: @unchecked Sendable {
         try attachAndStartEngine(config: config, useVPIO: false, generation: generation)
     }
 
+    private func configureVoiceProcessing(
+        on inputNode: AVAudioInputNode,
+        requestedDeviceID: AudioDeviceID?
+    ) throws {
+        try inputNode.setVoiceProcessingEnabled(true)
+        // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
+        inputNode.isVoiceProcessingAGCEnabled = false
+        // Keep playing videos/music at full volume without muting or ducking.
+        inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+            enableAdvancedDucking: false,
+            duckingLevel: .min
+        )
+        // Re-assert explicit device if needed after VPIO unit swap; fail cleanly to raw HAL if rejected.
+        if let deviceID = requestedDeviceID, !applyInputDevice(deviceID, to: inputNode) {
+            throw AudioRecorderError.invalidInputFormat
+        }
+    }
+
     private func attachAndStartEngine(
         config: AudioCaptureConfig,
         useVPIO: Bool,
         generation: UInt64
     ) throws {
-        if !useVPIO, let warmed = takeIdleEngine(forDeviceUID: config.deviceUID) {
+        if let warmed = takeIdleEngine(forDeviceUID: config.deviceUID, useVPIO: useVPIO) {
             do {
-                try activateEngine(warmed, useVPIO: false, generation: generation, needsPrepare: false)
+                try activateEngine(warmed, useVPIO: useVPIO, generation: generation, needsPrepare: false)
                 return
             } catch {
                 tearDownEngine(preserveForReuse: false)
@@ -292,17 +355,7 @@ final class AudioRecorder: @unchecked Sendable {
         }
 
         if useVPIO {
-            try inputNode.setVoiceProcessingEnabled(true)
-            // Disable telephony AGC so fast quiet consonants (e.g. sh/r/f) are not compressed away.
-            inputNode.isVoiceProcessingAGCEnabled = false
-            inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
-                enableAdvancedDucking: false,
-                duckingLevel: .min
-            )
-            // Re-assert explicit device if needed after VPIO unit swap; fail cleanly to raw HAL if rejected.
-            if let deviceID = requestedDeviceID, !applyInputDevice(deviceID, to: inputNode) {
-                throw AudioRecorderError.invalidInputFormat
-            }
+            try configureVoiceProcessing(on: inputNode, requestedDeviceID: requestedDeviceID)
         }
 
         try activateEngine(newEngine, useVPIO: useVPIO, generation: generation, needsPrepare: true)
@@ -489,18 +542,20 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func canReuseIdleEngine(for config: AudioCaptureConfig) -> Bool {
         allowIdleWarmup
-            && config.backgroundAudioMode == .raw
             && !AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID)
     }
 
-    private func takeIdleEngine(forDeviceUID deviceUID: String) -> AVAudioEngine? {
+    private func takeIdleEngine(forDeviceUID deviceUID: String, useVPIO: Bool) -> AVAudioEngine? {
         let (reused, observer): (AVAudioEngine?, NSObjectProtocol?) = lock.withLock {
-            guard let eng = idleEngine, idleEngineDeviceUID == deviceUID else {
+            guard let eng = idleEngine,
+                  idleEngineDeviceUID == deviceUID,
+                  idleEngineUseVPIO == useVPIO else {
                 return (nil, nil)
             }
             let obs = idleEngineObserver
             idleEngine = nil
             idleEngineDeviceUID = ""
+            idleEngineUseVPIO = false
             idleEngineObserver = nil
             return (eng, obs)
         }
@@ -510,7 +565,7 @@ final class AudioRecorder: @unchecked Sendable {
         return reused
     }
 
-    private func storeIdleEngine(_ engine: AVAudioEngine, deviceUID: String) {
+    private func storeIdleEngine(_ engine: AVAudioEngine, deviceUID: String, useVPIO: Bool) {
         let observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -527,6 +582,7 @@ final class AudioRecorder: @unchecked Sendable {
             let prevObs = idleEngineObserver
             idleEngine = engine
             idleEngineDeviceUID = deviceUID
+            idleEngineUseVPIO = useVPIO
             idleEngineObserver = observer
             return (false, prevEng, prevObs)
         }
@@ -562,13 +618,17 @@ final class AudioRecorder: @unchecked Sendable {
         if currentEngine.isRunning {
             currentEngine.stop()
         }
-        if preserveForReuse && !wasVPIO && allowIdleWarmup {
+        if preserveForReuse && allowIdleWarmup {
             reconfigureQueue.async { [weak self] in
-                guard let self, self.canReuseIdleEngine(for: currentConfig) else { return }
+                guard let self,
+                      self.canReuseIdleEngine(for: currentConfig),
+                      self.resolveUseVPIO(for: currentConfig) == wasVPIO else {
+                    return
+                }
                 let stillIdle: Bool = self.lock.withLock { !self.isRecording && self.idleEngine == nil }
                 guard stillIdle else { return }
                 currentEngine.prepare()
-                self.storeIdleEngine(currentEngine, deviceUID: currentConfig.deviceUID)
+                self.storeIdleEngine(currentEngine, deviceUID: currentConfig.deviceUID, useVPIO: wasVPIO)
             }
         }
     }

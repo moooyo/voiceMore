@@ -326,21 +326,50 @@ struct AudioSettingsView: View {
                         get: { appState.settings.backgroundAudioMode },
                         set: { mode in appState.updateSettings { $0.backgroundAudioMode = mode } }
                     )) {
+                        Text("Automatic (When Speakers Play)").tag(BackgroundAudioProcessingMode.auto)
+                        Text("Always Remove Echo and Noise").tag(BackgroundAudioProcessingMode.voiceProcessing)
                         Text("Leave As Is").tag(BackgroundAudioProcessingMode.raw)
-                        Text("Remove Echo and Noise").tag(BackgroundAudioProcessingMode.voiceProcessing)
                     }
                     .labelsHidden()
                     .fixedSize()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Background Sound")
+                        Text(appState.settings.backgroundAudioMode.shortDescription)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LabeledContent {
+                    HStack(spacing: 10) {
                         Text(
-                            appState.settings.backgroundAudioMode == .raw
-                                ? String(localized: "Lowest latency. Best with wired headsets or audio interfaces")
-                                : String(localized: "Reduces speaker and room noise without pausing music")
+                            appState.systemMicrophoneMode == .voiceIsolation
+                                ? String(localized: "Voice Isolation On")
+                                : appState.systemMicrophoneMode.displayName
                         )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(
+                            appState.systemMicrophoneMode == .voiceIsolation
+                                ? Color("StatusGreenText")
+                                : .secondary
+                        )
+
+                        Button(
+                            appState.systemMicrophoneMode == .voiceIsolation
+                                ? String(localized: "Change…")
+                                : String(localized: "Set Up…")
+                        ) {
+                            appState.openSystemMicrophoneModes()
+                        }
+                        .disabled(!appState.permissions.microphone || appState.phase.isBusy)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("macOS Voice Isolation")
+                        Text("Uses Apple neural voice isolation to further separate your voice from video dialogue")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -355,6 +384,7 @@ struct AudioSettingsView: View {
         .navigationTitle(DashboardTab.audio.title)
         .onAppear {
             appState.refreshMicrophones()
+            appState.refreshSystemMicrophoneMode()
         }
         .onDisappear {
             appState.stopMicrophoneTest()

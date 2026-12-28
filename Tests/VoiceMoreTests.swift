@@ -769,7 +769,7 @@ final class VoiceMoreTests: XCTestCase {
     func testAppSettingsWave1DefaultsAndRoundTrip() throws {
         var settings = AppSettings()
         XCTAssertEqual(settings.selectedMicrophoneUID, "")
-        XCTAssertEqual(settings.backgroundAudioMode, .raw)
+        XCTAssertEqual(settings.backgroundAudioMode, .auto)
         XCTAssertFalse(settings.enableWhisperMode)
         XCTAssertTrue(settings.enableInteractionSounds)
         XCTAssertFalse(settings.showInDock)
@@ -785,6 +785,43 @@ final class VoiceMoreTests: XCTestCase {
         let encoded = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         XCTAssertEqual(decoded, settings)
+    }
+
+    func testSmartAutoVoiceProcessingPolicyAndInternalAggregateFilter() {
+        // .raw never engages VPIO; .voiceProcessing always engages VPIO
+        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .raw, isBluetoothInput: false, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: true
+        ))
+        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .voiceProcessing, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: false
+        ))
+
+        // .auto stays raw when silent without Voice Isolation, or when using Bluetooth headsets
+        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: false
+        ))
+        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .auto, isBluetoothInput: true, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: true
+        ))
+
+        // .auto engages VPIO automatically when MacBook speakers play audio OR macOS Voice Isolation is enabled
+        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: true, prefersVoiceIsolation: false
+        ))
+        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
+            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false, prefersVoiceIsolation: true
+        ))
+
+        // Private VPIO/HAL aggregate devices are filtered out of user-facing microphone lists
+        XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
+            uid: "VPAUAggregateAudioDevice-0x1234", name: "VPAUAggregateAudioDevice-0x1234"
+        ))
+        XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
+            uid: "CADefaultDeviceAggregate-100-0", name: "CADefaultDeviceAggregate-100-0"
+        ))
+        XCTAssertFalse(AudioDeviceManager.isInternalAggregateDevice(
+            uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone"
+        ))
     }
 
     func testPromptBuilderIncludesHomophoneRepairAndWindowTitleContext() {
