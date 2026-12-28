@@ -68,10 +68,8 @@ final class AudioDeviceObserver: @unchecked Sendable {
 }
 
 enum AudioDeviceManager {
-    private static let internalSpeakerDataSource: UInt32 = 0x6973_706B // 'ispk'
-
     /// Filters out private CoreAudio VoiceProcessingIO / HAL aggregate devices created while VPIO
-    /// is prepared or active so they never clutter the Microphone picker or trigger device-change loops.
+    /// is active so they never clutter the Microphone picker or trigger device-change loops.
     static func isInternalAggregateDevice(uid: String, name: String) -> Bool {
         uid.hasPrefix("VPAUAggregateAudioDevice")
             || uid.hasPrefix("CADefaultDeviceAggregate")
@@ -80,16 +78,8 @@ enum AudioDeviceManager {
     }
 
     static func defaultInputDeviceID() -> AudioDeviceID? {
-        defaultDeviceID(selector: kAudioHardwarePropertyDefaultInputDevice)
-    }
-
-    static func defaultOutputDeviceID() -> AudioDeviceID? {
-        defaultDeviceID(selector: kAudioHardwarePropertyDefaultOutputDevice)
-    }
-
-    private static func defaultDeviceID(selector: AudioObjectPropertySelector) -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
-            mSelector: selector,
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
@@ -192,50 +182,6 @@ enum AudioDeviceManager {
         }
         return transport == kAudioDeviceTransportTypeBluetooth
             || transport == kAudioDeviceTransportTypeBluetoothLE
-    }
-
-    /// Returns true when the default output device is the MacBook's built-in loudspeakers
-    /// (excluding wired 3.5mm headphones `'hdpn'` and Bluetooth headsets) and audio is actively playing.
-    static func isBuiltInSpeakerPlayingAudio() -> Bool {
-        guard let outID = defaultOutputDeviceID() else { return false }
-
-        var transportAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyTransportType,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var transport: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(outID, &transportAddr, 0, nil, &size, &transport) == noErr,
-              transport == kAudioDeviceTransportTypeBuiltIn else {
-            return false
-        }
-
-        var dsAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDataSource,
-            mScope: kAudioObjectPropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        if AudioObjectHasProperty(outID, &dsAddr) {
-            var dataSource: UInt32 = 0
-            var dsSize = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(outID, &dsAddr, 0, nil, &dsSize, &dataSource) == noErr,
-               dataSource != internalSpeakerDataSource {
-                return false
-            }
-        }
-
-        var runningAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var running: UInt32 = 0
-        var rSize = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(outID, &runningAddr, 0, nil, &rSize, &running) == noErr else {
-            return false
-        }
-        return running != 0
     }
 
     static func observeDeviceChanges(onChange: @escaping @Sendable () -> Void) -> AudioDeviceObserver {

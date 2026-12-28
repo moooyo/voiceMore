@@ -849,38 +849,6 @@
         }
       }
     },
-    "Always Remove Echo and Noise": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always Remove Echo and Noise"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "始终消除回声与降噪"
-          }
-        }
-      }
-    },
-    "Always cancels speaker playback and room noise without muting or pausing media": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always cancels speaker playback and room noise without muting or pausing media"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "始终消除扬声器外放与环境噪声，不静音也不暂停媒体"
-          }
-        }
-      }
-    },
     "Analyze Again": {
       "localizations": {
         "en": {
@@ -1277,38 +1245,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动（中文 / 英语）"
-          }
-        }
-      }
-    },
-    "Automatic (When Speakers Play)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatic (When Speakers Play)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动（外放时开启）"
-          }
-        }
-      }
-    },
-    "Automatically cancels MacBook speaker audio without muting videos, and stays raw when quiet or using headphones": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatically cancels MacBook speaker audio without muting videos, and stays raw when quiet or using headphones"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外放视频时自动消除扬声器回声（不静音、不降音），安静或戴耳机时保持原始极速录音"
           }
         }
       }
@@ -1873,22 +1809,6 @@
         }
       }
     },
-    "Change…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Change…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更改…"
-          }
-        }
-      }
-    },
     "Chat": {
       "localizations": {
         "en": {
@@ -2157,22 +2077,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "点击下方输入框，按住 %@ 自然说话——带语气词或中途改口也没关系。"
-          }
-        }
-      }
-    },
-    "Click the orange Microphone icon in the macOS menu bar (top-right) and choose “Voice Isolation”.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Click the orange Microphone icon in the macOS menu bar (top-right) and choose “Voice Isolation”."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请点击屏幕右上角菜单栏的橙色麦克风图标，在「麦克风模式」中选择「语音突显」，选完会自动生效并关闭测试。"
           }
         }
       }
@@ -4413,22 +4317,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在这些应用里，草稿显示在语音条，说完再粘贴。终端、启动器和浮动窗口会自动跳过，不用添加。"
-          }
-        }
-      }
-    },
-    "Inactive in Raw Mode": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inactive in Raw Mode"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启背景音处理后生效"
           }
         }
       }
@@ -8353,22 +8241,6 @@
         }
       }
     },
-    "Set Up…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set Up…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "去开启…"
-          }
-        }
-      }
-    },
     "Set Your Shortcuts & Trigger Style": {
       "localizations": {
         "en": {
@@ -8845,22 +8717,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别语言"
-          }
-        }
-      }
-    },
-    "Standard": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standard"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标准"
           }
         }
       }
@@ -9809,22 +9665,6 @@
         }
       }
     },
-    "Unavailable when Background Sound is set to Leave As Is": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable when Background Sound is set to Leave As Is"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "背景音设为「保持原样」时会绕过系统人声管线，语音突显不生效"
-          }
-        }
-      }
-    },
     "Undo": {
       "localizations": {
         "en": {
@@ -9985,22 +9825,6 @@
         }
       }
     },
-    "Uses Apple neural voice isolation to further separate your voice from video dialogue": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uses Apple neural voice isolation to further separate your voice from video dialogue"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "叠加 Apple 神经网络人声分离，进一步从视频对白中突显你的声音"
-          }
-        }
-      }
-    },
     "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos.": {
       "localizations": {
         "en": {
@@ -10093,38 +9917,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看报告"
-          }
-        }
-      }
-    },
-    "Voice Isolation": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voice Isolation"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音突显"
-          }
-        }
-      }
-    },
-    "Voice Isolation On": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voice Isolation On"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "语音突显已开启"
           }
         }
       }
@@ -10285,22 +10077,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "轻声模式（悄悄话）"
-          }
-        }
-      }
-    },
-    "Wide Spectrum": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wide Spectrum"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "宽谱"
           }
         }
       }
@@ -10621,22 +10397,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 权限"
-          }
-        }
-      }
-    },
-    "macOS Voice Isolation": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS Voice Isolation"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS 语音突显"
           }
         }
       }

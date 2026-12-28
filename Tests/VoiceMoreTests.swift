@@ -769,7 +769,7 @@ final class VoiceMoreTests: XCTestCase {
     func testAppSettingsWave1DefaultsAndRoundTrip() throws {
         var settings = AppSettings()
         XCTAssertEqual(settings.selectedMicrophoneUID, "")
-        XCTAssertEqual(settings.backgroundAudioMode, .auto)
+        XCTAssertEqual(settings.backgroundAudioMode, .raw)
         XCTAssertFalse(settings.enableWhisperMode)
         XCTAssertTrue(settings.enableInteractionSounds)
         XCTAssertFalse(settings.showInDock)
@@ -787,29 +787,7 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(decoded, settings)
     }
 
-    func testSmartAutoVoiceProcessingPolicyAndInternalAggregateFilter() {
-        // .raw never engages VPIO; .voiceProcessing always engages VPIO
-        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .raw, isBluetoothInput: false, isBuiltInSpeakerPlaying: true
-        ))
-        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .voiceProcessing, isBluetoothInput: false, isBuiltInSpeakerPlaying: false
-        ))
-
-        // .auto stays raw when silent or when using Bluetooth headsets
-        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: false
-        ))
-        XCTAssertFalse(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: true, isBuiltInSpeakerPlaying: true
-        ))
-
-        // .auto engages VPIO automatically only while MacBook built-in speakers are actively playing
-        XCTAssertTrue(AudioRecorder.shouldUseVoiceProcessing(
-            mode: .auto, isBluetoothInput: false, isBuiltInSpeakerPlaying: true
-        ))
-
-        // Private VPIO/HAL aggregate devices are filtered out of user-facing microphone lists
+    func testInternalAggregateDeviceFilterExcludesPrivateVPIODevices() {
         XCTAssertTrue(AudioDeviceManager.isInternalAggregateDevice(
             uid: "VPAUAggregateAudioDevice-0x1234", name: "VPAUAggregateAudioDevice-0x1234"
         ))

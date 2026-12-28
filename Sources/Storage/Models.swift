@@ -255,7 +255,6 @@ struct DictationRecord: Identifiable, Hashable, Codable, Sendable {
 }
 
 enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable, Sendable {
-    case auto
     case voiceProcessing
     case raw
 
@@ -263,23 +262,19 @@ enum BackgroundAudioProcessingMode: String, CaseIterable, Codable, Identifiable,
 
     var displayName: String {
         switch self {
-        case .auto:
-            String(localized: "Automatic (When Speakers Play)")
         case .voiceProcessing:
-            String(localized: "Always Remove Echo and Noise")
+            String(localized: "Echo Cancel & Denoise (Keep Media)")
         case .raw:
-            String(localized: "Leave As Is")
+            String(localized: "Off (Raw Microphone Audio)")
         }
     }
 
     var shortDescription: String {
         switch self {
-        case .auto:
-            String(localized: "Automatically cancels MacBook speaker audio without muting videos, and stays raw when quiet or using headphones")
         case .voiceProcessing:
-            String(localized: "Always cancels speaker playback and room noise without muting or pausing media")
+            String(localized: "Uses macOS Voice Processing IO to suppress speaker playback and background noise without pausing music or videos.")
         case .raw:
-            String(localized: "Lowest latency. Best with wired headsets or audio interfaces")
+            String(localized: "Captures unprocessed microphone audio with minimum latency. Best for wired headphones or external audio interfaces.")
         }
     }
 }
@@ -304,7 +299,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var customGlobalInstruction: String = ""
     // Audio & feedback
     var selectedMicrophoneUID: String = "" // Empty means macOS system default input
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .auto
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
     var enableWhisperMode: Bool = false
     var enableInteractionSounds: Bool = true
     // Desktop preferences
@@ -377,7 +372,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         forcedLanguage = try c.decodeIfPresent(String.self, forKey: .forcedLanguage) ?? ""
         customGlobalInstruction = try c.decodeIfPresent(String.self, forKey: .customGlobalInstruction) ?? ""
         selectedMicrophoneUID = try c.decodeIfPresent(String.self, forKey: .selectedMicrophoneUID) ?? ""
-        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .auto
+        backgroundAudioMode = try c.decodeIfPresent(BackgroundAudioProcessingMode.self, forKey: .backgroundAudioMode) ?? .raw
         enableWhisperMode = try c.decodeIfPresent(Bool.self, forKey: .enableWhisperMode) ?? false
         enableInteractionSounds = try c.decodeIfPresent(Bool.self, forKey: .enableInteractionSounds) ?? true
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false

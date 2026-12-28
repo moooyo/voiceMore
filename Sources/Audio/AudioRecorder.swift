@@ -5,7 +5,7 @@ import Foundation
 
 struct AudioCaptureConfig: Equatable, Sendable {
     var deviceUID: String = ""
-    var backgroundAudioMode: BackgroundAudioProcessingMode = .auto
+    var backgroundAudioMode: BackgroundAudioProcessingMode = .raw
     var whisperMode: Bool = false
 }
 
@@ -136,37 +136,8 @@ final class AudioRecorder: @unchecked Sendable {
         lock.withLock { activeVoiceProcessing }
     }
 
-    /// Pure policy deciding whether to engage Apple VoiceProcessingIO (hardware-reference AEC +
-    /// macOS Neural Engine Voice Isolation) for a recording session.
-    static func shouldUseVoiceProcessing(
-        mode: BackgroundAudioProcessingMode,
-        isBluetoothInput: Bool,
-        isBuiltInSpeakerPlaying: Bool
-    ) -> Bool {
-        switch mode {
-        case .raw:
-            return false
-        case .voiceProcessing:
-            return true
-        case .auto:
-            // Never force VPIO on Bluetooth headsets (avoids A2DP -> low-quality HFP drop);
-            // automatically engage VPIO only while MacBook built-in speakers are actively playing.
-            return !isBluetoothInput && isBuiltInSpeakerPlaying
-        }
-    }
-
-    private func resolveUseVPIO(for config: AudioCaptureConfig) -> Bool {
-        Self.shouldUseVoiceProcessing(
-            mode: config.backgroundAudioMode,
-            isBluetoothInput: AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID),
-            isBuiltInSpeakerPlaying: AudioDeviceManager.isBuiltInSpeakerPlayingAudio()
-        )
-    }
-
     /// Pre-prepares a stopped raw HAL AVAudioEngine off the main thread for non-Bluetooth mics
-    /// so quiet/headphone dictation starts in ~50 ms with 0% idle CPU and zero speaker impact.
-    /// Never pre-warms VPIO while idle because an initialized VoiceProcessingIO unit attaches a
-    /// VPAUAggregateAudioDevice that forces MacBook Pro speakers into degraded voice-call DSP mode.
+    /// so dictation starts in ~50 ms with 0% idle CPU and zero speaker impact.
     func warmUpIfAppropriate(config: AudioCaptureConfig) {
         guard allowIdleWarmup else { return }
         reconfigureQueue.async { [weak self] in
@@ -280,7 +251,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func startCaptureEngine(config: AudioCaptureConfig, generation: UInt64) throws {
-        if resolveUseVPIO(for: config) {
+        if config.backgroundAudioMode == .voiceProcessing {
             do {
                 try attachAndStartEngine(config: config, useVPIO: true, generation: generation)
                 return
@@ -526,7 +497,7 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func canReuseIdleEngine(for config: AudioCaptureConfig) -> Bool {
         allowIdleWarmup
-            && config.backgroundAudioMode != .voiceProcessing
+            && config.backgroundAudioMode == .raw
             && !AudioDeviceManager.isBluetoothInputDevice(uid: config.deviceUID)
     }
 

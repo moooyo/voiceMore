@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import CoreAudio
 import Foundation
 import Observation
@@ -112,28 +111,6 @@ struct InstalledSceneApp: Hashable, Sendable {
     let appName: String
 }
 
-enum SystemMicrophoneMode: Equatable, Sendable {
-    case standard
-    case wideSpectrum
-    case voiceIsolation
-
-    static var current: SystemMicrophoneMode {
-        switch AVCaptureDevice.preferredMicrophoneMode {
-        case .voiceIsolation: .voiceIsolation
-        case .wideSpectrum: .wideSpectrum
-        default: .standard
-        }
-    }
-
-    var displayName: String {
-        switch self {
-        case .voiceIsolation: String(localized: "Voice Isolation")
-        case .wideSpectrum: String(localized: "Wide Spectrum")
-        case .standard: String(localized: "Standard")
-        }
-    }
-}
-
 enum OnboardingModelState: Equatable, Sendable {
     case checking
     case foundOMLX
@@ -196,10 +173,8 @@ final class AppState {
 
     var availableMicrophones: [AudioInputDevice] = []
     var isTestingMicrophone: Bool = false
-    var isWaitingForVoiceIsolationSetup: Bool = false
     var micTestLevel: Float = 0
     var micTestTick: UInt64 = 0
-    var systemMicrophoneMode: SystemMicrophoneMode = .standard
 
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
     var isCursorInputIndicatorHidden: Bool = false
@@ -346,7 +321,6 @@ final class AppState {
     private var historyClearGeneration: UInt64 = 0
     private var activeSelectionAudioSamples: [Float] = []
     private var lastWarmupInputDeviceID: AudioDeviceID?
-    private var micModeWatchTask: Task<Void, Never>?
 
     var currentAudioCaptureConfig: AudioCaptureConfig {
         AudioCaptureConfig(
@@ -377,7 +351,6 @@ final class AppState {
             launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
             isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
             globeKeyUsage = DesktopPreferences.globeKeyUsage()
-            systemMicrophoneMode = SystemMicrophoneMode.current
             DesktopPreferences.applyAppearance(settings.appearance)
             refreshMicrophones(forceWarmup: true)
             deviceObserver = AudioDeviceManager.observeDeviceChanges { [weak self] in
@@ -580,7 +553,6 @@ final class AppState {
         launchAtLoginStatus = DesktopPreferences.launchAtLoginStatus()
         isCursorInputIndicatorHidden = DesktopPreferences.isCursorInputIndicatorHidden()
         globeKeyUsage = DesktopPreferences.globeKeyUsage()
-        refreshSystemMicrophoneMode()
 
         if micBecameReady && !phase.isBusy && !isTestingMicrophone {
             audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
@@ -640,82 +612,6 @@ final class AppState {
         }
     }
 
-    func refreshSystemMicrophoneMode() {
-        let updated = SystemMicrophoneMode.current
-        guard updated != systemMicrophoneMode else { return }
-        systemMicrophoneMode = updated
-        if updated == .voiceIsolation && isWaitingForVoiceIsolationSetup {
-            stopMicrophoneTest()
-        }
-    }
-
-    /// Starts a temporary single-owner VPIO capture session so macOS displays the orange
-    /// Microphone icon in the menu bar and enables selecting "Voice Isolation", then invokes
-    /// Control Center's Microphone Modes UI once CoreAudio has registered the active stream.
-    func openSystemMicrophoneModes() {
-        if isWaitingForVoiceIsolationSetup {
-            stopMicrophoneTest()
-            return
-        }
-        guard !phase.isBusy else { return }
-        refreshPermissions()
-        guard permissions.microphone else {
-            lastError = String(localized: "Microphone permission required")
-            return
-        }
-
-        audioRecorder.invalidateIdleEngine()
-        if isTestingMicrophone {
-            micTestRecorder.stopAndDiscard()
-            isTestingMicrophone = false
-        }
-
-        var vpioConfig = currentAudioCaptureConfig
-        vpioConfig.backgroundAudioMode = .voiceProcessing
-        do {
-            try micTestRecorder.start(config: vpioConfig) { [weak self] level in
-                Task { @MainActor in
-                    guard let self, self.isTestingMicrophone else { return }
-                    self.micTestLevel = level
-                    self.micTestTick &+= 1
-                }
-            }
-            isTestingMicrophone = true
-            isWaitingForVoiceIsolationSetup = true
-            lastError = nil
-        } catch {
-            isTestingMicrophone = false
-            isWaitingForVoiceIsolationSetup = false
-            lastError = error.localizedDescription
-            return
-        }
-
-        micModeWatchTask?.cancel()
-        micModeWatchTask = Task { [weak self] in
-            // Wait for coreaudiod to deliver initial audio buffers and register this PID with
-            // Control Center before requesting the system Microphone Modes popover.
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled, let self, self.isWaitingForVoiceIsolationSetup else { return }
-            AVCaptureDevice.showSystemUserInterface(.microphoneModes)
-
-            await self.watchForVoiceIsolationSelection()
-        }
-    }
-
-    private func watchForVoiceIsolationSelection() async {
-        for _ in 0..<150 {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            refreshSystemMicrophoneMode()
-            if systemMicrophoneMode == .voiceIsolation || !isWaitingForVoiceIsolationSetup {
-                return
-            }
-        }
-        if isWaitingForVoiceIsolationSetup {
-            stopMicrophoneTest()
-        }
-    }
-
     func toggleMicrophoneTest() {
         if isTestingMicrophone {
             stopMicrophoneTest()
@@ -731,9 +627,6 @@ final class AppState {
             lastError = String(localized: "Microphone permission required")
             return
         }
-        micModeWatchTask?.cancel()
-        micModeWatchTask = nil
-        isWaitingForVoiceIsolationSetup = false
         audioRecorder.invalidateIdleEngine()
         var testConfig = currentAudioCaptureConfig
         testConfig.backgroundAudioMode = .raw
@@ -756,11 +649,7 @@ final class AppState {
     }
 
     func stopMicrophoneTest(rewarmIdleEngine: Bool = true) {
-        micModeWatchTask?.cancel()
-        micModeWatchTask = nil
-        let wasTesting = isTestingMicrophone || isWaitingForVoiceIsolationSetup
-        isWaitingForVoiceIsolationSetup = false
-        guard wasTesting else { return }
+        guard isTestingMicrophone else { return }
         micTestRecorder.stopAndDiscard()
         isTestingMicrophone = false
         micTestLevel = 0
@@ -1038,15 +927,8 @@ final class AppState {
             }
         }
         if isTestingMicrophone && currentAudioCaptureConfig != oldAudioConfig {
-            let wasWaitingForMode = isWaitingForVoiceIsolationSetup
             stopMicrophoneTest(rewarmIdleEngine: false)
-            if wasWaitingForMode {
-                if settings.backgroundAudioMode != .raw {
-                    openSystemMicrophoneModes()
-                }
-            } else {
-                startMicrophoneTest()
-            }
+            startMicrophoneTest()
         }
         if !oldSounds && settings.enableInteractionSounds {
             SoundFeedback.play(.recordingStart, enabled: true)
