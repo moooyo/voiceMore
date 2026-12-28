@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreAudio
 import Foundation
 import Observation
 import OSLog
@@ -344,6 +345,7 @@ final class AppState {
     private var historyPersistenceTask: Task<Void, Never>?
     private var historyClearGeneration: UInt64 = 0
     private var activeSelectionAudioSamples: [Float] = []
+    private var lastWarmupInputDeviceID: AudioDeviceID?
     private var micModeWatchTask: Task<Void, Never>?
     private var outputPlaybackDebounceTask: Task<Void, Never>?
 
@@ -627,11 +629,20 @@ final class AppState {
         }
     }
 
-    func refreshMicrophones(forceWarmup: Bool = false) {
+    func refreshMicrophones(forceWarmup: Bool = false, updateDeviceListOnly: Bool = false) {
         let updated = AudioDeviceManager.listInputDevices()
-        let changed = (updated != availableMicrophones)
         availableMicrophones = updated
-        guard changed || forceWarmup else { return }
+        guard !updateDeviceListOnly else { return }
+
+        // Only invalidate/re-warm the idle audio engine when the resolved active input device
+        // actually changed, so unrelated Continuity iPhone mic churn never recreates VPIO HAL
+        // aggregate devices or causes a hiccup in playing videos.
+        let resolvedInputID = AudioDeviceManager.deviceID(forUID: settings.selectedMicrophoneUID)
+            ?? AudioDeviceManager.defaultInputDeviceID()
+        let activeInputChanged = (resolvedInputID != lastWarmupInputDeviceID)
+        guard activeInputChanged || forceWarmup else { return }
+
+        lastWarmupInputDeviceID = resolvedInputID
         audioRecorder.invalidateIdleEngine()
         if permissions.microphone && !phase.isBusy && !isTestingMicrophone {
             audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
@@ -663,7 +674,7 @@ final class AppState {
         }
     }
 
-    func refreshSystemMicrophoneMode() {
+    func refreshSystemMicrophoneMode(allowWarmup: Bool = true) {
         let updated = SystemMicrophoneMode.current
         guard updated != systemMicrophoneMode else { return }
         systemMicrophoneMode = updated
@@ -671,7 +682,7 @@ final class AppState {
             stopMicrophoneTest()
             return
         }
-        if permissions.microphone && !phase.isBusy && !isTestingMicrophone {
+        if allowWarmup && permissions.microphone && !phase.isBusy && !isTestingMicrophone {
             audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
         }
     }
@@ -1065,6 +1076,8 @@ final class AppState {
             DesktopPreferences.applyDockPolicy(showInDock: settings.showInDock, isDashboardVisible: isDashboardVisible)
         }
         if currentAudioCaptureConfig != oldAudioConfig {
+            lastWarmupInputDeviceID = AudioDeviceManager.deviceID(forUID: settings.selectedMicrophoneUID)
+                ?? AudioDeviceManager.defaultInputDeviceID()
             audioRecorder.invalidateIdleEngine()
             if permissions.microphone && !phase.isBusy && !isTestingMicrophone {
                 audioRecorder.warmUpIfAppropriate(config: currentAudioCaptureConfig)
@@ -1074,7 +1087,9 @@ final class AppState {
             let wasWaitingForMode = isWaitingForVoiceIsolationSetup
             stopMicrophoneTest(rewarmIdleEngine: false)
             if wasWaitingForMode {
-                openSystemMicrophoneModes()
+                if settings.backgroundAudioMode != .raw {
+                    openSystemMicrophoneModes()
+                }
             } else {
                 startMicrophoneTest()
             }

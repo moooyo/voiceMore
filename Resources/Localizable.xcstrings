@@ -4417,6 +4417,22 @@
         }
       }
     },
+    "Inactive in Raw Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inactive in Raw Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启背景音处理后生效"
+          }
+        }
+      }
+    },
     "Incognito": {
       "localizations": {
         "en": {
@@ -9789,6 +9805,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "极高质量 · 约 6.8 GB · 适合 48 GB 以上内存 Mac"
+          }
+        }
+      }
+    },
+    "Unavailable when Background Sound is set to Leave As Is": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable when Background Sound is set to Leave As Is"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景音设为「保持原样」时会绕过系统人声管线，语音突显不生效"
           }
         }
       }

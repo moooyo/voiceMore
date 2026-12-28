@@ -341,17 +341,20 @@ struct AudioSettingsView: View {
                     }
                 }
 
+                let isRawAudioMode = (appState.settings.backgroundAudioMode == .raw)
                 VStack(alignment: .leading, spacing: 8) {
                     LabeledContent {
                         HStack(spacing: 10) {
                             Text(
-                                appState.systemMicrophoneMode == .voiceIsolation
-                                    ? String(localized: "Voice Isolation On")
-                                    : appState.systemMicrophoneMode.displayName
+                                isRawAudioMode
+                                    ? String(localized: "Inactive in Raw Mode")
+                                    : (appState.systemMicrophoneMode == .voiceIsolation
+                                        ? String(localized: "Voice Isolation On")
+                                        : appState.systemMicrophoneMode.displayName)
                             )
                             .font(.callout.weight(.medium))
                             .foregroundStyle(
-                                appState.systemMicrophoneMode == .voiceIsolation
+                                !isRawAudioMode && appState.systemMicrophoneMode == .voiceIsolation
                                     ? Color("StatusGreenText")
                                     : .secondary
                             )
@@ -365,18 +368,23 @@ struct AudioSettingsView: View {
                             ) {
                                 appState.openSystemMicrophoneModes()
                             }
-                            .disabled(!appState.permissions.microphone || appState.phase.isBusy)
+                            .disabled(isRawAudioMode || !appState.permissions.microphone || appState.phase.isBusy)
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("macOS Voice Isolation")
-                            Text("Uses Apple neural voice isolation to further separate your voice from video dialogue")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                isRawAudioMode
+                                    ? String(localized: "Unavailable when Background Sound is set to Leave As Is")
+                                    : String(localized: "Uses Apple neural voice isolation to further separate your voice from video dialogue")
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                         }
                     }
+                    .opacity(isRawAudioMode ? 0.55 : 1.0)
 
-                    if appState.isWaitingForVoiceIsolationSetup {
+                    if !isRawAudioMode && appState.isWaitingForVoiceIsolationSetup {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "mic.badge.plus")
                                 .foregroundStyle(Color("StatusOrangeText"))
@@ -406,8 +414,10 @@ struct AudioSettingsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(DashboardTab.audio.title)
         .onAppear {
-            appState.refreshMicrophones()
-            appState.refreshSystemMicrophoneMode()
+            // Only refresh display state when navigating to Audio Settings — never tear down
+            // or recreate CoreAudio VPIO aggregate devices while background media is playing.
+            appState.refreshMicrophones(updateDeviceListOnly: true)
+            appState.refreshSystemMicrophoneMode(allowWarmup: false)
         }
         .onDisappear {
             appState.stopMicrophoneTest()
