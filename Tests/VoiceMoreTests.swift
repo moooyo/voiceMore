@@ -3021,4 +3021,83 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertEqual(reverted.record(fieldValue: nil, isFinalCheckpoint: false), .stop)
     }
+
+    func testCorrectionExtractorBlocksDirtyFragmentsAndPreservesProperNounCompounds() {
+        // Proper-noun compound: expands "Key" -> "Kiss" into "Key Translator" -> "Kiss Translator"
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "Safari 上的那个 Key Translator 现在有点问题。",
+                fieldValueAfterEdit: "Safari 上的那个 Kiss Translator 现在有点问题。"
+            ),
+            [LearnedCorrection(spokenForm: "Key Translator", writtenForm: "Kiss Translator")]
+        )
+
+        // Mid-sentence left capitalized neighbor also forms a safer 2-word phrase
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "请看下 React Naive 的问题。",
+                fieldValueAfterEdit: "请看下 React Native 的问题。"
+            ),
+            [LearnedCorrection(spokenForm: "React Naive", writtenForm: "React Native")]
+        )
+
+        // Standalone short-skeleton words must NOT be learned as risky global replacements
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "Safari 上的那个 Key 现在有点问题。",
+                fieldValueAfterEdit: "Safari 上的那个 Kiss 现在有点问题。"
+            ).isEmpty
+        )
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "你看一下这个 key 有没有问题。",
+                fieldValueAfterEdit: "你看一下这个 code 有没有问题。"
+            ).isEmpty
+        )
+
+        // Unrelated brand swap inside a compound proper noun remains rejected
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "我们用 Apple Translator 试一下。",
+                fieldValueAfterEdit: "我们用 Google Translator 试一下。"
+            ).isEmpty
+        )
+
+        // Dirty quote-polluted and multi-edit CJK clause fragments (e.g. #157) must be rejected
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "我发现刚才那句话识别也有点问题，它把\"07\"识别成了\"0 和 7\"。",
+                fieldValueAfterEdit: "我发现刚才那句话识别也有点问题，它把临期里程识别成了。"
+            ).isEmpty
+        )
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "我发现刚才那句话识别也有点问题，它把\"07\"识别成了\"0 和 7\"。",
+                fieldValueAfterEdit: "我发现刚才那句话识别也有点问题，它把临期里程识别成了07。"
+            ).isEmpty
+        )
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "把零七识别成了零和七。",
+                fieldValueAfterEdit: "把临期里程识别成了零七。"
+            ).isEmpty
+        )
+
+        // Bare numeric spoken tokens must not become unconditional word replacements
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "为什么我们有这么多 07 的里程？",
+                fieldValueAfterEdit: "为什么我们有这么多临期的里程？"
+            ).isEmpty
+        )
+
+        // Clean single-term CJK homophone fix still learns cleanly
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "为什么我们有这么多零七的里程？",
+                fieldValueAfterEdit: "为什么我们有这么多临期的里程？"
+            ),
+            [LearnedCorrection(spokenForm: "零七", writtenForm: "临期")]
+        )
+    }
 }

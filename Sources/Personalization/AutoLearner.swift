@@ -14,6 +14,11 @@ enum CorrectionExtractor {
         .union(.whitespacesAndNewlines)
         .union(CharacterSet(charactersIn: "，。！？、；：“”‘’（）【】《》—…"))
 
+    /// Quotes and clause/sentence punctuation that should never appear inside a single learned term.
+    private static let disallowedInternalPunctuation = CharacterSet(
+        charactersIn: "\"`“”‘’，。！？、；：,!?;:()（）【】《》—…"
+    )
+
     /// Compares the text Voice More inserted against the focused text field's value read ~12 seconds later.
     static func extractCorrections(
         inserted: String,
@@ -110,15 +115,38 @@ enum CorrectionExtractor {
         let spokenRaw = String(origChars[origStart..<origEnd]).trimmingCharacters(in: punctuationSet)
         let writtenRaw = String(editChars[editStart..<editEnd]).trimmingCharacters(in: punctuationSet)
 
-        // Filter out pure deletions, pure insertions, multiline spans, punctuation-only tweaks, or long sentence rewrites.
+        // Filter out pure deletions, pure insertions, multiline spans, punctuation-only tweaks,
+        // quote/clause fragments, or long sentence rewrites.
         guard !spokenRaw.isEmpty,
               !writtenRaw.isEmpty,
               !spokenRaw.contains(where: \.isNewline),
               !writtenRaw.contains(where: \.isNewline),
+              !containsDisallowedInternalPunctuation(spokenRaw),
+              !containsDisallowedInternalPunctuation(writtenRaw),
               spokenRaw != writtenRaw,
               spokenRaw.count <= 24,
               writtenRaw.count <= 24,
               writtenRaw.count >= 2 else {
+            return []
+        }
+
+        // Never learn bare Arabic digit tokens as global replacements (e.g. "30" -> "40" or "07" -> "临期"),
+        // while keeping Chinese numeral homophones like "零七" -> "临期" learnable.
+        guard !spokenRaw.unicodeScalars.allSatisfy({ (0x30...0x39).contains($0.value) }) else {
+            return []
+        }
+
+        // Keep CJK terms concise and reject multi-edit clause spans that sandwich unchanged CJK text
+        // (e.g. '07"识别成了"0 和 7' -> '临期里程识别成了').
+        let spokenHasCJK = containsCJK(Array(spokenRaw)[...])
+        let writtenHasCJK = containsCJK(Array(writtenRaw)[...])
+        if writtenHasCJK {
+            guard writtenRaw.count <= 8 else { return [] }
+        }
+        if spokenHasCJK {
+            guard spokenRaw.count <= (writtenHasCJK ? 8 : 10) else { return [] }
+        }
+        if spokenHasCJK && writtenHasCJK && hasSharedCJKSubstring(spokenRaw, writtenRaw, minLength: 2) {
             return []
         }
 
@@ -140,27 +168,46 @@ enum CorrectionExtractor {
 
         // Guard against unrelated word substitutions or multi-word continuations while preserving
         // ASCII spacing/typo fixes ("voice more" -> "VoiceMore"), CJK-embedded English phonetic fixes
-        // ("math" -> "NAS", "Web calling" -> "vibe coding"), and cross-script fixes ("库伯内提斯" -> "Kubernetes").
+        // ("math" -> "NAS", "Web calling" -> "vibe coding"), proper-noun compound fixes
+        // ("Key Translator" -> "Kiss Translator"), and cross-script fixes ("库伯内提斯" -> "Kubernetes").
         let spokenIsASCII = spokenRaw.unicodeScalars.allSatisfy(\.isASCII)
         let writtenIsASCII = writtenRaw.unicodeScalars.allSatisfy(\.isASCII)
         let spokenWords = spokenRaw.split(whereSeparator: \.isWhitespace).count
         let writtenWords = writtenRaw.split(whereSeparator: \.isWhitespace).count
+        var finalSpoken = spokenRaw
+        var finalWritten = writtenRaw
         if spokenIsASCII && writtenIsASCII {
             guard writtenWords <= spokenWords else { return [] }
+            let compoundExpansion = (spokenWords == 1 && writtenWords == 1)
+                ? expandWithAdjacentCapitalizedASCIIWord(
+                    origChars: origChars,
+                    origStart: origStart,
+                    origEnd: origEnd,
+                    spokenWord: spokenRaw,
+                    writtenWord: writtenRaw
+                )
+                : nil
             let compactSpoken = spokenLower.filter { !$0.isWhitespace }
             let compactWritten = writtenLower.filter { !$0.isWhitespace }
             let hasCJKContext = sharedContext >= 4
                 && (containsCJK(origChars[0..<origStart]) || containsCJK(origChars[origEnd..<origChars.count]))
-            let similar = hasReasonableSimilarity(compactSpoken, compactWritten)
-                || (hasCJKContext
-                    && spokenWords <= 2
-                    && writtenWords <= 2
-                    && hasReasonableSimilarity(
-                        phoneticSkeleton(compactSpoken),
-                        phoneticSkeleton(compactWritten),
-                        maxNormalizedDistance: 0.4
-                    ))
+            var similar = hasReasonableSimilarity(compactSpoken, compactWritten)
+            if !similar && (hasCJKContext || compoundExpansion != nil) && spokenWords <= 2 && writtenWords <= 2 {
+                let spokenSkel = phoneticSkeleton(compactSpoken)
+                let writtenSkel = phoneticSkeleton(compactWritten)
+                // Standalone short words with 2-char skeletons (e.g. "key" -> "ka") collide with many
+                // unrelated words ("kiss", "code", "car"), so require >= 3 skeleton chars unless anchored
+                // by a multi-word proper noun like "Key Translator" -> "Kiss Translator".
+                let minSkeletonLen = compoundExpansion != nil ? 2 : 3
+                if min(spokenSkel.count, writtenSkel.count) >= minSkeletonLen {
+                    similar = hasReasonableSimilarity(spokenSkel, writtenSkel, maxNormalizedDistance: 0.4)
+                }
+            }
             guard similar else { return [] }
+            if let expanded = compoundExpansion {
+                finalSpoken = expanded.spoken
+                finalWritten = expanded.written
+            }
         } else if spokenIsASCII != writtenIsASCII {
             guard writtenWords <= 2 else { return [] }
         }
@@ -174,12 +221,7 @@ enum CorrectionExtractor {
             }
         }
 
-        // Ignore purely numeric edits (e.g. user changing "3点" to "4点").
-        if spokenRaw.allSatisfy(\.isNumber) && writtenRaw.allSatisfy(\.isNumber) {
-            return []
-        }
-
-        return [LearnedCorrection(spokenForm: spokenRaw, writtenForm: writtenRaw)]
+        return [LearnedCorrection(spokenForm: finalSpoken, writtenForm: finalWritten)]
     }
 
     private static func hasReasonableSimilarity(
@@ -237,12 +279,95 @@ enum CorrectionExtractor {
         return String(result)
     }
 
-    private static func containsCJK(_ slice: ArraySlice<Character>) -> Bool {
-        slice.contains { ch in
-            ch.unicodeScalars.contains { s in
-                (0x4E00...0x9FFF).contains(s.value) || (0x3400...0x4DBF).contains(s.value)
+    private static func containsDisallowedInternalPunctuation(_ text: String) -> Bool {
+        text.unicodeScalars.contains { disallowedInternalPunctuation.contains($0) }
+    }
+
+    /// Detects multi-edit CJK spans that enclose an unchanged interior phrase (e.g. two edits
+    /// flanking "识别成了" or "开会去").
+    private static func hasSharedCJKSubstring(_ a: String, _ b: String, minLength: Int) -> Bool {
+        let aChars = Array(a)
+        guard aChars.count >= minLength else { return false }
+        for i in 0...(aChars.count - minLength) {
+            let slice = aChars[i..<(i + minLength)]
+            if slice.allSatisfy(isCJKCharacter), b.contains(String(slice)) {
+                return true
             }
         }
+        return false
+    }
+
+    /// Expands a single-word ASCII correction into a 2-word proper-noun phrase when immediately
+    /// paired with a capitalized ASCII neighbor (e.g. "Key Translator" -> "Kiss Translator" or
+    /// "React Naive" -> "React Native"), preventing risky standalone replacements like "Key" -> "Kiss".
+    private static func expandWithAdjacentCapitalizedASCIIWord(
+        origChars: [Character],
+        origStart: Int,
+        origEnd: Int,
+        spokenWord: String,
+        writtenWord: String
+    ) -> (spoken: String, written: String)? {
+        // Prefer an immediately following capitalized ASCII word (never sentence-initial).
+        if origEnd + 2 < origChars.count && origChars[origEnd] == " " {
+            let wordStart = origEnd + 1
+            var wordEnd = wordStart
+            while wordEnd < origChars.count && isASCIIWordChar(origChars[wordEnd]) {
+                wordEnd += 1
+            }
+            let wordLen = wordEnd - wordStart
+            if wordLen >= 2,
+               isASCIIUppercase(origChars[wordStart]),
+               spokenWord.count + 1 + wordLen <= 24,
+               writtenWord.count + 1 + wordLen <= 24 {
+                let neighbor = String(origChars[wordStart..<wordEnd])
+                return ("\(spokenWord) \(neighbor)", "\(writtenWord) \(neighbor)")
+            }
+        }
+
+        // Otherwise check an immediately preceding mid-sentence capitalized ASCII word.
+        if origStart >= 3 && origChars[origStart - 1] == " " {
+            let wordEnd = origStart - 1
+            var wordStart = wordEnd
+            while wordStart > 0 && isASCIIWordChar(origChars[wordStart - 1]) {
+                wordStart -= 1
+            }
+            let wordLen = wordEnd - wordStart
+            if wordLen >= 2,
+               wordStart > 0,
+               !isSentenceBoundaryBefore(origChars, index: wordStart),
+               isASCIIUppercase(origChars[wordStart]),
+               spokenWord.count + 1 + wordLen <= 24,
+               writtenWord.count + 1 + wordLen <= 24 {
+                let neighbor = String(origChars[wordStart..<wordEnd])
+                return ("\(neighbor) \(spokenWord)", "\(neighbor) \(writtenWord)")
+            }
+        }
+
+        return nil
+    }
+
+    private static func isSentenceBoundaryBefore(_ chars: [Character], index: Int) -> Bool {
+        var i = index - 1
+        while i >= 0 && chars[i].isWhitespace && !chars[i].isNewline {
+            i -= 1
+        }
+        guard i >= 0 else { return true }
+        return ".!?。！？\n".contains(chars[i])
+    }
+
+    private static func isASCIIUppercase(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        return (0x41...0x5A).contains(scalar.value)
+    }
+
+    private static func isCJKCharacter(_ ch: Character) -> Bool {
+        ch.unicodeScalars.contains { s in
+            (0x4E00...0x9FFF).contains(s.value) || (0x3400...0x4DBF).contains(s.value)
+        }
+    }
+
+    private static func containsCJK(_ slice: ArraySlice<Character>) -> Bool {
+        slice.contains(where: isCJKCharacter)
     }
 
     private static func isASCIIWordChar(_ ch: Character) -> Bool {
