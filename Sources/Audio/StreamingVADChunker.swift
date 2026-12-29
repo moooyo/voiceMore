@@ -7,7 +7,7 @@ struct StreamingVADChunker: Sendable {
         var sampleRate: Int = 16_000
         var frameSize: Int = 512
         var speechThreshold: Float = 0.50
-        var preRollFrames: Int = 5          // ~160 ms before speech onset
+        var preRollFrames: Int = 12         // ~384 ms before speech onset
         var trailingPadFrames: Int = 5      // ~160 ms after speech ends
         var minSpeechFrames: Int = 5        // ~160 ms minimum valid speech
         var minCommitSpeechFrames: Int = 48 // ~1.54 s speech before mid-recording commit
@@ -22,7 +22,7 @@ struct StreamingVADChunker: Sendable {
             sampleRate: 16_000,
             frameSize: 512,
             speechThreshold: 0.28,
-            preRollFrames: 7,
+            preRollFrames: 14,
             trailingPadFrames: 5,
             minSpeechFrames: 4,
             minCommitSpeechFrames: 36,

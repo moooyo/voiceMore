@@ -6,11 +6,10 @@ struct RewritePrompts: Equatable, Sendable {
 }
 
 enum PromptBuilder {
-    /// Builds a compact hotword/context string passed directly to Qwen3-ASR's `context:` parameter.
-    static func buildASRContext(
-        dictionary: [DictionaryEntry],
-        context: CapturedContext
-    ) -> String {
+    /// Builds a compact hotword list passed directly to Qwen3-ASR's `system_prompt` context hook.
+    /// Returns an empty string when the personal dictionary is empty so extraneous metadata
+    /// (such as `"App: <name>"`) never biases everyday dictation.
+    static func buildASRContext(dictionary: [DictionaryEntry]) -> String {
         var terms: [String] = []
         var seen: Set<String> = []
 
@@ -21,14 +20,8 @@ enum PromptBuilder {
             }
         }
 
-        var parts: [String] = []
-        if !context.appName.isEmpty && context.appName != "Unknown" {
-            parts.append("App: \(context.appName)")
-        }
-        if !terms.isEmpty {
-            parts.append("Vocabulary: \(terms.prefix(60).joined(separator: ", "))")
-        }
-        return parts.joined(separator: ". ")
+        guard !terms.isEmpty else { return "" }
+        return terms.prefix(60).joined(separator: ", ")
     }
 
     static func buildRewritePrompts(

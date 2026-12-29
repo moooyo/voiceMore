@@ -1543,7 +1543,7 @@ final class AppState {
 
             if settings.enableStreamingVAD && asrLoaded && vadLoaded {
                 usingStreamingForCurrentRecording = true
-                startStreamingLoop(captured: captured)
+                startStreamingLoop()
             } else {
                 usingStreamingForCurrentRecording = false
             }
@@ -1558,7 +1558,7 @@ final class AppState {
         }
     }
 
-    private func startStreamingLoop(captured: CapturedContext) {
+    private func startStreamingLoop() {
         streamingTask?.cancel()
         activeStreamingSessionID = nil
         streamingFailedForCurrentRecording = false
@@ -1567,11 +1567,9 @@ final class AppState {
         let modelID = settings.omlxASRModelID
         let omlxURL = settings.omlxBaseURL
         let forcedLang = settings.forcedLanguage
+        let normalizeAudio = !settings.enableWhisperMode
         let vadConfig: StreamingVADChunker.Config = settings.enableWhisperMode ? .whisper : .standard
-        let asrContext = PromptBuilder.buildASRContext(
-            dictionary: dictionaryEntries,
-            context: captured
-        )
+        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries)
 
         streamingTask = Task { [weak self] in
             guard let self else { return }
@@ -1582,7 +1580,8 @@ final class AppState {
                     forcedLanguage: forcedLang,
                     enableInterimASR: true,
                     vadConfig: vadConfig,
-                    omlxBaseURL: omlxURL
+                    omlxBaseURL: omlxURL,
+                    normalizeAudio: normalizeAudio
                 )
                 // Only cancel the newly created session on deliberate cancellation (cancelRecording).
                 // If commitRecording already set streamingLoopRunning = false, preserve the session
@@ -1749,23 +1748,24 @@ final class AppState {
                     let hasSession = await self.asrEngine.hasActiveStreamingSession
                     let asr: ASRResult
                     if !self.streamingFailedForCurrentRecording && hasSession {
-                        asr = try await self.asrEngine.finishStreamingSession(remainingSamples: remainingSamples)
+                        asr = try await self.asrEngine.finishStreamingSession(
+                            remainingSamples: remainingSamples,
+                            fullRecordingSamples: allSamples
+                        )
                     } else {
                         // Streaming setup or a mid-recording segment failed; fall back to offline
                         // transcription over the complete retained buffer so zero speech is lost.
                         let threshold: Float = settingsSnapshot.enableWhisperMode ? 0.003 : 0.008
                         let trimmed = AudioProcessing.trimSilence(samples: allSamples, threshold: threshold)
                         let fallbackSamples = trimmed.isEmpty ? allSamples : trimmed
-                        let asrContext = PromptBuilder.buildASRContext(
-                            dictionary: dictionarySnapshot,
-                            context: captured
-                        )
+                        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionarySnapshot)
                         asr = try await self.asrEngine.transcribe(
                             samples: fallbackSamples,
                             modelID: settingsSnapshot.omlxASRModelID,
                             context: asrContext,
                             forcedLanguage: settingsSnapshot.forcedLanguage,
-                            omlxBaseURL: settingsSnapshot.omlxBaseURL
+                            omlxBaseURL: settingsSnapshot.omlxBaseURL,
+                            normalizeAudio: !settingsSnapshot.enableWhisperMode
                         )
                     }
                     self.activeStreamingSessionID = nil
@@ -1819,16 +1819,14 @@ final class AppState {
                 }
 
                 do {
-                    let asrContext = PromptBuilder.buildASRContext(
-                        dictionary: dictionarySnapshot,
-                        context: captured
-                    )
+                    let asrContext = PromptBuilder.buildASRContext(dictionary: dictionarySnapshot)
                     let asr = try await self.asrEngine.transcribe(
                         samples: recorded.samples,
                         modelID: settingsSnapshot.omlxASRModelID,
                         context: asrContext,
                         forcedLanguage: settingsSnapshot.forcedLanguage,
-                        omlxBaseURL: settingsSnapshot.omlxBaseURL
+                        omlxBaseURL: settingsSnapshot.omlxBaseURL,
+                        normalizeAudio: !settingsSnapshot.enableWhisperMode
                     )
                     self.asrLoaded = true
                     await self.finishAfterASR(
@@ -2556,13 +2554,14 @@ final class AppState {
                 let samples = try await Task.detached(priority: .userInitiated) {
                     try audioArchive.loadSamples16kMono(filename: audioFilename)
                 }.value
-                let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries, context: context)
+                let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries)
                 let asrResult = try await asrEngine.transcribe(
                     samples: samples,
                     modelID: settings.omlxASRModelID,
                     context: asrContext,
                     forcedLanguage: settings.forcedLanguage,
-                    omlxBaseURL: settings.omlxBaseURL
+                    omlxBaseURL: settings.omlxBaseURL,
+                    normalizeAudio: !settings.enableWhisperMode
                 )
                 asrLoaded = true
                 if !asrResult.text.isEmpty {

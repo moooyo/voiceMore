@@ -44,6 +44,7 @@ actor LocalASREngine {
         let baseContext: String
         let forcedLanguage: String?
         let enableInterimASR: Bool
+        let normalizeAudio: Bool
         var vadState: SileroVADState
         var chunker: StreamingVADChunker
         var pendingSamples: [Float] = []
@@ -64,6 +65,8 @@ actor LocalASREngine {
     private static let interimMediumNewSamples = 6_400     // ~0.40 s refresh cadence for medium utterances (4-8 s)
     private static let interimLongNewSamples = 8_000       // ~0.50 s refresh cadence for long uninterrupted monologues (>8 s)
     private static let finalTailSilencePadSamples = 2_400  // ~0.15 s trailing silence cushion for clean fast-speech endings
+    static let maxFullRecordingFinalPassSamples = 15 * 16_000   // <= 15.0 s single-segment recording
+    static let maxFullRecordingExtraSilenceSamples = 2 * 16_000 // <= 2.0 s extra context beyond VAD slice
     static let tailReuseMinTrailingSilenceFrames = 5       // >= 160 ms VAD-confirmed trailing silence at release
     static let tailReuseMinInterimSilenceFrames = 3        // >= 96 ms trailing silence already seen by last interim pass
 
@@ -123,11 +126,13 @@ actor LocalASREngine {
         modelID: String,
         context: String,
         forcedLanguage: String?,
-        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
+        normalizeAudio: Bool = true
     ) async throws -> ASRResult {
         try await load(modelID: modelID, omlxBaseURL: omlxBaseURL)
+        let preparedSamples = prepareSamplesForASR(samples, normalize: normalizeAudio)
         let chunk = try await omlxClient.transcribe(
-            samples: samples,
+            samples: preparedSamples,
             baseURL: omlxBaseURL,
             modelID: modelID,
             context: context,
@@ -178,6 +183,20 @@ actor LocalASREngine {
             && lastInterimTrailingSilenceFrames >= tailReuseMinInterimSilenceFrames
     }
 
+    /// Returns true when a single-segment final tail pass should transcribe the complete
+    /// uncropped recording instead of the VAD-trimmed slice, avoiding aggressive onset cropping
+    /// around Qwen3-ASR's 1.0 s encoder chunk boundaries while still trimming long pre-speech silence.
+    nonisolated static func shouldUseFullRecordingForFinalPass(
+        completedSegmentCount: Int,
+        fullRecordingSampleCount: Int,
+        tailSegmentSampleCount: Int
+    ) -> Bool {
+        completedSegmentCount == 0
+            && fullRecordingSampleCount > tailSegmentSampleCount
+            && fullRecordingSampleCount <= maxFullRecordingFinalPassSamples
+            && (fullRecordingSampleCount - tailSegmentSampleCount) <= maxFullRecordingExtraSilenceSamples
+    }
+
     @discardableResult
     func beginStreamingSession(
         modelID: String,
@@ -185,7 +204,8 @@ actor LocalASREngine {
         forcedLanguage: String?,
         enableInterimASR: Bool = true,
         vadConfig: StreamingVADChunker.Config = .standard,
-        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL
+        omlxBaseURL: String = ModelCatalog.defaultOMLXBaseURL,
+        normalizeAudio: Bool = true
     ) async throws -> UUID? {
         releasePending.withLock { $0 = false }
         activeRemoteInterimTask.withLock { $0?.task.cancel(); $0 = nil }
@@ -201,6 +221,7 @@ actor LocalASREngine {
             baseContext: baseContext,
             forcedLanguage: forcedLanguage,
             enableInterimASR: enableInterimASR,
+            normalizeAudio: normalizeAudio,
             vadState: .initial,
             chunker: StreamingVADChunker(config: vadConfig)
         )
@@ -255,10 +276,11 @@ actor LocalASREngine {
             let omlxBaseURL = active.omlxBaseURL
             let modelID = active.modelID
             let forcedLanguage = active.forcedLanguage
+            let preparedSegment = prepareSamplesForASR(readySegment, normalize: active.normalizeAudio)
             session = active
 
             let res = try await omlxClient.transcribe(
-                samples: readySegment,
+                samples: preparedSegment,
                 baseURL: omlxBaseURL,
                 modelID: modelID,
                 context: ctx,
@@ -306,10 +328,11 @@ actor LocalASREngine {
                 let omlxBaseURL = active.omlxBaseURL
                 let modelID = active.modelID
                 let forcedLanguage = active.forcedLanguage
+                let preparedLive = prepareSamplesForASR(liveSamples, normalize: active.normalizeAudio)
                 session = active
 
                 let res = await runCancellableRemoteInterim(
-                    samples: liveSamples,
+                    samples: preparedLive,
                     baseURL: omlxBaseURL,
                     modelID: modelID,
                     context: ctx,
@@ -354,7 +377,10 @@ actor LocalASREngine {
         )
     }
 
-    func finishStreamingSession(remainingSamples: [Float]) async throws -> ASRResult {
+    func finishStreamingSession(
+        remainingSamples: [Float],
+        fullRecordingSamples: [Float]? = nil
+    ) async throws -> ASRResult {
         if let remoteInterim = activeRemoteInterimTask.withLock({ $0 }) {
             if Self.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: remoteInterim.trailingSilenceFramesAtStart) {
                 remoteInterim.task.cancel()
@@ -380,8 +406,9 @@ actor LocalASREngine {
             let prob = try vadEngine.feed(frame: padded, state: &active.vadState)
             if let readySegment = active.chunker.push(frame: padded, speechProbability: prob) {
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
+                let preparedSegment = prepareSamplesForASR(readySegment, normalize: active.normalizeAudio)
                 let res = try await omlxClient.transcribe(
-                    samples: readySegment,
+                    samples: preparedSegment,
                     baseURL: active.omlxBaseURL,
                     modelID: active.modelID,
                     context: ctx,
@@ -400,9 +427,10 @@ actor LocalASREngine {
         }
 
         var tailMs = 0
+        let trailingSilenceFrames = active.chunker.trailingSilenceFrames
         let canReuseInterim = Self.canReuseSilenceVerifiedInterim(
             rawInterimText: active.rawInterimText,
-            currentTrailingSilenceFrames: active.chunker.trailingSilenceFrames,
+            currentTrailingSilenceFrames: trailingSilenceFrames,
             currentSpeechFrames: active.chunker.bufferedSpeechFrameCount,
             lastInterimSpeechFrames: active.lastInterimSpeechFrames,
             lastInterimTrailingSilenceFrames: active.lastInterimTrailingSilenceFrames
@@ -415,14 +443,24 @@ actor LocalASREngine {
                 active.totalSpeechSamples += tailSegment.count
                 active.completedTexts.append(active.rawInterimText)
             } else {
-                // Run a full final ASR pass with a 150ms trailing silence cushion so fast final
-                // syllables never clip when the user releases the hotkey mid-speech.
-                var paddedTail = tailSegment
-                paddedTail.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+                let useFullRecording = fullRecordingSamples.map {
+                    Self.shouldUseFullRecordingForFinalPass(
+                        completedSegmentCount: active.completedTexts.count,
+                        fullRecordingSampleCount: $0.count,
+                        tailSegmentSampleCount: tailSegment.count
+                    )
+                } ?? false
+                var finalSamples = (useFullRecording ? fullRecordingSamples : nil) ?? tailSegment
+                // Append a 150ms trailing silence cushion only when the user released mid-speech
+                // (<96ms natural trailing silence); otherwise preserve the recording's natural room tail.
+                if trailingSilenceFrames < Self.tailReuseMinInterimSilenceFrames {
+                    finalSamples.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+                }
+                let preparedFinal = prepareSamplesForASR(finalSamples, normalize: active.normalizeAudio)
 
                 let ctx = contextualPrompt(base: active.baseContext, priorTexts: active.completedTexts)
                 let res = try await omlxClient.transcribe(
-                    samples: paddedTail,
+                    samples: preparedFinal,
                     baseURL: active.omlxBaseURL,
                     modelID: active.modelID,
                     context: ctx,
@@ -497,13 +535,17 @@ actor LocalASREngine {
         return result
     }
 
+    private func prepareSamplesForASR(_ samples: [Float], normalize: Bool) -> [Float] {
+        normalize ? AudioProcessing.normalizeForASR(samples: samples) : samples
+    }
+
     private func contextualPrompt(base: String, priorTexts: [String]) -> String {
         guard let last = priorTexts.last, !last.isEmpty else { return base }
         let tail = String(last.suffix(80))
         if base.isEmpty {
-            return "Previous: \(tail)"
+            return tail
         }
-        return "\(base). Previous: \(tail)"
+        return "\(base)\n\(tail)"
     }
 
     private static func interimNewSamplesThreshold(forLiveSampleCount count: Int) -> Int {

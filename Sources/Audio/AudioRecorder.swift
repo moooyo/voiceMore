@@ -1,3 +1,4 @@
+import Accelerate
 import AudioToolbox
 import AVFoundation
 import CoreAudio
@@ -60,6 +61,27 @@ enum AudioProcessing {
         for i in samples.indices {
             samples[i] = tanh(samples[i] * gain)
         }
+    }
+
+    /// Gently boosts quiet speech toward `targetPeak` (-6 dBFS default) with linear gain capped
+    /// at `maxGain` (+12 dB default), leaving silence below `minPeak` and normal/loud audio untouched.
+    static func normalizeForASR(
+        samples: [Float],
+        minPeak: Float = 0.015,
+        targetPeak: Float = 0.50,
+        maxGain: Float = 4.0
+    ) -> [Float] {
+        guard !samples.isEmpty else { return samples }
+        var peak: Float = 0
+        vDSP_maxmgv(samples, 1, &peak, vDSP_Length(samples.count))
+        guard peak >= minPeak else { return samples }
+
+        var gain = min(maxGain, targetPeak / peak)
+        guard gain > 1.05 else { return samples }
+
+        var normalized = [Float](repeating: 0, count: samples.count)
+        vDSP_vsmul(samples, 1, &gain, &normalized, 1, vDSP_Length(samples.count))
+        return normalized
     }
 
     static func computeNormalizedLevel(samples: UnsafeBufferPointer<Float>) -> Float {

@@ -116,9 +116,9 @@ final class VoiceMoreTests: XCTestCase {
             customInstruction: "",
             selectedText: ""
         )
-        let asrCtx = PromptBuilder.buildASRContext(dictionary: dict, context: dictationCtx)
-        XCTAssertTrue(asrCtx.contains("VoiceMore"))
-        XCTAssertTrue(asrCtx.contains("Python"))
+        let asrCtx = PromptBuilder.buildASRContext(dictionary: dict)
+        XCTAssertEqual(asrCtx, "VoiceMore, Python")
+        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: []), "")
 
         let dictPrompts = PromptBuilder.buildRewritePrompts(
             rawTranscript: "嗯 明天周三哦不对周四用派森跑一下测试",
@@ -2833,5 +2833,61 @@ final class VoiceMoreTests: XCTestCase {
         // Overwriting the undo toast with a non-undo toast must commit and clear the pending ID
         state.showToast("Copied")
         XCTAssertFalse(state.pendingDeletedHistoryIDs.contains(42))
+    }
+
+    func testASRContextNormalizationAndFullRecordingFinalPassPolicy() {
+        // 1. ASR hotword context omits App/Vocabulary metadata and stays empty without dictionary entries
+        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: []), "")
+        let dict = [
+            DictionaryEntry(id: 1, spokenForm: "", writtenForm: "  oMLX  ", notes: "", createdAt: .now),
+            DictionaryEntry(id: 2, spokenForm: "派森", writtenForm: "Python", notes: "", createdAt: .now),
+            DictionaryEntry(id: 3, spokenForm: "", writtenForm: "oMLX", notes: "", createdAt: .now)
+        ]
+        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: dict), "oMLX, Python")
+
+        // 2. Generous VAD pre-roll preserves soft initial fricatives/plosives
+        XCTAssertEqual(StreamingVADChunker.Config.standard.preRollFrames, 12)
+        XCTAssertEqual(StreamingVADChunker.Config.whisper.preRollFrames, 14)
+
+        // 3. Single-segment short recordings retain uncropped audio on final pass unless silence gap is excessive
+        XCTAssertTrue(LocalASREngine.shouldUseFullRecordingForFinalPass(
+            completedSegmentCount: 0,
+            fullRecordingSampleCount: 36_661,
+            tailSegmentSampleCount: 28_672
+        ))
+        XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
+            completedSegmentCount: 1,
+            fullRecordingSampleCount: 36_661,
+            tailSegmentSampleCount: 28_672
+        ))
+        XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
+            completedSegmentCount: 0,
+            fullRecordingSampleCount: 16 * 16_000,
+            tailSegmentSampleCount: 15 * 16_000
+        ))
+        XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
+            completedSegmentCount: 0,
+            fullRecordingSampleCount: 100_000,
+            tailSegmentSampleCount: 28_672
+        ))
+
+        // 4. Gentle linear ASR normalization boosts quiet speech without amplifying room noise or clipping loud mics
+        XCTAssertEqual(AudioProcessing.normalizeForASR(samples: []), [])
+
+        let noise: [Float] = [0.002, -0.005, 0.008]
+        XCTAssertEqual(AudioProcessing.normalizeForASR(samples: noise), noise)
+
+        let quietSpeech: [Float] = [0.0, 0.10, -0.05]
+        let boostedQuiet = AudioProcessing.normalizeForASR(samples: quietSpeech)
+        XCTAssertEqual(boostedQuiet[1], 0.40, accuracy: 1e-5) // capped at 4.0x
+        XCTAssertEqual(boostedQuiet[2], -0.20, accuracy: 1e-5)
+
+        let mediumSpeech: [Float] = [0.25, -0.125]
+        let boostedMedium = AudioProcessing.normalizeForASR(samples: mediumSpeech)
+        XCTAssertEqual(boostedMedium[0], 0.50, accuracy: 1e-5) // 2.0x to targetPeak 0.50
+        XCTAssertEqual(boostedMedium[1], -0.25, accuracy: 1e-5)
+
+        let loudSpeech: [Float] = [0.65, -0.40]
+        XCTAssertEqual(AudioProcessing.normalizeForASR(samples: loudSpeech), loudSpeech)
     }
 }

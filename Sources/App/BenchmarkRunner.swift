@@ -86,7 +86,7 @@ enum BenchmarkRunner {
             customInstruction: "",
             selectedText: ""
         )
-        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionary, context: codeCtx)
+        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionary)
 
         // Warmup run (primes oMLX shared system_prefix_end snapshots for dictation & selection edit)
         _ = try await asrEngine.transcribe(
@@ -184,7 +184,7 @@ enum BenchmarkRunner {
             customInstruction: "",
             selectedText: ""
         )
-        let docAsrContext = PromptBuilder.buildASRContext(dictionary: dictionary, context: docCtx)
+        let docAsrContext = PromptBuilder.buildASRContext(dictionary: dictionary)
 
         try await asrEngine.beginStreamingSession(
             modelID: settings.omlxASRModelID,
