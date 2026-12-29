@@ -2931,10 +2931,15 @@ final class VoiceMoreTests: XCTestCase {
             scene: .code, customInstruction: "", selectedText: ""
         )
         let dictPrompt = PromptBuilder.buildRewritePrompts(rawTranscript: "测试", context: codeCtx, dictionary: [])
+        XCTAssertTrue(dictPrompt.system.contains("minimal voice transcript cleaner"))
+        XCTAssertTrue(dictPrompt.system.contains("NEVER paraphrase"))
         XCTAssertTrue(dictPrompt.system.contains("Chinese-English code-switching"))
         XCTAssertTrue(dictPrompt.system.contains("IIS 漏洞"))
         XCTAssertTrue(dictPrompt.system.contains("numeral homophone"))
         XCTAssertTrue(dictPrompt.system.contains("embedded interrogative clauses"))
+        for scene in WritingScene.allCases {
+            XCTAssertTrue(scene.defaultStyleInstruction.contains("original"), "Scene \(scene) should preserve original wording")
+        }
 
         // 4. CorrectionExtractor catches CJK-embedded ZH-EN phonetic slips while rejecting unrelated edits
         XCTAssertEqual(
