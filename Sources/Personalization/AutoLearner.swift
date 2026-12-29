@@ -133,8 +133,14 @@ enum CorrectionExtractor {
             return []
         }
 
+        // Require meaningful shared surrounding context unless the entire dictation was a single
+        // short term that still resembles the edited term (prevents learning two unrelated chat
+        // messages typed back-to-back in the same input box).
+        let sharedContext = origStart + (origChars.count - origEnd)
+
         // Guard against unrelated word substitutions or multi-word continuations while preserving
-        // ASCII spacing/typo fixes ("voice more" -> "VoiceMore") and compact cross-script term fixes ("库伯内提斯" -> "Kubernetes").
+        // ASCII spacing/typo fixes ("voice more" -> "VoiceMore"), CJK-embedded English phonetic fixes
+        // ("math" -> "NAS", "Web calling" -> "vibe coding"), and cross-script fixes ("库伯内提斯" -> "Kubernetes").
         let spokenIsASCII = spokenRaw.unicodeScalars.allSatisfy(\.isASCII)
         let writtenIsASCII = writtenRaw.unicodeScalars.allSatisfy(\.isASCII)
         let spokenWords = spokenRaw.split(whereSeparator: \.isWhitespace).count
@@ -143,15 +149,22 @@ enum CorrectionExtractor {
             guard writtenWords <= spokenWords else { return [] }
             let compactSpoken = spokenLower.filter { !$0.isWhitespace }
             let compactWritten = writtenLower.filter { !$0.isWhitespace }
-            guard hasReasonableSimilarity(compactSpoken, compactWritten) else { return [] }
+            let hasCJKContext = sharedContext >= 4
+                && (containsCJK(origChars[0..<origStart]) || containsCJK(origChars[origEnd..<origChars.count]))
+            let similar = hasReasonableSimilarity(compactSpoken, compactWritten)
+                || (hasCJKContext
+                    && spokenWords <= 2
+                    && writtenWords <= 2
+                    && hasReasonableSimilarity(
+                        phoneticSkeleton(compactSpoken),
+                        phoneticSkeleton(compactWritten),
+                        maxNormalizedDistance: 0.4
+                    ))
+            guard similar else { return [] }
         } else if spokenIsASCII != writtenIsASCII {
             guard writtenWords <= 2 else { return [] }
         }
 
-        // Require meaningful shared surrounding context unless the entire dictation was a single
-        // short term that still resembles the edited term (prevents learning two unrelated chat
-        // messages typed back-to-back in the same input box).
-        let sharedContext = origStart + (origChars.count - origEnd)
         if sharedContext < 2 {
             let isCompactSingleTerm = origChars.count <= 12
                 && !spokenRaw.contains(where: { $0.isWhitespace })
@@ -169,13 +182,17 @@ enum CorrectionExtractor {
         return [LearnedCorrection(spokenForm: spokenRaw, writtenForm: writtenRaw)]
     }
 
-    private static func hasReasonableSimilarity(_ a: String, _ b: String) -> Bool {
+    private static func hasReasonableSimilarity(
+        _ a: String,
+        _ b: String,
+        maxNormalizedDistance: Double = 0.5
+    ) -> Bool {
         let aChars = Array(a)
         let bChars = Array(b)
         let maxLen = max(aChars.count, bChars.count)
         guard maxLen > 0 else { return false }
 
-        // Require normalized Levenshtein distance <= 0.5 (e.g. "kuberntes"->"kubernetes", "王晓明"->"王小明").
+        // Require normalized Levenshtein distance <= maxNormalizedDistance (default 0.5 for exact chars).
         var prev = Array(0...bChars.count)
         var curr = Array(repeating: 0, count: bChars.count + 1)
         for i in 1...aChars.count {
@@ -186,7 +203,46 @@ enum CorrectionExtractor {
             }
             swap(&prev, &curr)
         }
-        return Double(prev[bChars.count]) / Double(maxLen) <= 0.5
+        return Double(prev[bChars.count]) / Double(maxLen) <= maxNormalizedDistance
+    }
+
+    /// Maps ASCII letters into coarse phonetic equivalence classes (collapsing vowels and silent
+    /// trailing 'e') so genuine ZH-EN ASR slips ("math" -> "NAS", "Web calling" -> "vibe coding",
+    /// "Jungle" -> "oncall") pass while unrelated content edits ("Alice" -> "Bob", "Apple" -> "Google")
+    /// remain rejected.
+    private static func phoneticSkeleton(_ raw: String) -> String {
+        var trimmed = raw.lowercased()
+        if trimmed.count > 2 && trimmed.hasSuffix("e") {
+            trimmed.removeLast()
+        }
+        var result: [Character] = []
+        result.reserveCapacity(trimmed.count)
+        for ch in trimmed {
+            let mapped: Character? = switch ch {
+            case "a", "e", "i", "o", "u", "y": "a"
+            case "w", "v", "f": "v"
+            case "c", "k", "g", "q": "k"
+            case "p", "b": "b"
+            case "t", "d": "d"
+            case "z", "s", "j": "s"
+            case "m", "n": "n"
+            case "r", "l": "l"
+            case "h": nil
+            default: ch.isLetter || ch.isNumber ? ch : nil
+            }
+            if let mapped, result.last != mapped {
+                result.append(mapped)
+            }
+        }
+        return String(result)
+    }
+
+    private static func containsCJK(_ slice: ArraySlice<Character>) -> Bool {
+        slice.contains { ch in
+            ch.unicodeScalars.contains { s in
+                (0x4E00...0x9FFF).contains(s.value) || (0x3400...0x4DBF).contains(s.value)
+            }
+        }
     }
 
     private static func isASCIIWordChar(_ ch: Character) -> Bool {
@@ -196,10 +252,61 @@ enum CorrectionExtractor {
     }
 }
 
-/// Observes the focused text field ~12 seconds after a dictation finishes to detect user spelling fixes
-/// via macOS Accessibility and automatically propose/add them to the Personal Dictionary.
+/// Pure checkpoint state machine tracking a focused text field after dictation so edits are still
+/// learned when the user fixes a term and hits Enter within a few seconds (WeChat, BaoCode, Slack).
+struct PostDictationObservationTracker: Sendable {
+    enum Action: Equatable, Sendable {
+        case continueWaiting
+        case commit([LearnedCorrection])
+        case stop
+    }
+
+    let insertedText: String
+    private(set) var lastObservedField: String?
+    private(set) var pendingCorrections: [LearnedCorrection] = []
+
+    init(insertedText: String) {
+        self.insertedText = insertedText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Advances one observation checkpoint. Passing `nil` or an empty field signals the user sent
+    /// the message or moved focus away, committing any pending correction captured before send.
+    mutating func record(fieldValue: String?, isFinalCheckpoint: Bool) -> Action {
+        guard let raw = fieldValue,
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return pendingCorrections.isEmpty ? .stop : .commit(pendingCorrections)
+        }
+
+        if raw.contains(insertedText) {
+            lastObservedField = raw
+            pendingCorrections = []
+            return isFinalCheckpoint ? .stop : .continueWaiting
+        }
+
+        let corrections = CorrectionExtractor.extractCorrections(
+            inserted: insertedText,
+            fieldValueAfterEdit: raw
+        )
+
+        if raw == lastObservedField {
+            return corrections.isEmpty ? .stop : .commit(corrections)
+        }
+
+        lastObservedField = raw
+        pendingCorrections = corrections
+        if isFinalCheckpoint {
+            return corrections.isEmpty ? .stop : .commit(corrections)
+        }
+        return .continueWaiting
+    }
+}
+
+/// Observes the focused text field across short checkpoints after a dictation finishes to detect
+/// user spelling/term fixes via macOS Accessibility and add them to the Personal Dictionary.
 @MainActor
 final class PostDictationEditObserver {
+    static let defaultCheckpointsSeconds: [Double] = [2.0, 4.5, 8.0, 12.0]
+
     private struct SendableAXElement: @unchecked Sendable {
         let element: AXUIElement
     }
@@ -228,11 +335,13 @@ final class PostDictationEditObserver {
         targetPID: pid_t,
         bundleID: String,
         insertedText: String,
-        delaySeconds: Double = 12.0,
+        checkpointsSeconds: [Double] = defaultCheckpointsSeconds,
         onLearned: @escaping @MainActor ([LearnedCorrection]) -> Void
     ) {
         cancel()
+        let sortedCheckpoints = checkpointsSeconds.filter { $0 > 0 }.sorted()
         guard targetPID > 0,
+              !sortedCheckpoints.isEmpty,
               !Self.excludedBundles.contains(bundleID),
               !insertedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               AXIsProcessTrusted() else {
@@ -246,26 +355,39 @@ final class PostDictationEditObserver {
             }.value
             guard !Task.isCancelled, self != nil, let initialElement else { return }
 
-            try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, self != nil else { return }
+            var tracker = PostDictationObservationTracker(insertedText: insertedText)
+            var elapsed: Double = 0
 
-            // Only read when the original target app is still frontmost so unrelated apps/fields aren't diffed.
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
-                return
+            for (index, targetTime) in sortedCheckpoints.enumerated() {
+                let delta = max(0, targetTime - elapsed)
+                if delta > 0 {
+                    try? await Task.sleep(for: .seconds(delta))
+                }
+                elapsed = targetTime
+                guard !Task.isCancelled, self != nil else { return }
+
+                let isFinal = (index == sortedCheckpoints.count - 1)
+                let fieldValue: String?
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID {
+                    // Perform cross-process AX IPC off MainActor so a stalled Electron/browser window never freezes UI.
+                    fieldValue = await Task.detached(priority: .utility) {
+                        Self.readFocusedFieldValue(pid: targetPID, expectedElement: initialElement.element)
+                    }.value
+                } else {
+                    fieldValue = nil
+                }
+                guard !Task.isCancelled, self != nil else { return }
+
+                switch tracker.record(fieldValue: fieldValue, isFinalCheckpoint: isFinal) {
+                case .continueWaiting:
+                    continue
+                case .commit(let corrections):
+                    onLearned(corrections)
+                    return
+                case .stop:
+                    return
+                }
             }
-
-            // Perform cross-process AX IPC off MainActor so a stalled Electron/browser window never freezes UI.
-            let fieldValue = await Task.detached(priority: .utility) {
-                Self.readFocusedFieldValue(pid: targetPID, expectedElement: initialElement.element)
-            }.value
-            guard !Task.isCancelled, let fieldValue else { return }
-
-            let corrections = CorrectionExtractor.extractCorrections(
-                inserted: insertedText,
-                fieldValueAfterEdit: fieldValue
-            )
-            guard !corrections.isEmpty else { return }
-            onLearned(corrections)
         }
     }
 

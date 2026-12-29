@@ -2890,4 +2890,128 @@ final class VoiceMoreTests: XCTestCase {
         let loudSpeech: [Float] = [0.65, -0.40]
         XCTAssertEqual(AudioProcessing.normalizeForASR(samples: loudSpeech), loudSpeech)
     }
+
+    func testCodeSwitchingHotwordBudgetRewriteRulesAutoLearnerAndBaoCodeScene() {
+        // 1. BaoCode classifies into .code so technical English terms get code-scene polishing
+        XCTAssertEqual(
+            SceneClassifier.classify(bundleID: "dev.baocode.desktop", windowTitle: "", overrides: []).scene,
+            .code
+        )
+
+        // 2. ASR hotword budget prioritizes manual entries, deduplicates case-insensitively, and caps at 24 terms
+        var entries: [DictionaryEntry] = []
+        for i in 1...30 {
+            entries.append(DictionaryEntry(
+                id: Int64(i), spokenForm: "", writtenForm: "AutoTerm\(i)", notes: "",
+                createdAt: .now, source: .autoLearned
+            ))
+        }
+        entries.append(DictionaryEntry(
+            id: 101, spokenForm: "", writtenForm: "Goby", notes: "",
+            createdAt: .now, source: .manual
+        ))
+        entries.append(DictionaryEntry(
+            id: 102, spokenForm: "", writtenForm: "goby", notes: "",
+            createdAt: .now, source: .autoLearned
+        ))
+        entries.append(DictionaryEntry(
+            id: 103, spokenForm: "", writtenForm: "oncall", notes: "",
+            createdAt: .now, source: .manual
+        ))
+        let asrTerms = PromptBuilder.buildASRContext(dictionary: entries)
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        XCTAssertEqual(asrTerms.count, PromptBuilder.maxASRHotwords)
+        XCTAssertEqual(asrTerms.prefix(2), ["Goby", "oncall"])
+        XCTAssertFalse(asrTerms.contains("goby"))
+
+        // 3. Rewrite prompts include ZH-EN code-switching and spaced acronym repair guidance
+        let codeCtx = CapturedContext(
+            bundleID: "dev.baocode.desktop", appName: "BaoCode", windowTitle: "",
+            scene: .code, customInstruction: "", selectedText: ""
+        )
+        let dictPrompt = PromptBuilder.buildRewritePrompts(rawTranscript: "测试", context: codeCtx, dictionary: [])
+        XCTAssertTrue(dictPrompt.system.contains("Chinese-English code-switching"))
+        XCTAssertTrue(dictPrompt.system.contains("IIS 漏洞"))
+
+        // 4. CorrectionExtractor catches CJK-embedded ZH-EN phonetic slips while rejecting unrelated edits
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "你是不是有什么 math 或者跑 PT？",
+                fieldValueAfterEdit: "你是不是有什么 NAS 或者跑 PT？"
+            ),
+            [LearnedCorrection(spokenForm: "math", writtenForm: "NAS")]
+        )
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "坏了，我现在也迷上用语音做 Web calling 了。",
+                fieldValueAfterEdit: "坏了，我现在也迷上用语音做 vibe coding 了。"
+            ),
+            [LearnedCorrection(spokenForm: "Web calling", writtenForm: "vibe coding")]
+        )
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "大晚上群友全在 Bridge 里面 Jungle。",
+                fieldValueAfterEdit: "大晚上群友全在 Bridge 里面 oncall。"
+            ),
+            [LearnedCorrection(spokenForm: "Jungle", writtenForm: "oncall")]
+        )
+        XCTAssertEqual(
+            CorrectionExtractor.extractCorrections(
+                inserted: "你是不是有什么拉死或者跑 PT？",
+                fieldValueAfterEdit: "你是不是有什么 NAS 或者跑 PT？"
+            ),
+            [LearnedCorrection(spokenForm: "拉死", writtenForm: "NAS")]
+        )
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "我昨天已经发给 Alice 了。",
+                fieldValueAfterEdit: "我昨天已经发给 Bob 了。"
+            ).isEmpty
+        )
+        XCTAssertTrue(
+            CorrectionExtractor.extractCorrections(
+                inserted: "我们下周对接 Apple 的方案。",
+                fieldValueAfterEdit: "我们下周对接 Google 的方案。"
+            ).isEmpty
+        )
+
+        // 5. PostDictationObservationTracker captures chat edits even when the user presses Enter quickly
+        var fastSend = PostDictationObservationTracker(insertedText: "你是不是有什么拉死或者跑 PT？")
+        XCTAssertEqual(
+            fastSend.record(fieldValue: "你是不是有什么 NAS 或者跑 PT？", isFinalCheckpoint: false),
+            .continueWaiting
+        )
+        XCTAssertEqual(
+            fastSend.record(fieldValue: "", isFinalCheckpoint: false),
+            .commit([LearnedCorrection(spokenForm: "拉死", writtenForm: "NAS")])
+        )
+
+        // Stabilized edit commits on the second matching checkpoint without waiting for the final one
+        var stabilized = PostDictationObservationTracker(insertedText: "用语音做 Web calling 了。")
+        XCTAssertEqual(
+            stabilized.record(fieldValue: "用语音做 vibe coding 了。", isFinalCheckpoint: false),
+            .continueWaiting
+        )
+        XCTAssertEqual(
+            stabilized.record(fieldValue: "用语音做 vibe coding 了。", isFinalCheckpoint: false),
+            .commit([LearnedCorrection(spokenForm: "Web calling", writtenForm: "vibe coding")])
+        )
+
+        // Untouched text sent immediately stops cleanly with no learning
+        var untouched = PostDictationObservationTracker(insertedText: "之前办了的暂时不影响。")
+        XCTAssertEqual(untouched.record(fieldValue: "", isFinalCheckpoint: false), .stop)
+
+        // Reverted edit clears pending corrections
+        var reverted = PostDictationObservationTracker(insertedText: "你是不是有什么拉死或者跑 PT？")
+        XCTAssertEqual(
+            reverted.record(fieldValue: "你是不是有什么 NAS 或者跑 PT？", isFinalCheckpoint: false),
+            .continueWaiting
+        )
+        XCTAssertEqual(
+            reverted.record(fieldValue: "你是不是有什么拉死或者跑 PT？", isFinalCheckpoint: false),
+            .continueWaiting
+        )
+        XCTAssertEqual(reverted.record(fieldValue: nil, isFinalCheckpoint: false), .stop)
+    }
 }

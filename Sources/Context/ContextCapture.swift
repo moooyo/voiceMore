@@ -55,6 +55,7 @@ enum SceneClassifier {
         "com.microsoft.VSCode",
         "com.microsoft.VSCodeInsiders",
         "dev.zed.Zed",
+        "dev.baocode.desktop", // BaoCode
         "com.apple.Terminal",
         "com.googlecode.iterm2",
         "com.mitchellh.ghostty",
