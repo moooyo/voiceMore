@@ -2925,7 +2925,7 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(asrTerms.prefix(2), ["Goby", "oncall"])
         XCTAssertFalse(asrTerms.contains("goby"))
 
-        // 3. Rewrite prompts include ZH-EN code-switching and spaced acronym repair guidance
+        // 3. Rewrite prompts include ZH-EN code-switching, numeral-homophone protection, and embedded-question punctuation repair
         let codeCtx = CapturedContext(
             bundleID: "dev.baocode.desktop", appName: "BaoCode", windowTitle: "",
             scene: .code, customInstruction: "", selectedText: ""
@@ -2933,6 +2933,8 @@ final class VoiceMoreTests: XCTestCase {
         let dictPrompt = PromptBuilder.buildRewritePrompts(rawTranscript: "测试", context: codeCtx, dictionary: [])
         XCTAssertTrue(dictPrompt.system.contains("Chinese-English code-switching"))
         XCTAssertTrue(dictPrompt.system.contains("IIS 漏洞"))
+        XCTAssertTrue(dictPrompt.system.contains("numeral homophone"))
+        XCTAssertTrue(dictPrompt.system.contains("embedded interrogative clauses"))
 
         // 4. CorrectionExtractor catches CJK-embedded ZH-EN phonetic slips while rejecting unrelated edits
         XCTAssertEqual(
