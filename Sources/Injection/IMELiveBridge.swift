@@ -13,6 +13,7 @@ final class IMELiveBridge {
         case activating
         case waitingForClient
         case active
+        case closing
         case unavailable
         case closed
     }
@@ -32,10 +33,13 @@ final class IMELiveBridge {
     private let targetBundleID: String
     private(set) var state: State = .idle
     private(set) var unavailableReason: UnavailableReason?
+    private(set) var isCommittingFinal = false
     private var didSelectPalette = false
     private var sawClientReady = false
     private var sequence: Int = 0
     private var activationTask: Task<Bool, Never>?
+    private var closingTask: Task<Void, Never>?
+    private var finalCommitWaiters: [CheckedContinuation<Void, Never>] = []
     private var readyContinuation: CheckedContinuation<Bool, Never>?
     private var readyToken: UInt64 = 0
     private var readyRetryTask: Task<Void, Never>?
@@ -116,7 +120,7 @@ final class IMELiveBridge {
         switch state {
         case .active:
             return true
-        case .unavailable, .closed, .idle:
+        case .closing, .unavailable, .closed, .idle:
             return false
         case .waitingForClient:
             if sawClientReady && isTargetFrontmostForAttach() {
@@ -151,6 +155,9 @@ final class IMELiveBridge {
             timeoutMs: 220
         )
         if !ok {
+            // If commitCurrentMarkedAndClose() or cancel() already took ownership while this
+            // updateMarked was in flight, do not tear down the active closing handshake.
+            guard state == .active else { return false }
             unavailableReason = .updateFailed
             imeBridgeLogger.warning("IME updateMarked did not ACK cleanly; closing live cursor draft")
             await teardownAndDeselect(clearMarked: false, nextState: .unavailable)
@@ -165,6 +172,16 @@ final class IMELiveBridge {
         }
         guard state == .active else { return false }
 
+        isCommittingFinal = true
+        defer {
+            isCommittingFinal = false
+            let waiters = finalCommitWaiters
+            finalCommitWaiters.removeAll()
+            for waiter in waiters {
+                waiter.resume()
+            }
+        }
+
         let ok = await sendAndWaitAck(
             name: IMEBridge.NotificationName.commit,
             ackKind: "commit",
@@ -175,22 +192,87 @@ final class IMELiveBridge {
             timeoutMs: 260
         )
         if ok {
-            // Give the target app's NSTextInputClient enough frames (~60ms) to finish applying
-            // insertText before deselecting the palette and triggering deactivateServer.
-            try? await Task.sleep(for: .milliseconds(60))
+            // Give the target app's NSTextInputClient ~45ms to apply insertText and sync state
+            // before deselecting the palette, plus ~15ms after deselect so TSM's no-op
+            // deactivateServer finishes before any buffered user key replays.
+            await Task { try? await Task.sleep(for: .milliseconds(45)) }.value
+            await teardownAndDeselect(clearMarked: false, nextState: .closed)
+            await Task { try? await Task.sleep(for: .milliseconds(15)) }.value
+        } else {
+            await teardownAndDeselect(clearMarked: false, nextState: .closed)
         }
-        await teardownAndDeselect(clearMarked: false, nextState: .closed)
         return ok
+    }
+
+    /// Awaits an in-flight final polished commit (`commitText`) if one is currently completing.
+    func waitForInFlightCommitIfNeeded() async {
+        guard isCommittingFinal else { return }
+        await withCheckedContinuation { continuation in
+            finalCommitWaiters.append(continuation)
+        }
+    }
+
+    /// Explicitly commits whatever marked text `VoiceMoreIME` currently owns BEFORE deselecting
+    /// the palette, so `deactivateServer` stays a pure no-op and client composing state settles
+    /// cleanly before any buffered user key is replayed.
+    func commitCurrentMarkedAndClose(
+        preDeselectSettleMs: Int = 15,
+        postDeselectSettleMs: Int = 15
+    ) async {
+        if isCommittingFinal {
+            await waitForInFlightCommitIfNeeded()
+            return
+        }
+        if let existing = closingTask {
+            await existing.value
+            return
+        }
+        guard state == .active else {
+            closeImmediately()
+            return
+        }
+
+        state = .closing
+        activationTask?.cancel()
+        activationTask = nil
+        finishPendingContinuations()
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ok = await self.sendAndWaitAck(
+                name: IMEBridge.NotificationName.commitCurrent,
+                ackKind: "commitCurrent",
+                userInfo: [IMEBridge.Key.sessionID: self.sessionID],
+                timeoutMs: 120
+            )
+            if ok && preDeselectSettleMs > 0 {
+                await Task { try? await Task.sleep(for: .milliseconds(preDeselectSettleMs)) }.value
+            }
+            self.finishPendingContinuations()
+            self.removeObservers()
+            self.state = .closed
+            self.deselectIfOwner()
+            if postDeselectSettleMs > 0 {
+                await Task { try? await Task.sleep(for: .milliseconds(postDeselectSettleMs)) }.value
+            }
+            self.closingTask = nil
+        }
+        closingTask = task
+        await task.value
     }
 
     func cancel() async {
         activationTask?.cancel()
         activationTask = nil
+        if let existing = closingTask {
+            await existing.value
+            return
+        }
         await teardownAndDeselect(clearMarked: state == .active, nextState: .closed)
     }
 
-    /// Synchronously deselects the palette (used on user keyDown/click intervention so
-    /// deactivateServer commits existing marked text before the user's input lands).
+    /// Synchronously deselects the palette without committing (used when no marked draft is live
+    /// or when `VoiceMoreIME` itself already handled teardown).
     func closeImmediately() {
         activationTask?.cancel()
         activationTask = nil
@@ -203,6 +285,14 @@ final class IMELiveBridge {
     }
 
     func close() async {
+        if isCommittingFinal {
+            await waitForInFlightCommitIfNeeded()
+            return
+        }
+        if let existing = closingTask {
+            await existing.value
+            return
+        }
         closeImmediately()
     }
 
@@ -375,6 +465,12 @@ final class IMELiveBridge {
         ackToken &+= 1
         let token = ackToken
         ackTimeoutTask?.cancel()
+        ackTimeoutTask = nil
+        if let stale = ackContinuation {
+            ackContinuation = nil
+            expectedAckKind = nil
+            stale.resume(returning: false)
+        }
 
         return await withCheckedContinuation { continuation in
             self.expectedAckKind = ackKind
@@ -506,7 +602,13 @@ final class IMELiveBridge {
         ) { [weak self] note in
             let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
             Task { @MainActor [weak self] in
-                guard let self, sid == self.sessionID else { return }
+                guard let self,
+                      sid == self.sessionID,
+                      !self.isCommittingFinal,
+                      self.state != .closing,
+                      self.state != .closed else {
+                    return
+                }
                 self.onUserInterrupted()
                 self.closeImmediately()
             }

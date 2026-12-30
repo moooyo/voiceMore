@@ -29,13 +29,30 @@ final class LiveDraftSession {
     let targetBundleID: String
     private(set) var insertedText: String = ""
     private(set) var hasUserIntervened: Bool = false
+    var onMarkedDraftStateChanged: (() -> Void)?
     private var imeBridge: IMELiveBridge?
+    private var hasMarkedDraftInFlightOrLive = false
     private var isClosed = false
     nonisolated(unsafe) private var mouseMonitor: Any?
 
     var isIMEAvailable: Bool {
         guard !isClosed, !hasUserIntervened, let imeBridge else { return false }
         return imeBridge.state == .activating || imeBridge.state == .active
+    }
+
+    var isCommittingFinal: Bool {
+        imeBridge?.isCommittingFinal ?? false
+    }
+
+    /// True while underlined marked text is live (or in flight) at the target cursor, or while
+    /// a final atomic IME commit is completing its settle window.
+    var hasActiveMarkedDraft: Bool {
+        guard !isClosed, let imeBridge else { return false }
+        if imeBridge.isCommittingFinal {
+            return true
+        }
+        guard !hasUserIntervened else { return false }
+        return imeBridge.state == .active && (hasMarkedDraftInFlightOrLive || !insertedText.isEmpty)
     }
 
     var unavailableReason: IMELiveBridge.UnavailableReason? {
@@ -111,7 +128,7 @@ final class LiveDraftSession {
             targetPID: app.processIdentifier,
             targetBundleID: context.bundleID
         ) { [weak self] in
-            self?.markUserIntervened()
+            self?.handleRemoteIMEInterrupted()
         }
         self.imeBridge = bridge
         bridge.beginActivation(delayMs: 120)
@@ -133,16 +150,62 @@ final class LiveDraftSession {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 liveDraftLogger.info("Rewrite aborted: user mouse click detected")
-                self?.markUserIntervened()
+                await self?.finishUserIntervention()
             }
         }
     }
 
-    /// Marks that the user manually typed or clicked so in-place rewrite aborts safely.
-    func markUserIntervened() {
+    /// Synchronously marks that the user intervened so no subsequent apply/commit overwrites
+    /// manual edits. Skipped when a final polished commit is already completing.
+    func beginUserIntervention() {
+        guard !isClosed, !isCommittingFinal else { return }
+        hasUserIntervened = true
+        onMarkedDraftStateChanged?()
+    }
+
+    /// Explicitly commits any live marked draft (or waits for an already-in-flight final commit)
+    /// and deselects the palette cleanly before returning so buffered user keys can be replayed.
+    func finishUserIntervention() async {
+        if isCommittingFinal {
+            await imeBridge?.waitForInFlightCommitIfNeeded()
+            onMarkedDraftStateChanged?()
+            return
+        }
         guard !isClosed else { return }
         hasUserIntervened = true
+
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+
+        let hadMarked = hasMarkedDraftInFlightOrLive || !insertedText.isEmpty
+        if let imeBridge {
+            if hadMarked {
+                await imeBridge.commitCurrentMarkedAndClose()
+            } else {
+                await imeBridge.close()
+            }
+        }
+
+        isClosed = true
+        hasMarkedDraftInFlightOrLive = false
+        onMarkedDraftStateChanged?()
+    }
+
+    /// Handles an unsolicited `userInterrupted` signal from `VoiceMoreIME` (e.g. `commitComposition:`
+    /// or unexpected `deactivateServer:` from the target app).
+    private func handleRemoteIMEInterrupted() {
+        guard !isClosed, !isCommittingFinal else { return }
+        hasUserIntervened = true
+        hasMarkedDraftInFlightOrLive = false
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
         imeBridge?.closeImmediately()
+        isClosed = true
+        onMarkedDraftStateChanged?()
     }
 
     private func isTargetStillFocusedForDraft() -> Bool {
@@ -182,10 +245,21 @@ final class LiveDraftSession {
             return false
         }
 
+        if !targetText.isEmpty {
+            hasMarkedDraftInFlightOrLive = true
+            onMarkedDraftStateChanged?()
+        }
+
         guard await imeBridge.updateMarkedText(targetText) else {
+            if insertedText.isEmpty {
+                hasMarkedDraftInFlightOrLive = false
+            }
+            onMarkedDraftStateChanged?()
             return false
         }
         insertedText = targetText
+        hasMarkedDraftInFlightOrLive = !targetText.isEmpty
+        onMarkedDraftStateChanged?()
         liveDraftLogger.debug("IME marked text updated: total=\(targetText.count)")
         return true
     }
@@ -216,11 +290,15 @@ final class LiveDraftSession {
             return false
         }
 
-        if imeBridge.state == .active, await imeBridge.commitText(finalText) {
-            insertedText = finalText
-            finish()
-            liveDraftLogger.info("IME atomic commit succeeded: total=\(finalText.count)")
-            return true
+        if imeBridge.state == .active {
+            hasMarkedDraftInFlightOrLive = true
+            onMarkedDraftStateChanged?()
+            if await imeBridge.commitText(finalText) {
+                insertedText = finalText
+                finish()
+                liveDraftLogger.info("IME atomic commit succeeded: total=\(finalText.count)")
+                return true
+            }
         }
 
         await finishAsync()
@@ -231,6 +309,8 @@ final class LiveDraftSession {
     func cancel() async {
         guard !isClosed else { return }
         isClosed = true
+        hasMarkedDraftInFlightOrLive = false
+        onMarkedDraftStateChanged?()
 
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
@@ -255,6 +335,8 @@ final class LiveDraftSession {
     func finish() {
         guard !isClosed else { return }
         isClosed = true
+        hasMarkedDraftInFlightOrLive = false
+        onMarkedDraftStateChanged?()
 
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)

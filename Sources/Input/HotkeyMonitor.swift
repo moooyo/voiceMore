@@ -413,11 +413,146 @@ struct MultiModeHotkeyStateMachine: Sendable {
     }
 }
 
+/// Pure policy and FIFO buffering state machine for user key events arriving while VoiceMoreIME
+/// has active underlined marked text on screen. Enforces `IME commit happens-before keyDown` for
+/// non-keyboard Palette input methods so target apps (e.g. Flutter, AppKit, Chromium) never receive
+/// Enter or editing keys while `composing == true`.
+struct MarkedDraftKeyGate<Event: Sendable>: Sendable {
+    enum KeyDownDecision: Equatable {
+        case passThrough
+        case notifyWithoutBuffering
+        case bufferAndTriggerCommit
+        case bufferWhileDraining
+    }
+
+    static var maxBufferedEvents: Int { 16 }
+
+    /// Returns true if a keyDown should be briefly buffered (~35ms) while marked text commits.
+    /// System/app-switching shortcuts (Cmd+Tab, Cmd+Q, Cmd+H, Cmd+M, Cmd+Space, Cmd+`, Ctrl+*)
+    /// always pass through immediately, while Cmd+Return / Cmd+KeypadEnter (chat Send) and all
+    /// normal editing/navigation/submission keys are ordered cleanly after the commit.
+    static func shouldBufferKeyDown(keyCode: Int64, flags: CGEventFlags) -> Bool {
+        let relevant = flags.intersection([.maskCommand, .maskControl])
+        if relevant.contains(.maskControl) {
+            return false
+        }
+        if relevant.contains(.maskCommand) {
+            return keyCode == 36 || keyCode == 76
+        }
+        return true
+    }
+
+    private(set) var isArmed: Bool = false
+    private(set) var isDraining: Bool = false
+    private(set) var bufferedKeyCodes: Set<Int64> = []
+    private(set) var bufferedEvents: [Event] = []
+
+    mutating func setArmed(_ armed: Bool) {
+        if armed && isDraining {
+            return
+        }
+        isArmed = armed
+    }
+
+    func shouldDropAutorepeat(keyCode: Int64) -> Bool {
+        isDraining && bufferedKeyCodes.contains(keyCode)
+    }
+
+    mutating func handleKeyDown(
+        keyCode: Int64,
+        flags: CGEventFlags,
+        isActiveTap: Bool,
+        isAutorepeat: Bool,
+        makeEvent: () -> Event?
+    ) -> KeyDownDecision {
+        guard isDraining || isArmed else {
+            return .passThrough
+        }
+
+        if isDraining {
+            guard isActiveTap,
+                  !isAutorepeat,
+                  bufferedEvents.count < Self.maxBufferedEvents,
+                  Self.shouldBufferKeyDown(keyCode: keyCode, flags: flags),
+                  let ev = makeEvent() else {
+                return .passThrough
+            }
+            bufferedKeyCodes.insert(keyCode)
+            bufferedEvents.append(ev)
+            return .bufferWhileDraining
+        }
+
+        guard !isAutorepeat else {
+            return .passThrough
+        }
+        guard isActiveTap,
+              Self.shouldBufferKeyDown(keyCode: keyCode, flags: flags),
+              let ev = makeEvent() else {
+            isArmed = false
+            return .notifyWithoutBuffering
+        }
+
+        isArmed = false
+        isDraining = true
+        bufferedKeyCodes.insert(keyCode)
+        bufferedEvents.append(ev)
+        return .bufferAndTriggerCommit
+    }
+
+    /// Buffers keyUp events only for keyCodes whose keyDown was buffered in the active drain
+    /// window, preserving strict `keyDown -> keyUp` ordering so target apps never see stuck keys.
+    mutating func handleKeyUp(
+        keyCode: Int64,
+        isActiveTap: Bool,
+        makeEvent: () -> Event?
+    ) -> Bool {
+        guard isDraining,
+              isActiveTap,
+              bufferedKeyCodes.contains(keyCode),
+              bufferedEvents.count < Self.maxBufferedEvents,
+              let ev = makeEvent() else {
+            return false
+        }
+        bufferedEvents.append(ev)
+        return true
+    }
+
+    mutating func drainBufferedEvents() -> [Event] {
+        isDraining = false
+        bufferedKeyCodes.removeAll()
+        let drained = bufferedEvents
+        bufferedEvents.removeAll()
+        return drained
+    }
+
+    mutating func reset() {
+        isArmed = false
+        isDraining = false
+        bufferedKeyCodes.removeAll()
+        bufferedEvents.removeAll()
+    }
+}
+
 final class HotkeyMonitor: @unchecked Sendable {
+    private struct BufferedCGEvent: @unchecked Sendable {
+        let event: CGEvent
+    }
+
+    private enum KeyDownProcessAction {
+        case passThrough
+        case consumeOnly
+        case emitHotkey(HotkeyEvent, consume: Bool)
+        case notifyUserKeyDown
+        case triggerBufferedCommit(generation: UInt64)
+    }
+
     private let lock = NSLock()
     private var stateMachine: MultiModeHotkeyStateMachine
+    private var markedDraftGate = MarkedDraftKeyGate<BufferedCGEvent>()
     private var isSuspended: Bool = false
     private var observeUserKeyDown: Bool = false
+    private var isActiveTap: Bool = false
+    private var drainGeneration: UInt64 = 0
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var tapRunLoop: CFRunLoop?
@@ -425,13 +560,15 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var exitSemaphore: DispatchSemaphore?
     private let onEvent: @Sendable (HotkeyEvent) -> Void
     private let onUserKeyDown: (@Sendable () -> Void)?
+    private let onMarkedDraftKeyBuffered: (@Sendable () -> Void)?
 
     init(
         activationMode: HotkeyActivationMode,
         dictationShortcuts: [ShortcutBinding],
         translationShortcuts: [ShortcutBinding],
         onEvent: @escaping @Sendable (HotkeyEvent) -> Void,
-        onUserKeyDown: (@Sendable () -> Void)? = nil
+        onUserKeyDown: (@Sendable () -> Void)? = nil,
+        onMarkedDraftKeyBuffered: (@Sendable () -> Void)? = nil
     ) {
         self.stateMachine = MultiModeHotkeyStateMachine(
             activationMode: activationMode,
@@ -440,6 +577,7 @@ final class HotkeyMonitor: @unchecked Sendable {
         )
         self.onEvent = onEvent
         self.onUserKeyDown = onUserKeyDown
+        self.onMarkedDraftKeyBuffered = onMarkedDraftKeyBuffered
     }
 
     deinit {
@@ -460,22 +598,56 @@ final class HotkeyMonitor: @unchecked Sendable {
     }
 
     func setSuspended(_ suspended: Bool) {
-        lock.withLock {
+        let drained: [BufferedCGEvent] = lock.withLock {
             isSuspended = suspended
             if suspended {
                 stateMachine.reset()
+                let buffered = markedDraftGate.drainBufferedEvents()
+                markedDraftGate.reset()
+                drainGeneration &+= 1
+                return buffered
             }
+            return []
         }
+        Self.replayEvents(drained)
     }
 
-    /// Enables or disables forwarding idle user keyDown events (only needed during the brief
-    /// post-release rewrite guard window so everyday typing triggers zero wakeups).
+    /// Enables or disables forwarding idle user keyDown events (only needed during an active
+    /// live draft / post-release rewrite guard window so everyday typing triggers zero wakeups).
     func setObserveUserKeyDown(_ enabled: Bool) {
         lock.withLock { observeUserKeyDown = enabled }
     }
 
     var isObservingUserKeyDown: Bool {
         lock.withLock { observeUserKeyDown }
+    }
+
+    /// Arms or disarms the short FIFO key-buffering gate used while underlined marked text is
+    /// live at the cursor (or a final atomic commit is settling).
+    func setMarkedDraftKeyGateArmed(_ enabled: Bool) {
+        lock.withLock { markedDraftGate.setArmed(enabled) }
+    }
+
+    var isMarkedDraftKeyGateArmed: Bool {
+        lock.withLock { markedDraftGate.isArmed }
+    }
+
+    /// Exits the marked-draft drain window and replays (or discards) any buffered user key events
+    /// in strict FIFO order.
+    func flushBufferedKeyEvents(replay: Bool, expectedGeneration: UInt64? = nil) {
+        let events: [BufferedCGEvent] = lock.withLock {
+            if let expectedGeneration, drainGeneration != expectedGeneration {
+                return []
+            }
+            guard markedDraftGate.isDraining || !markedDraftGate.bufferedEvents.isEmpty else {
+                return []
+            }
+            drainGeneration &+= 1
+            return markedDraftGate.drainBufferedEvents()
+        }
+        if replay {
+            Self.replayEvents(events)
+        }
     }
 
     func notifyRecordingEndedExternally() {
@@ -504,7 +676,9 @@ final class HotkeyMonitor: @unchecked Sendable {
             }
 
             let refcon = Unmanaged.passUnretained(self).toOpaque()
-            let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
+            let mask = (1 << CGEventType.flagsChanged.rawValue)
+                | (1 << CGEventType.keyDown.rawValue)
+                | (1 << CGEventType.keyUp.rawValue)
             let callback: CGEventTapCallBack = { _, type, event, userInfo in
                 guard let userInfo else {
                     return Unmanaged.passUnretained(event)
@@ -514,26 +688,32 @@ final class HotkeyMonitor: @unchecked Sendable {
                 return shouldConsume ? nil : Unmanaged.passUnretained(event)
             }
 
-            // Prefer an active event tap when Accessibility is trusted so Esc cancel and non-modifier
-            // shortcut triggers (e.g. Option+T, F5) can be consumed without leaking into the active app
-            // or interrupting VoiceMoreIME; fall back to .listenOnly if only Input Monitoring is granted.
+            // Prefer an active event tap when Accessibility is trusted so Esc cancel, non-modifier
+            // shortcut triggers (e.g. Option+T, F5), and the marked-draft FIFO gate can consume
+            // events cleanly; fall back to .listenOnly if only Input Monitoring is granted.
             let tap: CFMachPort?
+            var activeTapCreated = false
             if AXIsProcessTrusted() {
-                tap = CGEvent.tapCreate(
+                if let activeTap = CGEvent.tapCreate(
                     tap: .cgSessionEventTap,
                     place: .headInsertEventTap,
                     options: .defaultTap,
                     eventsOfInterest: CGEventMask(mask),
                     callback: callback,
                     userInfo: refcon
-                ) ?? CGEvent.tapCreate(
-                    tap: .cgSessionEventTap,
-                    place: .headInsertEventTap,
-                    options: .listenOnly,
-                    eventsOfInterest: CGEventMask(mask),
-                    callback: callback,
-                    userInfo: refcon
-                )
+                ) {
+                    tap = activeTap
+                    activeTapCreated = true
+                } else {
+                    tap = CGEvent.tapCreate(
+                        tap: .cgSessionEventTap,
+                        place: .headInsertEventTap,
+                        options: .listenOnly,
+                        eventsOfInterest: CGEventMask(mask),
+                        callback: callback,
+                        userInfo: refcon
+                    )
+                }
             } else {
                 tap = CGEvent.tapCreate(
                     tap: .cgSessionEventTap,
@@ -560,6 +740,7 @@ final class HotkeyMonitor: @unchecked Sendable {
                 self.tapRunLoop = rl
                 self.tapThread = Thread.current
                 self.exitSemaphore = exitSem
+                self.isActiveTap = activeTapCreated
             }
 
             startedOK.withLock { $0 = true }
@@ -578,6 +759,7 @@ final class HotkeyMonitor: @unchecked Sendable {
                     self.tapRunLoop = nil
                     self.tapThread = nil
                     self.exitSemaphore = nil
+                    self.isActiveTap = false
                 }
             }
         }
@@ -591,16 +773,25 @@ final class HotkeyMonitor: @unchecked Sendable {
     }
 
     func stop() {
-        let (tap, rl, thread, exitSem): (CFMachPort?, CFRunLoop?, Thread?, DispatchSemaphore?) = lock.withLock {
-            let current = (eventTap, tapRunLoop, tapThread, exitSemaphore)
+        let (tap, rl, thread, exitSem, drained): (CFMachPort?, CFRunLoop?, Thread?, DispatchSemaphore?, [BufferedCGEvent]) = lock.withLock {
+            let currentTap = eventTap
+            let currentRL = tapRunLoop
+            let currentThread = tapThread
+            let currentExit = exitSemaphore
             eventTap = nil
             runLoopSource = nil
             tapRunLoop = nil
             tapThread = nil
             exitSemaphore = nil
+            isActiveTap = false
             stateMachine.reset()
-            return current
+            let buffered = markedDraftGate.drainBufferedEvents()
+            markedDraftGate.reset()
+            drainGeneration &+= 1
+            return (currentTap, currentRL, currentThread, currentExit, buffered)
         }
+
+        Self.replayEvents(drained)
 
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -618,17 +809,68 @@ final class HotkeyMonitor: @unchecked Sendable {
         lock.withLock { eventTap != nil }
     }
 
+    private static func copySyntheticEvent(_ event: CGEvent) -> BufferedCGEvent? {
+        guard let copied = event.copy() else { return nil }
+        copied.setIntegerValueField(.eventSourceUserData, value: TextInjector.syntheticEventMarker)
+        return BufferedCGEvent(event: copied)
+    }
+
+    private static func replayEvents(_ events: [BufferedCGEvent]) {
+        guard !events.isEmpty else { return }
+        for item in events {
+            item.event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    private func scheduleDrainWatchdog(generation: UInt64) {
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+            self?.flushBufferedKeyEvents(replay: true, expectedGeneration: generation)
+        }
+    }
+
+    private func handleArmedGateKeyDownLocked(
+        keyCode: Int64,
+        flags: CGEventFlags,
+        event: CGEvent,
+        canBuffer: Bool
+    ) -> KeyDownProcessAction? {
+        guard markedDraftGate.isArmed else { return nil }
+        let decision = markedDraftGate.handleKeyDown(
+            keyCode: keyCode,
+            flags: flags,
+            isActiveTap: canBuffer,
+            isAutorepeat: false
+        ) {
+            Self.copySyntheticEvent(event)
+        }
+        switch decision {
+        case .bufferAndTriggerCommit:
+            drainGeneration &+= 1
+            return .triggerBufferedCommit(generation: drainGeneration)
+        case .notifyWithoutBuffering:
+            return .notifyUserKeyDown
+        case .bufferWhileDraining:
+            return .consumeOnly
+        case .passThrough:
+            return nil
+        }
+    }
+
     /// Processes an incoming event and returns `true` if the active tap should consume it.
     private func process(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            let (wasActive, tap): (Bool, CFMachPort?) = lock.withLock {
+            let (wasActive, tap, drained): (Bool, CFMachPort?, [BufferedCGEvent]) = lock.withLock {
                 let active = (stateMachine.phase != .idle)
                 stateMachine.reset()
-                return (active, eventTap)
+                let buffered = markedDraftGate.drainBufferedEvents()
+                markedDraftGate.reset()
+                drainGeneration &+= 1
+                return (active, eventTap, buffered)
             }
             if let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
+            Self.replayEvents(drained)
             // Keep AppState synchronized if a timeout reset happens mid-recording.
             if wasActive {
                 onEvent(.cancelRecording)
@@ -636,12 +878,25 @@ final class HotkeyMonitor: @unchecked Sendable {
             return false
         }
 
-        // Ignore synthetic keystrokes injected by Voice More itself while pasting.
+        // Ignore synthetic keystrokes injected by Voice More itself (paste or FIFO gate replay).
         if event.getIntegerValueField(.eventSourceUserData) == TextInjector.syntheticEventMarker {
             return false
         }
 
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+
+        if type == .keyUp {
+            return lock.withLock {
+                guard !isSuspended, markedDraftGate.isDraining else { return false }
+                return markedDraftGate.handleKeyUp(
+                    keyCode: keyCode,
+                    isActiveTap: isActiveTap
+                ) {
+                    Self.copySyntheticEvent(event)
+                }
+            }
+        }
+
         let flags = event.flags
         let now = ProcessInfo.processInfo.systemUptime
 
@@ -655,22 +910,75 @@ final class HotkeyMonitor: @unchecked Sendable {
             }
             return false
         } else if type == .keyDown {
-            // Ignore OS auto-repeat keyDown events on held non-modifier keys.
-            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-                return false
-            }
-            let (emitted, shouldNotifyUserKeyDown): (HotkeyEvent?, Bool) = lock.withLock {
-                guard !isSuspended else { return (nil, false) }
-                if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: flags, at: now) {
-                    return (ev, false)
+            let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+
+            let action: KeyDownProcessAction = lock.withLock {
+                guard !isSuspended else { return .passThrough }
+                let canBuffer = isActiveTap && (onMarkedDraftKeyBuffered != nil)
+
+                if markedDraftGate.isDraining {
+                    if isAutorepeat {
+                        return markedDraftGate.shouldDropAutorepeat(keyCode: keyCode) ? .consumeOnly : .passThrough
+                    }
+                    let decision = markedDraftGate.handleKeyDown(
+                        keyCode: keyCode,
+                        flags: flags,
+                        isActiveTap: canBuffer,
+                        isAutorepeat: false
+                    ) {
+                        Self.copySyntheticEvent(event)
+                    }
+                    return decision == .bufferWhileDraining ? .consumeOnly : .passThrough
                 }
-                return (nil, observeUserKeyDown)
+
+                // Ignore OS auto-repeat keyDown events on held non-modifier keys.
+                if isAutorepeat {
+                    return .passThrough
+                }
+
+                if let ev = stateMachine.handleKeyDown(keyCode: keyCode, flags: flags, at: now) {
+                    if ev == .escapePressed,
+                       let gateAction = handleArmedGateKeyDownLocked(
+                           keyCode: keyCode,
+                           flags: flags,
+                           event: event,
+                           canBuffer: canBuffer
+                       ) {
+                        return gateAction
+                    }
+                    if ev == .cancelRecording {
+                        markedDraftGate.setArmed(false)
+                    }
+                    return .emitHotkey(ev, consume: Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode))
+                }
+
+                if let gateAction = handleArmedGateKeyDownLocked(
+                    keyCode: keyCode,
+                    flags: flags,
+                    event: event,
+                    canBuffer: canBuffer
+                ) {
+                    return gateAction
+                }
+
+                return observeUserKeyDown ? .notifyUserKeyDown : .passThrough
             }
-            if let emitted {
+
+            switch action {
+            case .passThrough:
+                return false
+            case .consumeOnly:
+                return true
+            case .emitHotkey(let emitted, let consume):
                 onEvent(emitted)
-                return Self.shouldConsumeKeyDown(event: emitted, keyCode: keyCode)
-            } else if shouldNotifyUserKeyDown {
+                return consume
+            case .notifyUserKeyDown:
                 onUserKeyDown?()
+                return false
+            case .triggerBufferedCommit(let generation):
+                scheduleDrainWatchdog(generation: generation)
+                onMarkedDraftKeyBuffered?()
+                return true
             }
         }
         return false

@@ -602,9 +602,12 @@ final class VoiceMoreTests: XCTestCase {
         defer { session.finish() }
 
         XCTAssertFalse(session.hasUserIntervened)
+        XCTAssertFalse(session.hasActiveMarkedDraft)
         session.armRewriteGuard()
-        session.markUserIntervened()
+        session.beginUserIntervention()
         XCTAssertTrue(session.hasUserIntervened)
+        XCTAssertFalse(session.hasActiveMarkedDraft)
+        await session.finishUserIntervention()
 
         let applied = await session.apply(targetText: "should not inject")
         XCTAssertFalse(applied)
@@ -3132,5 +3135,154 @@ final class VoiceMoreTests: XCTestCase {
             ),
             [LearnedCorrection(spokenForm: "零七", writtenForm: "临期")]
         )
+    }
+
+    func testIMEBridgeMarkedRangeValidationAndEndedSessionTracker() {
+        // AppKit empty ({NSNotFound, 0}) and Flutter post-EndComposing empty ({0, 0}) must both be rejected
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: NSNotFound, length: 0)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: NSNotFound, length: 5)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: 0, length: 0)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: 33, length: 0)))
+        XCTAssertTrue(IMEBridge.hasLiveMarkedRange(NSRange(location: 33, length: 30)))
+
+        // Committing over a prior local marked draft requires a live client markedRange;
+        // single-shot commit without prior marked text remains allowed.
+        XCTAssertFalse(IMEBridge.shouldInsertCommit(
+            hadLocalMarkedText: true,
+            clientMarkedRange: NSRange(location: 0, length: 0)
+        ))
+        XCTAssertFalse(IMEBridge.shouldInsertCommit(
+            hadLocalMarkedText: true,
+            clientMarkedRange: NSRange(location: NSNotFound, length: 0)
+        ))
+        XCTAssertTrue(IMEBridge.shouldInsertCommit(
+            hadLocalMarkedText: true,
+            clientMarkedRange: NSRange(location: 33, length: 30)
+        ))
+        XCTAssertTrue(IMEBridge.shouldInsertCommit(
+            hadLocalMarkedText: false,
+            clientMarkedRange: NSRange(location: 0, length: 0)
+        ))
+
+        // Ended session tracker rejects duplicates, ignores empty IDs, and evicts oldest past capacity.
+        var tracker = IMEEndedSessionTracker(capacity: 3)
+        tracker.markEnded("")
+        XCTAssertFalse(tracker.isEnded(""))
+        tracker.markEnded("s1")
+        tracker.markEnded("s2")
+        tracker.markEnded("s2") // duplicate must not consume extra slot
+        tracker.markEnded("s3")
+        XCTAssertTrue(tracker.isEnded("s1"))
+        XCTAssertTrue(tracker.isEnded("s2"))
+        XCTAssertTrue(tracker.isEnded("s3"))
+        tracker.markEnded("s4")
+        XCTAssertFalse(tracker.isEnded("s1"))
+        XCTAssertTrue(tracker.isEnded("s2"))
+        XCTAssertTrue(tracker.isEnded("s4"))
+    }
+
+    func testMarkedDraftKeyGatePolicyAndFIFOKeyOrdering() {
+        // Editing, navigation, Return, Shift+Return, and Cmd+Return buffer; system Cmd/Ctrl shortcuts pass through.
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: []))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 76, flags: []))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskShift))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskAlternate))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskCommand))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 76, flags: .maskCommand))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 51, flags: [])) // Backspace
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 53, flags: [])) // Esc
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 0, flags: []))  // 'a'
+
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 48, flags: .maskCommand)) // Cmd+Tab
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 12, flags: .maskCommand)) // Cmd+Q
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 4, flags: .maskCommand))  // Cmd+H
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 49, flags: .maskCommand)) // Cmd+Space
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 8, flags: .maskCommand))  // Cmd+C
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskControl)) // Ctrl+Return
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 123, flags: .maskControl)) // Ctrl+Left
+
+        // FIFO ordering across rapid keyDown + keyUp + unrelated pre-existing keyUp passthrough.
+        var gate = MarkedDraftKeyGate<String>()
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 36, flags: [], isActiveTap: true, isAutorepeat: false) { "enter:down" },
+            .passThrough
+        )
+
+        gate.setArmed(true)
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 36, flags: [], isActiveTap: true, isAutorepeat: false) { "enter:down" },
+            .bufferAndTriggerCommit
+        )
+        XCTAssertFalse(gate.isArmed)
+        XCTAssertTrue(gate.isDraining)
+
+        // Re-arming while already draining must be ignored so the gate never stays armed post-flush.
+        gate.setArmed(true)
+        XCTAssertFalse(gate.isArmed)
+
+        // Autorepeat for buffered key is dropped during drain; unrelated key is not.
+        XCTAssertTrue(gate.shouldDropAutorepeat(keyCode: 36))
+        XCTAssertFalse(gate.shouldDropAutorepeat(keyCode: 0))
+
+        // Rapid second key + interleaved keyUps keep strict chronological order.
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 0, flags: [], isActiveTap: true, isAutorepeat: false) { "a:down" },
+            .bufferWhileDraining
+        )
+        XCTAssertTrue(gate.handleKeyUp(keyCode: 36, isActiveTap: true) { "enter:up" })
+        // Pre-existing key released during drain is NOT swallowed.
+        XCTAssertFalse(gate.handleKeyUp(keyCode: 99, isActiveTap: true) { "other:up" })
+        XCTAssertTrue(gate.handleKeyUp(keyCode: 0, isActiveTap: true) { "a:up" })
+
+        XCTAssertEqual(gate.drainBufferedEvents(), ["enter:down", "a:down", "enter:up", "a:up"])
+        XCTAssertFalse(gate.isDraining)
+        XCTAssertTrue(gate.drainBufferedEvents().isEmpty)
+
+        // Listen-only tap fallback and system Cmd+Tab notify without buffering/replaying.
+        gate.setArmed(true)
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 36, flags: [], isActiveTap: false, isAutorepeat: false) { "enter:down" },
+            .notifyWithoutBuffering
+        )
+        XCTAssertFalse(gate.isDraining)
+
+        gate.setArmed(true)
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 48, flags: .maskCommand, isActiveTap: true, isAutorepeat: false) { "cmd-tab" },
+            .notifyWithoutBuffering
+        )
+        XCTAssertFalse(gate.isDraining)
+
+        // Buffer respects maxBufferedEvents cap.
+        gate.setArmed(true)
+        _ = gate.handleKeyDown(keyCode: 0, flags: [], isActiveTap: true, isAutorepeat: false) { "e0" }
+        for i in 1..<MarkedDraftKeyGate<String>.maxBufferedEvents {
+            XCTAssertEqual(
+                gate.handleKeyDown(keyCode: Int64(i), flags: [], isActiveTap: true, isAutorepeat: false) { "e\(i)" },
+                .bufferWhileDraining
+            )
+        }
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 40, flags: [], isActiveTap: true, isAutorepeat: false) { "overflow" },
+            .passThrough
+        )
+        XCTAssertEqual(gate.drainBufferedEvents().count, MarkedDraftKeyGate<String>.maxBufferedEvents)
+    }
+
+    func testHotkeyMonitorMarkedDraftKeyGateDefaultsOffAndTogglesCleanly() {
+        let monitor = HotkeyMonitor(
+            activationMode: .holdAndDoubleTapLock,
+            dictationShortcuts: [.leftFn],
+            translationShortcuts: [.fnLeftShift],
+            onEvent: { _ in },
+            onUserKeyDown: {},
+            onMarkedDraftKeyBuffered: {}
+        )
+        XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
+        monitor.setMarkedDraftKeyGateArmed(true)
+        XCTAssertTrue(monitor.isMarkedDraftKeyGateArmed)
+        monitor.setMarkedDraftKeyGateArmed(false)
+        XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
+        monitor.flushBufferedKeyEvents(replay: false)
     }
 }

@@ -14,7 +14,7 @@ final class IMEBridgeCoordinator {
 
     private weak var activeController: VoiceMoreIMKController?
     private var activeSessionID: String?
-    private var lastCancelledSessionID: String?
+    private var endedSessions = IMEEndedSessionTracker()
     private var watchedHostPID: pid_t = 0
     private var hostExitSource: DispatchSourceProcess?
     private var currentMarkedText: String = ""
@@ -46,6 +46,13 @@ final class IMEBridgeCoordinator {
             self,
             selector: #selector(handleCommit(_:)),
             name: IMEBridge.NotificationName.commit,
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleCommitCurrent(_:)),
+            name: IMEBridge.NotificationName.commitCurrent,
             object: nil,
             suspensionBehavior: .deliverImmediately
         )
@@ -84,13 +91,26 @@ final class IMEBridgeCoordinator {
         )
     }
 
+    /// Pure teardown called from `deactivateServer(_:)`. Never invokes XPC `insertText` back into
+    /// the deactivating client while its main thread is blocked in `HIRunLoopSemaphore wait:`.
     func unregister(controller: VoiceMoreIMKController) {
         guard activeController === controller else { return }
-        imeLogger.notice("deactivateServer")
+        let orphanedSession = activeSessionID
+        let hadUncommittedMarked = !currentMarkedText.isEmpty
+        if let orphanedSession {
+            endedSessions.markEnded(orphanedSession)
+        }
+        imeLogger.notice("deactivateServer: hadUncommittedMarked=\(hadUncommittedMarked)")
         activeController = nil
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
+        if hadUncommittedMarked, let orphanedSession {
+            post(
+                IMEBridge.NotificationName.userInterrupted,
+                userInfo: [IMEBridge.Key.sessionID: orphanedSession]
+            )
+        }
         post(
             IMEBridge.NotificationName.ready,
             userInfo: [
@@ -100,19 +120,28 @@ final class IMEBridgeCoordinator {
         )
     }
 
-    func commitCurrentMarkedText(for controller: VoiceMoreIMKController) {
-        guard !currentMarkedText.isEmpty,
-              let textClient = controller.client() else {
-            return
-        }
+    /// Commits `currentMarkedText` ONLY if the client still reports a live non-empty `markedRange`.
+    private func commitCurrentMarkedTextIfLive(for controller: VoiceMoreIMKController) {
+        guard !currentMarkedText.isEmpty else { return }
         let text = currentMarkedText
         currentMarkedText = ""
+        guard let textClient = controller.client() else { return }
+        let liveRange = textClient.markedRange()
+        guard IMEBridge.hasLiveMarkedRange(liveRange) else {
+            imeLogger.notice(
+                "Skipped commitComposition insertText: client markedRange already empty (loc=\(liveRange.location) len=\(liveRange.length))"
+            )
+            return
+        }
         textClient.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
     }
 
     func notifyUserInterruptedIfComposing(for controller: VoiceMoreIMKController) {
         guard let sessionID = activeSessionID, !currentMarkedText.isEmpty else { return }
-        commitCurrentMarkedText(for: controller)
+        endedSessions.markEnded(sessionID)
+        commitCurrentMarkedTextIfLive(for: controller)
+        activeSessionID = nil
+        lastAppliedSeq = -1
         post(
             IMEBridge.NotificationName.userInterrupted,
             userInfo: [IMEBridge.Key.sessionID: sessionID]
@@ -196,7 +225,7 @@ final class IMEBridgeCoordinator {
             return
         }
         watchHostProcessIfNeeded(from: info)
-        if sessionID == lastCancelledSessionID {
+        if endedSessions.isEnded(sessionID) {
             postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
             return
         }
@@ -239,28 +268,95 @@ final class IMEBridgeCoordinator {
             return
         }
 
-        if sessionID == lastCancelledSessionID
+        if endedSessions.isEnded(sessionID)
             || (activeSessionID != nil && activeSessionID != sessionID) {
-            imeLogger.notice("handleCommit rejected stale or cancelled session")
+            imeLogger.notice("handleCommit rejected stale or ended session")
             postAck(sessionID: sessionID, kind: "commit", ok: false)
             return
         }
 
         guard let client = activeController?.client() else {
             imeLogger.notice("handleCommit failed: no client")
+            endedSessions.markEnded(sessionID)
             currentMarkedText = ""
             activeSessionID = nil
+            lastAppliedSeq = -1
             postAck(sessionID: sessionID, kind: "commit", ok: false)
             return
         }
 
+        let hadLocalMarked = !currentMarkedText.isEmpty
+        if hadLocalMarked {
+            let liveRange = client.markedRange()
+            guard IMEBridge.shouldInsertCommit(hadLocalMarkedText: true, clientMarkedRange: liveRange) else {
+                imeLogger.notice(
+                    "handleCommit rejected: client markedRange already cleared (loc=\(liveRange.location) len=\(liveRange.length))"
+                )
+                endedSessions.markEnded(sessionID)
+                currentMarkedText = ""
+                activeSessionID = nil
+                lastAppliedSeq = -1
+                postAck(sessionID: sessionID, kind: "commit", ok: false)
+                return
+            }
+        }
+
         // Single atomic insertText replaces all underlined marked text with final polished prose.
-        client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        endedSessions.markEnded(sessionID)
         currentMarkedText = ""
         activeSessionID = nil
         lastAppliedSeq = -1
+        client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         imeLogger.notice("handleCommit ok: len=\(text.count)")
         postAck(sessionID: sessionID, kind: "commit", ok: true)
+    }
+
+    /// Explicitly commits whatever marked text `VoiceMoreIME` currently owns BEFORE the host
+    /// deselects the palette, ensuring `deactivateServer` stays a pure no-op and ordering cleanly
+    /// behind any in-flight `updateMarked` notification.
+    @objc private func handleCommitCurrent(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let sessionID = info[IMEBridge.Key.sessionID] as? String else {
+            return
+        }
+
+        if endedSessions.isEnded(sessionID)
+            || (activeSessionID != nil && activeSessionID != sessionID) {
+            imeLogger.notice("handleCommitCurrent rejected stale or ended session")
+            postAck(sessionID: sessionID, kind: "commitCurrent", ok: false)
+            return
+        }
+
+        endedSessions.markEnded(sessionID)
+        let text = currentMarkedText
+        currentMarkedText = ""
+        activeSessionID = nil
+        lastAppliedSeq = -1
+
+        guard !text.isEmpty else {
+            imeLogger.debug("handleCommitCurrent ok: no marked text to commit")
+            postAck(sessionID: sessionID, kind: "commitCurrent", ok: true)
+            return
+        }
+
+        guard let client = activeController?.client() else {
+            imeLogger.notice("handleCommitCurrent failed: no client")
+            postAck(sessionID: sessionID, kind: "commitCurrent", ok: false)
+            return
+        }
+
+        let liveRange = client.markedRange()
+        guard IMEBridge.hasLiveMarkedRange(liveRange) else {
+            imeLogger.notice(
+                "handleCommitCurrent skipped insertText: client markedRange already empty (loc=\(liveRange.location) len=\(liveRange.length))"
+            )
+            postAck(sessionID: sessionID, kind: "commitCurrent", ok: true)
+            return
+        }
+
+        client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+        imeLogger.notice("handleCommitCurrent ok: len=\(text.count)")
+        postAck(sessionID: sessionID, kind: "commitCurrent", ok: true)
     }
 
     @objc private func handleCancel(_ notification: Notification) {
@@ -269,7 +365,7 @@ final class IMEBridgeCoordinator {
             return
         }
         if !sessionID.isEmpty {
-            lastCancelledSessionID = sessionID
+            endedSessions.markEnded(sessionID)
         }
         clearCurrentMarkedText()
         postAck(sessionID: sessionID, kind: "cancel", ok: true)
@@ -279,7 +375,8 @@ final class IMEBridgeCoordinator {
     func clearMarkedTextIfComposing(for controller: VoiceMoreIMKController) -> Bool {
         guard !currentMarkedText.isEmpty else { return false }
         let cancelledSession = activeSessionID
-        if let client = controller.client() ?? activeController?.client() {
+        if let client = controller.client() ?? activeController?.client(),
+           IMEBridge.hasLiveMarkedRange(client.markedRange()) {
             client.setMarkedText(
                 "",
                 selectionRange: NSRange(location: 0, length: 0),
@@ -290,7 +387,7 @@ final class IMEBridgeCoordinator {
         activeSessionID = nil
         lastAppliedSeq = -1
         if let cancelledSession {
-            lastCancelledSessionID = cancelledSession
+            endedSessions.markEnded(cancelledSession)
             post(
                 IMEBridge.NotificationName.userInterrupted,
                 userInfo: [IMEBridge.Key.sessionID: cancelledSession]
@@ -300,12 +397,17 @@ final class IMEBridgeCoordinator {
     }
 
     private func clearCurrentMarkedText() {
-        if let client = activeController?.client(), !currentMarkedText.isEmpty {
+        if let client = activeController?.client(),
+           !currentMarkedText.isEmpty,
+           IMEBridge.hasLiveMarkedRange(client.markedRange()) {
             client.setMarkedText(
                 "",
                 selectionRange: NSRange(location: 0, length: 0),
                 replacementRange: NSRange(location: NSNotFound, length: NSNotFound)
             )
+        }
+        if let active = activeSessionID {
+            endedSessions.markEnded(active)
         }
         currentMarkedText = ""
         activeSessionID = nil
@@ -351,7 +453,6 @@ final class VoiceMoreIMKController: IMKInputController {
     override func deactivateServer(_ sender: Any!) {
         nonisolated(unsafe) let controller = self
         MainActor.assumeIsolated {
-            IMEBridgeCoordinator.shared.commitCurrentMarkedText(for: controller)
             IMEBridgeCoordinator.shared.unregister(controller: controller)
         }
         super.deactivateServer(sender)

@@ -303,16 +303,48 @@ final class AppState {
     private var hintedSecureInputOwnerPIDs: Set<pid_t> = []
 
     private func updateUserKeyDownObservation() {
-        hotkeyMonitor?.setObserveUserKeyDown(liveDraftSession != nil || pendingRewriteDraftSession != nil)
+        let observing = liveDraftSession != nil || pendingRewriteDraftSession != nil
+        let hasMarkedDraft = (liveDraftSession?.hasActiveMarkedDraft == true)
+            || (pendingRewriteDraftSession?.hasActiveMarkedDraft == true)
+        hotkeyMonitor?.setObserveUserKeyDown(observing)
+        hotkeyMonitor?.setMarkedDraftKeyGateArmed(hasMarkedDraft)
     }
 
-    private func handleUserTypedDuringDraft() {
-        if let pending = pendingRewriteDraftSession {
-            pending.markUserIntervened()
+    private func handleUserTypedDuringDraft(hasBufferedEvents: Bool = false) {
+        let pending = pendingRewriteDraftSession
+        let active = liveDraftSession
+        let targetPID = (pending ?? active)?.targetPID ?? 0
+
+        if let pending, !pending.isCommittingFinal {
+            pending.beginUserIntervention()
         }
-        if let active = liveDraftSession, !active.hasUserIntervened {
-            active.markUserIntervened()
+        if let active, active !== pending, !active.isCommittingFinal {
+            active.beginUserIntervention()
+        }
+        if let active, active.hasUserIntervened {
             isLiveCursorDraftActive = false
+        }
+
+        Task { @MainActor [weak self] in
+            defer {
+                if hasBufferedEvents {
+                    let shouldReplay: Bool
+                    if targetPID > 0 {
+                        shouldReplay = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
+                    } else {
+                        shouldReplay = true
+                    }
+                    self?.hotkeyMonitor?.flushBufferedKeyEvents(replay: shouldReplay)
+                }
+                self?.updateUserKeyDownObservation()
+            }
+
+            if let pending {
+                await pending.finishUserIntervention()
+            }
+            if let active, active !== pending {
+                await active.finishUserIntervention()
+            }
         }
     }
     private var isDashboardVisible: Bool = false
@@ -729,7 +761,12 @@ final class AppState {
             },
             onUserKeyDown: { [weak self] in
                 Task { @MainActor in
-                    self?.handleUserTypedDuringDraft()
+                    self?.handleUserTypedDuringDraft(hasBufferedEvents: false)
+                }
+            },
+            onMarkedDraftKeyBuffered: { [weak self] in
+                Task { @MainActor in
+                    self?.handleUserTypedDuringDraft(hasBufferedEvents: true)
                 }
             }
         )
@@ -1529,6 +1566,9 @@ final class AppState {
                    excludedBundleIDs: settings.imeExcludedBundleIDs
                ) {
                 if session.isIMEAvailable {
+                    session.onMarkedDraftStateChanged = { [weak self] in
+                        self?.updateUserKeyDownObservation()
+                    }
                     liveDraftSession = session
                     hintedSecureInputOwnerPIDs.removeAll()
                 } else {
