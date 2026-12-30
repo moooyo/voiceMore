@@ -65,8 +65,8 @@ actor LocalASREngine {
     private static let interimMediumNewSamples = 6_400     // ~0.40 s refresh cadence for medium utterances (4-8 s)
     private static let interimLongNewSamples = 8_000       // ~0.50 s refresh cadence for long uninterrupted monologues (>8 s)
     private static let finalTailSilencePadSamples = 2_400  // ~0.15 s trailing silence cushion for clean fast-speech endings
-    static let maxFullRecordingFinalPassSamples = 15 * 16_000   // <= 15.0 s single-segment recording
-    static let maxFullRecordingExtraSilenceSamples = 2 * 16_000 // <= 2.0 s extra context beyond VAD slice
+    static let maxFullRecordingFinalPassSamples = 20 * 16_000   // <= 20.0 s recording eligible for unified full-audio pass
+    static let maxFullRecordingExtraSilenceSamples = 3 * 16_000 // <= 3.0 s extra context beyond VAD slice
     static let tailReuseMinTrailingSilenceFrames = 5       // >= 160 ms VAD-confirmed trailing silence at release
     static let tailReuseMinInterimSilenceFrames = 3        // >= 96 ms trailing silence already seen by last interim pass
 
@@ -195,6 +195,18 @@ actor LocalASREngine {
             && fullRecordingSampleCount > tailSegmentSampleCount
             && fullRecordingSampleCount <= maxFullRecordingFinalPassSamples
             && (fullRecordingSampleCount - tailSegmentSampleCount) <= maxFullRecordingExtraSilenceSamples
+    }
+
+    /// Returns true when a short/medium recording (<= 20 s) was split mid-utterance by an extended
+    /// pause during live streaming and should be reconciled in one unified full-recording pass on
+    /// release to eliminate spurious mid-sentence periods and restore full acoustic context.
+    nonisolated static func shouldReconcileSplitRecordingWithFullPass(
+        completedSegmentCount: Int,
+        fullRecordingSampleCount: Int
+    ) -> Bool {
+        completedSegmentCount > 0
+            && fullRecordingSampleCount > 0
+            && fullRecordingSampleCount <= maxFullRecordingFinalPassSamples
     }
 
     @discardableResult
@@ -436,7 +448,45 @@ actor LocalASREngine {
             lastInterimTrailingSilenceFrames: active.lastInterimTrailingSilenceFrames
         )
 
-        if let tailSegment = active.chunker.flush(), !tailSegment.isEmpty {
+        let tailSegment = active.chunker.flush()
+        if let full = fullRecordingSamples,
+           Self.shouldReconcileSplitRecordingWithFullPass(
+               completedSegmentCount: active.completedTexts.count,
+               fullRecordingSampleCount: full.count
+           ) {
+            let trimThreshold: Float = active.normalizeAudio ? 0.008 : 0.003
+            let outerTrimmed = AudioProcessing.trimSilence(
+                samples: full,
+                sampleRate: 16_000,
+                threshold: trimThreshold,
+                padMs: 250
+            )
+            var reconciledSamples = outerTrimmed.isEmpty ? full : outerTrimmed
+            if trailingSilenceFrames < Self.tailReuseMinInterimSilenceFrames {
+                reconciledSamples.append(contentsOf: repeatElement(Float(0), count: Self.finalTailSilencePadSamples))
+            }
+            let preparedFull = prepareSamplesForASR(reconciledSamples, normalize: active.normalizeAudio)
+            let res = try await omlxClient.transcribe(
+                samples: preparedFull,
+                baseURL: active.omlxBaseURL,
+                modelID: active.modelID,
+                context: active.baseContext,
+                forcedLanguage: active.forcedLanguage
+            )
+            tailMs = res.elapsedMs
+            active.totalAsrMs += res.elapsedMs
+            if let tailSegment, !tailSegment.isEmpty {
+                active.totalSpeechSamples += tailSegment.count
+            }
+            if !res.text.isEmpty {
+                active.completedTexts = [res.text]
+                if let lang = res.language {
+                    active.detectedLanguage = lang
+                }
+            } else if let tailSegment, !tailSegment.isEmpty, canReuseInterim {
+                active.completedTexts.append(active.rawInterimText)
+            }
+        } else if let tailSegment, !tailSegment.isEmpty {
             if canReuseInterim {
                 // SileroVAD confirmed >=160ms trailing silence AND zero new voiced frames since an
                 // interim pass that already included >=96ms trailing silence — safe 0ms tail reuse.

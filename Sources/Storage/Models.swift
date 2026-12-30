@@ -113,15 +113,15 @@ enum WritingScene: String, CaseIterable, Codable, Identifiable, Sendable {
     var defaultStyleInstruction: String {
         switch self {
         case .general:
-            "Keep the speaker's original wording and tone; only remove spoken fillers and fix punctuation."
+            "Natural written tone."
         case .chat:
-            "Keep the speaker's original casual wording and tone; only remove spoken fillers and fix basic punctuation."
+            "Casual messaging tone."
         case .email:
-            "Keep the speaker's original wording; remove spoken fillers and keep clean email punctuation and paragraph breaks."
+            "Polite email tone with clean paragraph breaks."
         case .code:
-            "Precise technical style. Keep the speaker's original wording; only remove spoken fillers and preserve identifiers, API names, CLI flags, filenames, camelCase/snake_case, and mixed Chinese-English engineering terminology faithfully."
+            "Precise technical style: preserve identifiers, APIs, CLI flags, filenames, and ZH-EN terms."
         case .document:
-            "Keep the speaker's original wording; remove spoken fillers and keep clean punctuation and paragraph structure."
+            "Clean written documentation tone."
         }
     }
 }

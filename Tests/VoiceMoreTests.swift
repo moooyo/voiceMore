@@ -755,7 +755,7 @@ final class VoiceMoreTests: XCTestCase {
             dictionary: []
         )
         XCTAssertTrue(prompts.user.contains("(scene: Code & Technical)"))
-        XCTAssertTrue(prompts.user.contains("Precise technical style."))
+        XCTAssertTrue(prompts.user.contains("Precise technical style:"))
     }
 
     // MARK: - Wave 1: Audio, Whisper Mode, Sounds, Settings & Model Cache
@@ -963,7 +963,7 @@ final class VoiceMoreTests: XCTestCase {
             context: ctx,
             dictionary: []
         )
-        XCTAssertTrue(prompts.system.contains("homophone misrecognitions"))
+        XCTAssertTrue(prompts.system.contains("homophone/phonetic misrecognitions"))
         XCTAssertTrue(prompts.user.contains("Window title: voiceMore — Main"))
     }
 
@@ -1614,24 +1614,26 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(LocalASREngine.shouldCancelInFlightInterimOnRelease(trailingSilenceFramesAtStart: 5))
     }
 
-    func testStreamingVADTracksTrailingSilenceAndCommitsAt704msPause() {
+    func testStreamingVADTracksTrailingSilenceAndCommitsAt1600msPause() {
         var chunker = StreamingVADChunker(config: .standard)
-        XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 22)
-        XCTAssertEqual(StreamingVADChunker.Config.standard.minCommitSpeechFrames, 48)
-        XCTAssertEqual(StreamingVADChunker.Config.whisper.commitSilenceFrames, 22)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.commitSilenceFrames, 50)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.minCommitSpeechFrames, 64)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.shortSpeechCommitSilenceFrames, 62)
+        XCTAssertEqual(StreamingVADChunker.Config.standard.maxSegmentFrames, 938)
+        XCTAssertEqual(StreamingVADChunker.Config.whisper.commitSilenceFrames, 50)
 
         let frame = Array(repeating: Float(0.15), count: 512)
-        for _ in 0..<48 {
+        for _ in 0..<64 {
             XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.90))
         }
-        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 48)
+        XCTAssertEqual(chunker.bufferedSpeechFrameCount, 64)
         XCTAssertEqual(chunker.trailingSilenceFrames, 0)
 
-        for i in 1...21 {
+        for i in 1...49 {
             XCTAssertNil(chunker.push(frame: frame, speechProbability: 0.05))
             XCTAssertEqual(chunker.trailingSilenceFrames, i)
         }
-        // 22nd silence frame (~704ms) commits the segment without chopping brief mid-clause pauses
+        // 50th silence frame (~1.60 s) commits the segment without chopping natural mid-sentence pauses
         XCTAssertNotNil(chunker.push(frame: frame, speechProbability: 0.05))
         XCTAssertEqual(chunker.trailingSilenceFrames, 0)
         XCTAssertEqual(chunker.bufferedSpeechFrameCount, 0)
@@ -2130,8 +2132,8 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(prompts.system.contains("implicit restarts"))
         XCTAssertTrue(prompts.system.contains("accidental word repetitions"))
         XCTAssertTrue(prompts.system.contains("never override filler/stutter/self-correction cleanup rules"))
-        XCTAssertTrue(prompts.system.contains("NEVER turn a question into a statement"))
-        XCTAssertTrue(prompts.system.contains("NEVER invent causal connectors"))
+        XCTAssertTrue(prompts.system.contains("Keep real questions as `?`"))
+        XCTAssertTrue(prompts.system.contains("never invent causal connectors"))
 
         let translationCtx = CapturedContext(
             bundleID: "com.apple.Notes",
@@ -2849,11 +2851,16 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(StreamingVADChunker.Config.standard.preRollFrames, 12)
         XCTAssertEqual(StreamingVADChunker.Config.whisper.preRollFrames, 14)
 
-        // 3. Single-segment short recordings retain uncropped audio on final pass unless silence gap is excessive
+        // 3. Single-segment recordings <= 20 s retain uncropped audio on final pass unless silence gap exceeds 3 s
         XCTAssertTrue(LocalASREngine.shouldUseFullRecordingForFinalPass(
             completedSegmentCount: 0,
             fullRecordingSampleCount: 36_661,
             tailSegmentSampleCount: 28_672
+        ))
+        XCTAssertTrue(LocalASREngine.shouldUseFullRecordingForFinalPass(
+            completedSegmentCount: 0,
+            fullRecordingSampleCount: 20 * 16_000,
+            tailSegmentSampleCount: 18 * 16_000
         ))
         XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
             completedSegmentCount: 1,
@@ -2862,13 +2869,35 @@ final class VoiceMoreTests: XCTestCase {
         ))
         XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
             completedSegmentCount: 0,
-            fullRecordingSampleCount: 16 * 16_000,
-            tailSegmentSampleCount: 15 * 16_000
+            fullRecordingSampleCount: 21 * 16_000,
+            tailSegmentSampleCount: 20 * 16_000
         ))
         XCTAssertFalse(LocalASREngine.shouldUseFullRecordingForFinalPass(
             completedSegmentCount: 0,
             fullRecordingSampleCount: 100_000,
             tailSegmentSampleCount: 28_672
+        ))
+
+        // 3b. Short/medium recordings (<= 20 s) split mid-utterance reconcile with one unified full-recording pass
+        XCTAssertFalse(LocalASREngine.shouldReconcileSplitRecordingWithFullPass(
+            completedSegmentCount: 0,
+            fullRecordingSampleCount: 10 * 16_000
+        ))
+        XCTAssertTrue(LocalASREngine.shouldReconcileSplitRecordingWithFullPass(
+            completedSegmentCount: 1,
+            fullRecordingSampleCount: 6 * 16_000
+        ))
+        XCTAssertTrue(LocalASREngine.shouldReconcileSplitRecordingWithFullPass(
+            completedSegmentCount: 2,
+            fullRecordingSampleCount: 20 * 16_000
+        ))
+        XCTAssertFalse(LocalASREngine.shouldReconcileSplitRecordingWithFullPass(
+            completedSegmentCount: 1,
+            fullRecordingSampleCount: 21 * 16_000
+        ))
+        XCTAssertFalse(LocalASREngine.shouldReconcileSplitRecordingWithFullPass(
+            completedSegmentCount: 1,
+            fullRecordingSampleCount: 0
         ))
 
         // 4. Gentle linear ASR normalization boosts quiet speech without amplifying room noise or clipping loud mics
@@ -2925,20 +2954,24 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(asrTerms.prefix(2), ["Goby", "oncall"])
         XCTAssertFalse(asrTerms.contains("goby"))
 
-        // 3. Rewrite prompts include ZH-EN code-switching, numeral-homophone protection, and embedded-question punctuation repair
+        // 3. Streamlined rewrite prompts cover minimal edits, ZH-EN code-switching, spoken domains, numeral protection, and embedded-clause punctuation
         let codeCtx = CapturedContext(
             bundleID: "dev.baocode.desktop", appName: "BaoCode", windowTitle: "",
             scene: .code, customInstruction: "", selectedText: ""
         )
         let dictPrompt = PromptBuilder.buildRewritePrompts(rawTranscript: "测试", context: codeCtx, dictionary: [])
-        XCTAssertTrue(dictPrompt.system.contains("minimal voice transcript cleaner"))
-        XCTAssertTrue(dictPrompt.system.contains("NEVER paraphrase"))
+        XCTAssertTrue(dictPrompt.system.contains("minimal edits"))
+        XCTAssertTrue(dictPrompt.system.contains("never paraphrase"))
         XCTAssertTrue(dictPrompt.system.contains("Chinese-English code-switching"))
-        XCTAssertTrue(dictPrompt.system.contains("IIS 漏洞"))
-        XCTAssertTrue(dictPrompt.system.contains("numeral homophone"))
-        XCTAssertTrue(dictPrompt.system.contains("embedded interrogative clauses"))
+        XCTAssertTrue(dictPrompt.system.contains("spoken domains"))
+        XCTAssertTrue(dictPrompt.system.contains("numeral homophones"))
+        XCTAssertTrue(dictPrompt.system.contains("embedded clauses"))
         for scene in WritingScene.allCases {
-            XCTAssertTrue(scene.defaultStyleInstruction.contains("original"), "Scene \(scene) should preserve original wording")
+            XCTAssertFalse(scene.defaultStyleInstruction.isEmpty)
+            XCTAssertFalse(
+                scene.defaultStyleInstruction.contains("only remove spoken fillers"),
+                "Scene \(scene) guideline must stay concise without conflicting with ASR error repair"
+            )
         }
 
         // 4. CorrectionExtractor catches CJK-embedded ZH-EN phonetic slips while rejecting unrelated edits

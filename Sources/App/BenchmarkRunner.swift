@@ -172,7 +172,7 @@ enum BenchmarkRunner {
             in: tempDir,
             name: "seg3"
         )
-        let pause = Array(repeating: Float(0), count: Int(16_000 * 0.9)) // 900 ms natural pause
+        let pause = Array(repeating: Float(0), count: Int(16_000 * 1.8)) // 1.8 s paragraph pause
         let longSamples = pause + s1 + pause + s2 + pause + s3
         let longDur = Double(longSamples.count) / 16_000.0
 

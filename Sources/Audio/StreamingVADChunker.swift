@@ -10,10 +10,10 @@ struct StreamingVADChunker: Sendable {
         var preRollFrames: Int = 12         // ~384 ms before speech onset
         var trailingPadFrames: Int = 5      // ~160 ms after speech ends
         var minSpeechFrames: Int = 5        // ~160 ms minimum valid speech
-        var minCommitSpeechFrames: Int = 48 // ~1.54 s speech before mid-recording commit
-        var commitSilenceFrames: Int = 22   // ~704 ms pause triggers mid-recording commit
-        var shortSpeechCommitSilenceFrames: Int = 36 // ~1.15 s pause commits short 0.2s–1.5s utterances cleanly
-        var maxSegmentFrames: Int = 625     // ~20.0 s hard split for uninterrupted speech
+        var minCommitSpeechFrames: Int = 64 // ~2.05 s speech before mid-recording commit
+        var commitSilenceFrames: Int = 50   // ~1.60 s pause triggers mid-recording commit without chopping mid-sentence thoughts
+        var shortSpeechCommitSilenceFrames: Int = 62 // ~1.98 s pause commits short 0.2s–2.0s utterances cleanly
+        var maxSegmentFrames: Int = 938     // ~30.0 s hard split aligned with Qwen3-ASR's native chunk window
 
         static let standard = Config()
 
@@ -25,10 +25,10 @@ struct StreamingVADChunker: Sendable {
             preRollFrames: 14,
             trailingPadFrames: 5,
             minSpeechFrames: 4,
-            minCommitSpeechFrames: 36,
-            commitSilenceFrames: 22,
-            shortSpeechCommitSilenceFrames: 36,
-            maxSegmentFrames: 625
+            minCommitSpeechFrames: 48,
+            commitSilenceFrames: 50,
+            shortSpeechCommitSilenceFrames: 62,
+            maxSegmentFrames: 938
         )
     }
 
