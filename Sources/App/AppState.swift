@@ -127,6 +127,7 @@ final class AppState {
     var phase: PipelinePhase = .idle {
         didSet {
             if phase != oldValue {
+                updateIdleEscapeConsumption()
                 announcePhaseChangeIfNeeded(phase)
             }
         }
@@ -278,6 +279,8 @@ final class AppState {
     private var permissionTimer: Timer?
     private var appActiveObserver: NSObjectProtocol?
     private var workspaceActivateObserver: NSObjectProtocol?
+    private var workspaceSleepObserver: NSObjectProtocol?
+    private var workspaceResignActiveObserver: NSObjectProtocol?
     private let latestFrontmostPID = OSAllocatedUnfairLock<pid_t>(initialState: 0)
     private var streamingTask: Task<Void, Never>?
     private var pendingCommitTask: Task<Void, Never>?
@@ -325,10 +328,49 @@ final class AppState {
         )
     }
 
-    private func handleUserTypedDuringDraft(hasBufferedEvents: Bool = false) {
+    enum IdleEscapeAction: Equatable, Sendable {
+        case ignore
+        case cancelSelectionPreview
+        case commitExistingDraft
+        case cancelPendingCommit
+    }
+
+    nonisolated static func shouldConsumeIdleEscape(for phase: PipelinePhase) -> Bool {
+        switch phase {
+        case .transcribing, .rewriting, .selectionPreview:
+            true
+        default:
+            false
+        }
+    }
+
+    nonisolated static func resolveIdleEscapeAction(
+        phase: PipelinePhase,
+        hasPendingDraftWithText: Bool
+    ) -> IdleEscapeAction {
+        switch phase {
+        case .selectionPreview:
+            .cancelSelectionPreview
+        case .transcribing, .rewriting:
+            hasPendingDraftWithText ? .commitExistingDraft : .cancelPendingCommit
+        default:
+            .ignore
+        }
+    }
+
+    private func updateIdleEscapeConsumption() {
+        hotkeyMonitor?.setConsumeIdleEscape(Self.shouldConsumeIdleEscape(for: phase))
+    }
+
+    private func handleUserTypedDuringDraft(
+        bufferedGeneration: UInt64? = nil,
+        bufferedTargetPID: pid_t = 0
+    ) {
         let pending = pendingRewriteDraftSession
         let active = liveDraftSession
-        let targetPID = (pending ?? active)?.targetPID ?? 0
+        let targetPID = bufferedTargetPID > 0
+            ? bufferedTargetPID
+            : ((pending ?? active)?.targetPID ?? 0)
 
         if let pending, !pending.isCommittingFinal {
             pending.beginUserIntervention()
@@ -342,14 +384,17 @@ final class AppState {
 
         Task { @MainActor [weak self] in
             defer {
-                if hasBufferedEvents {
+                if let bufferedGeneration {
                     let shouldReplay: Bool
                     if targetPID > 0 {
                         shouldReplay = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
                     } else {
                         shouldReplay = true
                     }
-                    self?.hotkeyMonitor?.flushBufferedKeyEvents(replay: shouldReplay)
+                    self?.hotkeyMonitor?.flushBufferedKeyEvents(
+                        replay: shouldReplay,
+                        expectedGeneration: bufferedGeneration
+                    )
                 }
                 self?.updateUserKeyDownObservation()
             }
@@ -424,6 +469,24 @@ final class AppState {
             ) { [frontPIDLock = latestFrontmostPID] note in
                 if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                     frontPIDLock.withLock { $0 = app.processIdentifier }
+                }
+            }
+            workspaceSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.handleSystemSleepOrLock()
+                }
+            }
+            workspaceResignActiveObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.sessionDidResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.handleSystemSleepOrLock()
                 }
             }
             setupHotkeyMonitor()
@@ -788,12 +851,15 @@ final class AppState {
             },
             onUserKeyDown: { [weak self] in
                 Task { @MainActor in
-                    self?.handleUserTypedDuringDraft(hasBufferedEvents: false)
+                    self?.handleUserTypedDuringDraft()
                 }
             },
-            onMarkedDraftKeyBuffered: { [weak self] in
+            onMarkedDraftKeyBuffered: { [weak self] generation, bufferedTargetPID in
                 Task { @MainActor in
-                    self?.handleUserTypedDuringDraft(hasBufferedEvents: true)
+                    self?.handleUserTypedDuringDraft(
+                        bufferedGeneration: generation,
+                        bufferedTargetPID: bufferedTargetPID
+                    )
                 }
             },
             isTargetFrontmost: { [frontPIDLock = latestFrontmostPID] expectedPID in
@@ -1311,12 +1377,92 @@ final class AppState {
         case .cancelRecording:
             cancelRecording()
         case .escapePressed:
-            if case .selectionPreview = phase {
+            let hasPendingDraftWithText = (pendingRewriteDraftSession?.hasActiveMarkedDraft == true)
+                || !(pendingRewriteDraftSession?.insertedText.isEmpty ?? true)
+            switch Self.resolveIdleEscapeAction(
+                phase: phase,
+                hasPendingDraftWithText: hasPendingDraftWithText
+            ) {
+            case .cancelSelectionPreview:
                 cancelSelectionEditSession()
-            } else if pendingRewriteDraftSession != nil {
+            case .commitExistingDraft:
                 handleUserTypedDuringDraft()
+            case .cancelPendingCommit:
+                cancelPendingCommit(playSound: true)
+            case .ignore:
+                break
             }
         }
+    }
+
+    func cancelPendingCommit(playSound: Bool = true) {
+        let draft = pendingRewriteDraftSession
+        cancelSupersededCommitTask()
+        audioRecorder.stopAndDiscard()
+
+        if selectionEditSession != nil {
+            phase = .selectionPreview
+            capsuleController.show()
+        } else {
+            resetIdleUI()
+        }
+
+        if playSound {
+            SoundFeedback.play(.recordingCancel, enabled: settings.enableInteractionSounds)
+        }
+
+        if let draft {
+            Task { await draft.cancel() }
+        }
+    }
+
+    /// Safely aborts or settles any in-flight dictation when the Mac enters sleep or the user
+    /// locks the screen (`Ctrl+Cmd+Q` / lid close) so microphone capture and the VoiceMoreIME
+    /// palette are never left dangling across wake.
+    func handleSystemSleepOrLock() {
+        hotkeyMonitor?.flushBufferedKeyEvents(replay: false)
+        switch phase {
+        case .recording:
+            hotkeyMonitor?.notifyRecordingEndedExternally()
+            cancelRecording()
+        case .transcribing, .rewriting:
+            let hasPendingDraftWithText = (pendingRewriteDraftSession?.hasActiveMarkedDraft == true)
+                || !(pendingRewriteDraftSession?.insertedText.isEmpty ?? true)
+            if hasPendingDraftWithText {
+                handleUserTypedDuringDraft()
+            } else {
+                cancelPendingCommit(playSound: false)
+            }
+        default:
+            break
+        }
+    }
+
+    /// Flushes pending deletions and synchronously commits or clears any live underlined IME draft
+    /// before `applicationWillTerminate` deselects the palette, preventing stranded marked text.
+    func prepareForTermination() {
+        commitPendingDeletion()
+
+        var postedIMECommand = false
+        if let pending = pendingRewriteDraftSession, pending.hasActiveMarkedDraft {
+            postedIMECommand = pending.postSynchronousTerminationCommand(commitCurrent: true)
+        } else if let active = liveDraftSession, active.hasActiveMarkedDraft {
+            postedIMECommand = active.postSynchronousTerminationCommand(commitCurrent: false)
+        }
+
+        if postedIMECommand {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.045))
+        }
+
+        streamingLoopRunning = false
+        streamingTask?.cancel()
+        streamingTask = nil
+        pendingCommitTask?.cancel()
+        pendingCommitTask = nil
+        liveDraftSession = nil
+        pendingRewriteDraftSession = nil
+        audioRecorder.stopAndDiscard()
+        hotkeyMonitor?.stop()
     }
 
     func commitRecordingFromUI() {

@@ -589,6 +589,7 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var markedDraftTargetPID: pid_t = 0
     private var isSuspended: Bool = false
     private var observeUserKeyDown: Bool = false
+    private var consumeIdleEscape: Bool = false
     private var isActiveTap: Bool = false
     private var drainGeneration: UInt64 = 0
     private var eventTap: CFMachPort?
@@ -598,7 +599,7 @@ final class HotkeyMonitor: @unchecked Sendable {
     private var exitSemaphore: DispatchSemaphore?
     private let onEvent: @Sendable (HotkeyEvent) -> Void
     private let onUserKeyDown: (@Sendable () -> Void)?
-    private let onMarkedDraftKeyBuffered: (@Sendable () -> Void)?
+    private let onMarkedDraftKeyBuffered: (@Sendable (_ generation: UInt64, _ targetPID: pid_t) -> Void)?
     private let isTargetFrontmost: (@Sendable (pid_t) -> Bool)?
 
     init(
@@ -607,7 +608,7 @@ final class HotkeyMonitor: @unchecked Sendable {
         translationShortcuts: [ShortcutBinding],
         onEvent: @escaping @Sendable (HotkeyEvent) -> Void,
         onUserKeyDown: (@Sendable () -> Void)? = nil,
-        onMarkedDraftKeyBuffered: (@Sendable () -> Void)? = nil,
+        onMarkedDraftKeyBuffered: (@Sendable (_ generation: UInt64, _ targetPID: pid_t) -> Void)? = nil,
         isTargetFrontmost: (@Sendable (pid_t) -> Bool)? = nil
     ) {
         self.stateMachine = MultiModeHotkeyStateMachine(
@@ -665,6 +666,17 @@ final class HotkeyMonitor: @unchecked Sendable {
 
     var isObservingUserKeyDown: Bool {
         lock.withLock { observeUserKeyDown }
+    }
+
+    /// Enables consuming idle Esc keyDown events while Voice More owns a cancellable post-release
+    /// phase (transcribing, rewriting, or selection preview) so Esc cancels Voice More without
+    /// leaking into the target app and closing its modals/popovers.
+    func setConsumeIdleEscape(_ enabled: Bool) {
+        lock.withLock { consumeIdleEscape = enabled }
+    }
+
+    var isConsumingIdleEscape: Bool {
+        lock.withLock { consumeIdleEscape }
     }
 
     /// Arms or disarms the short FIFO key-buffering gate used while underlined marked text is
@@ -1024,7 +1036,9 @@ final class HotkeyMonitor: @unchecked Sendable {
                     if ev == .cancelRecording {
                         markedDraftGate.setArmed(false)
                     }
-                    return .emitHotkey(ev, consume: Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode))
+                    let consume = Self.shouldConsumeKeyDown(event: ev, keyCode: keyCode)
+                        || (ev == .escapePressed && consumeIdleEscape)
+                    return .emitHotkey(ev, consume: consume)
                 }
 
                 if let gateAction = handleArmedGateKeyDownLocked(
@@ -1052,7 +1066,7 @@ final class HotkeyMonitor: @unchecked Sendable {
                 return false
             case .triggerBufferedCommit(let generation, let targetPID):
                 scheduleDrainWatchdog(generation: generation, targetPID: targetPID)
-                onMarkedDraftKeyBuffered?()
+                onMarkedDraftKeyBuffered?(generation, targetPID)
                 return true
             }
         }

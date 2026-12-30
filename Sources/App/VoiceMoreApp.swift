@@ -95,7 +95,7 @@ struct VoiceMoreApp: App {
         }
 
         appDelegate.onWillTerminate = { [appState] in
-            appState.commitPendingDeletion()
+            appState.prepareForTermination()
         }
 
         let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil

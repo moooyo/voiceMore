@@ -555,8 +555,21 @@ final class IMEBridgeCoordinator {
     }
 
     @objc private func handleCancel(_ notification: Notification) {
-        let sessionID = notification.userInfo?[IMEBridge.Key.sessionID] as? String ?? ""
+        let info = notification.userInfo
+        let sessionID = info?[IMEBridge.Key.sessionID] as? String ?? ""
         if let active = activeSessionID, !sessionID.isEmpty, sessionID != active {
+            return
+        }
+        let targetBundleID = info?[IMEBridge.Key.targetBundleID] as? String
+        if let client = activeController?.client(),
+           !IMEBridge.matchesClientBundle(
+               expectedTargetBundleID: targetBundleID,
+               clientBundleID: client.bundleIdentifier()
+           ) {
+            if !sessionID.isEmpty {
+                endedSessions.markEnded(sessionID)
+            }
+            postAck(sessionID: sessionID, kind: "cancel", ok: false)
             return
         }
         if !sessionID.isEmpty {

@@ -215,11 +215,9 @@ final class LiveDraftSession {
             liveDraftLogger.info("Skip live draft: frontmost PID changed (expected=\(self.targetPID), got=\(frontPID ?? -1))")
             return false
         }
-        if context.isFloatingOverlay {
-            guard ContextCapture.isTargetStillFocused(for: context) else {
-                liveDraftLogger.info("Skip live draft: in-app floating overlay no longer focused")
-                return false
-            }
+        guard ContextCapture.isTargetStillFocused(for: context) else {
+            liveDraftLogger.info("Skip live draft: target lost system keyboard focus (overlay=\(self.context.isFloatingOverlay))")
+            return false
         }
         return true
     }
@@ -304,6 +302,20 @@ final class LiveDraftSession {
 
         await finishAsync()
         return false
+    }
+
+    /// Synchronously posts `commitCurrent` or `cancel` during app termination before palette
+    /// deselection so underlined marked text is never stranded in the target app.
+    @discardableResult
+    func postSynchronousTerminationCommand(commitCurrent: Bool) -> Bool {
+        guard !isClosed else { return false }
+        isClosed = true
+        hasMarkedDraftInFlightOrLive = false
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+        return imeBridge?.postSynchronousTerminationCommand(commitCurrent: commitCurrent) ?? false
     }
 
     /// Cancels an active live draft, clearing any underlined marked text and restoring the input source.

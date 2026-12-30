@@ -281,6 +281,32 @@ final class IMELiveBridge {
         await task.value
     }
 
+    /// Synchronously posts a final `commitCurrent` or `cancel` command during app termination
+    /// (`applicationWillTerminate`) before the palette is deselected so `VoiceMoreIME` never
+    /// leaves orphaned underlined marked text in the target app.
+    /// Returns `true` if a command was posted and the caller should briefly spin the RunLoop
+    /// before calling `deselectPaletteInputSource()`.
+    @discardableResult
+    func postSynchronousTerminationCommand(commitCurrent: Bool) -> Bool {
+        guard state == .active || state == .closing else { return false }
+        activationTask?.cancel()
+        activationTask = nil
+        finishPendingContinuations()
+        removeObservers()
+        state = .closed
+        let name = commitCurrent
+            ? IMEBridge.NotificationName.commitCurrent
+            : IMEBridge.NotificationName.cancel
+        post(
+            name,
+            userInfo: [
+                IMEBridge.Key.sessionID: sessionID,
+                IMEBridge.Key.targetBundleID: targetBundleID
+            ]
+        )
+        return true
+    }
+
     func cancel() async {
         activationTask?.cancel()
         activationTask = nil
@@ -555,14 +581,27 @@ final class IMELiveBridge {
         finishPendingContinuations()
 
         if clearMarked && wasActive {
-            post(
-                IMEBridge.NotificationName.cancel,
-                userInfo: [IMEBridge.Key.sessionID: sessionID]
-            )
-            // Use an uncancelled task so brief settle still executes when invoked from a cancelled Task.
-            await Task { try? await Task.sleep(for: .milliseconds(30)) }.value
+            // Wait for VoiceMoreIME's "cancel" ACK (up to 120ms) + brief settle inside an
+            // uncancelled Task so setMarkedText("") completes before TISDeselectInputSource
+            // triggers pure-teardown deactivateServer.
+            let acked = await Task { @MainActor [weak self] in
+                guard let self else { return false }
+                return await self.sendAndWaitAck(
+                    name: IMEBridge.NotificationName.cancel,
+                    ackKind: "cancel",
+                    userInfo: [
+                        IMEBridge.Key.sessionID: self.sessionID,
+                        IMEBridge.Key.targetBundleID: self.targetBundleID
+                    ],
+                    timeoutMs: 120
+                )
+            }.value
+            if acked {
+                await Task { try? await Task.sleep(for: .milliseconds(15)) }.value
+            }
         }
 
+        finishPendingContinuations()
         removeObservers()
         deselectIfOwner()
     }

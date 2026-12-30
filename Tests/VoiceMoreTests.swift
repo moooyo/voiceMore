@@ -3418,12 +3418,18 @@ final class VoiceMoreTests: XCTestCase {
             translationShortcuts: [.fnLeftShift],
             onEvent: { _ in },
             onUserKeyDown: {},
-            onMarkedDraftKeyBuffered: {},
+            onMarkedDraftKeyBuffered: { _, _ in },
             isTargetFrontmost: { expected in
                 currentFrontPID.withLock { $0 == expected }
             }
         )
         XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
+        XCTAssertFalse(monitor.isConsumingIdleEscape)
+        monitor.setConsumeIdleEscape(true)
+        XCTAssertTrue(monitor.isConsumingIdleEscape)
+        monitor.setConsumeIdleEscape(false)
+        XCTAssertFalse(monitor.isConsumingIdleEscape)
+
         monitor.setMarkedDraftKeyGateArmed(true, targetPID: 4242)
         XCTAssertTrue(monitor.isMarkedDraftKeyGateArmed)
         XCTAssertTrue(monitor.shouldReplayEvents(forTargetPID: 4242))
@@ -3435,7 +3441,59 @@ final class VoiceMoreTests: XCTestCase {
 
         monitor.setMarkedDraftKeyGateArmed(false)
         XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
+        monitor.flushBufferedKeyEvents(replay: false, expectedGeneration: 999)
         monitor.flushBufferedKeyEvents(replay: false)
+    }
+
+    @MainActor
+    func testIdleEscapeConsumptionSleepLockAndTerminationLifecycle() {
+        // Idle Esc is only consumed while Voice More owns a cancellable post-release phase.
+        XCTAssertFalse(AppState.shouldConsumeIdleEscape(for: .idle))
+        XCTAssertFalse(AppState.shouldConsumeIdleEscape(for: .recording(locked: false)))
+        XCTAssertFalse(AppState.shouldConsumeIdleEscape(for: .completed("0.7 s")))
+        XCTAssertFalse(AppState.shouldConsumeIdleEscape(for: .keptRaw(final: "x")))
+        XCTAssertTrue(AppState.shouldConsumeIdleEscape(for: .transcribing))
+        XCTAssertTrue(AppState.shouldConsumeIdleEscape(for: .rewriting))
+        XCTAssertTrue(AppState.shouldConsumeIdleEscape(for: .selectionPreview))
+
+        // Without inserted draft text (Terminal, Spotlight, or pre-draft IME), Esc cancels the commit;
+        // once draft text exists at the cursor, Esc keeps the raw draft in place.
+        XCTAssertEqual(
+            AppState.resolveIdleEscapeAction(phase: .transcribing, hasPendingDraftWithText: false),
+            .cancelPendingCommit
+        )
+        XCTAssertEqual(
+            AppState.resolveIdleEscapeAction(phase: .rewriting, hasPendingDraftWithText: false),
+            .cancelPendingCommit
+        )
+        XCTAssertEqual(
+            AppState.resolveIdleEscapeAction(phase: .rewriting, hasPendingDraftWithText: true),
+            .commitExistingDraft
+        )
+        XCTAssertEqual(
+            AppState.resolveIdleEscapeAction(phase: .selectionPreview, hasPendingDraftWithText: false),
+            .cancelSelectionPreview
+        )
+        XCTAssertEqual(
+            AppState.resolveIdleEscapeAction(phase: .idle, hasPendingDraftWithText: false),
+            .ignore
+        )
+
+        // System sleep / screen lock aborts active recording or pre-draft transcribing cleanly.
+        let state = AppState()
+        state.phase = .recording(locked: true)
+        state.handleSystemSleepOrLock()
+        XCTAssertEqual(state.phase, .idle)
+
+        state.phase = .transcribing
+        state.handleSystemSleepOrLock()
+        XCTAssertEqual(state.phase, .idle)
+
+        // Termination flushes pending soft-deletions safely without crashing.
+        state.softDeleteHistory(id: 77)
+        XCTAssertTrue(state.pendingDeletedHistoryIDs.contains(77))
+        state.prepareForTermination()
+        XCTAssertFalse(state.pendingDeletedHistoryIDs.contains(77))
     }
 
     func testAppStateAllowsInterruptingIntervenedRewriteForImmediateNextRecording() {
