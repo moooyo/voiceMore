@@ -12,6 +12,7 @@ struct CapturedContext: Equatable, Sendable {
     var targetPID: pid_t = 0
     var focusedPID: pid_t = 0
     var isFloatingOverlay: Bool = false
+    var preexistingMarkedRange: NSRange? = nil
     var requestedMode: DictationMode? = nil
     var translationTargetLanguage: TranslationLanguage? = nil
 
@@ -336,6 +337,7 @@ enum ContextCapture {
         var hasPopoverAncestor = false
         var windowTitle = ""
         var selectedText = ""
+        var preexistingMarkedRange: NSRange? = nil
 
         if AXIsProcessTrusted() {
             let frontAppElement = AXUIElementCreateApplication(frontPID)
@@ -416,6 +418,9 @@ enum ContextCapture {
                 if readSelection && requestedMode != .translation {
                     selectedText = readSelectedText(from: focusedElement) ?? ""
                 }
+                if requestedMode != .translation && selectedText.isEmpty {
+                    preexistingMarkedRange = readMarkedTextRange(from: focusedElement)
+                }
             } else if let focusedWindow = copyFocusedWindow(of: frontAppElement) {
                 AXUIElementSetMessagingTimeout(focusedWindow, axMessagingTimeoutSeconds)
                 let meta = copyWindowMetadata(focusedWindow)
@@ -451,6 +456,7 @@ enum ContextCapture {
             targetPID: frontPID,
             focusedPID: isFocusedXPC ? frontPID : focusedPID,
             isFloatingOverlay: isFloatingOverlay,
+            preexistingMarkedRange: preexistingMarkedRange,
             requestedMode: requestedMode,
             translationTargetLanguage: translationTargetLanguage
         )
@@ -569,6 +575,27 @@ enum ContextCapture {
             current = parent
         }
         return false
+    }
+
+    /// Reads `AXTextInputMarkedRange` on the focused control to detect uncommitted keyboard IME
+    /// preedit (e.g. Chinese Pinyin, Japanese Kana, dead keys) active when dictation starts.
+    private static func readMarkedTextRange(from targetElement: AXUIElement) -> NSRange? {
+        var rawValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            targetElement,
+            "AXTextInputMarkedRange" as CFString,
+            &rawValue
+        ) == .success,
+        let rawValue,
+        CFGetTypeID(rawValue) == AXValueGetTypeID() else {
+            return nil
+        }
+        var cfRange = CFRange(location: 0, length: 0)
+        guard AXValueGetValue(rawValue as! AXValue, .cfRange, &cfRange) else {
+            return nil
+        }
+        let range = NSRange(location: cfRange.location, length: cfRange.length)
+        return IMEBridge.hasLiveMarkedRange(range) ? range : nil
     }
 
     private static func readSelectedText(from targetElement: AXUIElement) -> String? {

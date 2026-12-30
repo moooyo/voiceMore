@@ -31,6 +31,7 @@ final class IMELiveBridge {
     private static var currentOwnerSessionID: String?
     private let targetPID: pid_t
     private let targetBundleID: String
+    private var pendingPreexistingMarkedRange: NSRange?
     private(set) var state: State = .idle
     private(set) var unavailableReason: UnavailableReason?
     private(set) var isCommittingFinal = false
@@ -54,10 +55,12 @@ final class IMELiveBridge {
     init(
         targetPID: pid_t = 0,
         targetBundleID: String = "",
+        preexistingMarkedRange: NSRange? = nil,
         onUserInterrupted: @escaping () -> Void
     ) {
         self.targetPID = targetPID
         self.targetBundleID = targetBundleID
+        self.pendingPreexistingMarkedRange = preexistingMarkedRange
         self.onUserInterrupted = onUserInterrupted
     }
 
@@ -142,19 +145,26 @@ final class IMELiveBridge {
         guard state == .active else { return false }
 
         sequence += 1
-        let payload: [AnyHashable: Any] = [
+        var payload: [AnyHashable: Any] = [
             IMEBridge.Key.sessionID: sessionID,
             IMEBridge.Key.seq: sequence,
             IMEBridge.Key.text: text,
+            IMEBridge.Key.targetBundleID: targetBundleID,
             IMEBridge.Key.hostPID: NSNumber(value: ProcessInfo.processInfo.processIdentifier)
         ]
+        if let preRange = pendingPreexistingMarkedRange {
+            payload[IMEBridge.Key.preexistingMarkedLocation] = preRange.location
+            payload[IMEBridge.Key.preexistingMarkedLength] = preRange.length
+        }
         let ok = await sendAndWaitAck(
             name: IMEBridge.NotificationName.updateMarked,
             ackKind: "updateMarked",
             userInfo: payload,
             timeoutMs: 220
         )
-        if !ok {
+        if ok {
+            pendingPreexistingMarkedRange = nil
+        } else {
             // If commitCurrentMarkedAndClose() or cancel() already took ownership while this
             // updateMarked was in flight, do not tear down the active closing handshake.
             guard state == .active else { return false }
@@ -182,15 +192,22 @@ final class IMELiveBridge {
             }
         }
 
+        var commitPayload: [AnyHashable: Any] = [
+            IMEBridge.Key.sessionID: sessionID,
+            IMEBridge.Key.text: text,
+            IMEBridge.Key.targetBundleID: targetBundleID
+        ]
+        if let preRange = pendingPreexistingMarkedRange {
+            commitPayload[IMEBridge.Key.preexistingMarkedLocation] = preRange.location
+            commitPayload[IMEBridge.Key.preexistingMarkedLength] = preRange.length
+        }
         let ok = await sendAndWaitAck(
             name: IMEBridge.NotificationName.commit,
             ackKind: "commit",
-            userInfo: [
-                IMEBridge.Key.sessionID: sessionID,
-                IMEBridge.Key.text: text
-            ],
+            userInfo: commitPayload,
             timeoutMs: 260
         )
+        pendingPreexistingMarkedRange = nil
         if ok {
             // Give the target app's NSTextInputClient ~45ms to apply insertText and sync state
             // before deselecting the palette, plus ~15ms after deselect so TSM's no-op
@@ -242,7 +259,10 @@ final class IMELiveBridge {
             let ok = await self.sendAndWaitAck(
                 name: IMEBridge.NotificationName.commitCurrent,
                 ackKind: "commitCurrent",
-                userInfo: [IMEBridge.Key.sessionID: self.sessionID],
+                userInfo: [
+                    IMEBridge.Key.sessionID: self.sessionID,
+                    IMEBridge.Key.targetBundleID: self.targetBundleID
+                ],
                 timeoutMs: 120
             )
             if ok && preDeselectSettleMs > 0 {
@@ -373,9 +393,14 @@ final class IMELiveBridge {
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
     }
 
-    private func handleClientReadySignal(hasClient: Bool) {
-        sawClientReady = hasClient
-        guard hasClient else { return }
+    private func handleClientReadySignal(hasClient: Bool, clientBundleID: String?) {
+        let matchesTarget = IMEBridge.matchesClientBundle(
+            expectedTargetBundleID: targetBundleID,
+            clientBundleID: clientBundleID
+        )
+        let effectiveReady = hasClient && matchesTarget
+        sawClientReady = effectiveReady
+        guard effectiveReady else { return }
 
         if let pending = readyContinuation {
             readyContinuation = nil
@@ -552,8 +577,9 @@ final class IMELiveBridge {
             queue: .main
         ) { [weak self] note in
             let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
+            let clientBundleID = note.userInfo?[IMEBridge.Key.clientBundleID] as? String
             Task { @MainActor [weak self] in
-                self?.handleClientReadySignal(hasClient: hasClient)
+                self?.handleClientReadySignal(hasClient: hasClient, clientBundleID: clientBundleID)
             }
         }
 
@@ -564,10 +590,11 @@ final class IMELiveBridge {
         ) { [weak self] note in
             let sid = note.userInfo?[IMEBridge.Key.sessionID] as? String
             let hasClient = (note.userInfo?[IMEBridge.Key.hasClient] as? NSNumber)?.boolValue ?? false
+            let clientBundleID = note.userInfo?[IMEBridge.Key.clientBundleID] as? String
             Task { @MainActor [weak self] in
                 guard let self, sid == self.sessionID else { return }
                 if hasClient {
-                    self.handleClientReadySignal(hasClient: true)
+                    self.handleClientReadySignal(hasClient: true, clientBundleID: clientBundleID)
                 }
             }
         }

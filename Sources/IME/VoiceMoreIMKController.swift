@@ -18,6 +18,7 @@ final class IMEBridgeCoordinator {
     private var watchedHostPID: pid_t = 0
     private var hostExitSource: DispatchSourceProcess?
     private var currentMarkedText: String = ""
+    private var clientVerifiedLiveSubstring: Bool = false
     private var lastAppliedSeq: Int = -1
     private var started = false
 
@@ -103,6 +104,7 @@ final class IMEBridgeCoordinator {
         imeLogger.notice("deactivateServer: hadUncommittedMarked=\(hadUncommittedMarked)")
         activeController = nil
         currentMarkedText = ""
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
         if hadUncommittedMarked, let orphanedSession {
@@ -120,9 +122,62 @@ final class IMEBridgeCoordinator {
         )
     }
 
+    /// Idempotently commits any pre-existing keyboard IME preedit (e.g. uncommitted Chinese Pinyin,
+    /// Japanese Kana, or dead-key composition captured via `AXTextInputMarkedRange` when recording
+    /// started) before VoiceMoreIME writes its own marked text or single-shot commit.
+    /// Passing `replacementRange: preRange` ensures both outcomes are safe:
+    /// - If preedit is still marked, TSM replaces the active input area with `existing` and ends the
+    ///   keyboard IM's composition cleanly.
+    /// - If preedit was already unmarked, the client replaces `preRange` with identical `existing`.
+    private func flushPreexistingMarkedRangeIfNeeded(
+        _ client: any IMKTextInput,
+        from info: [AnyHashable: Any]
+    ) {
+        guard let preRange = IMEBridge.parsePreexistingMarkedRange(from: info) else { return }
+        let selected = client.selectedRange()
+        if !IMEBridge.isInvalidIMKIndex(selected.location) {
+            let preEnd = preRange.location + preRange.length
+            guard selected.location >= preRange.location, selected.location <= preEnd else {
+                return
+            }
+        }
+        guard let existing = client.attributedSubstring(from: preRange)?.string,
+              !existing.isEmpty,
+              (existing as NSString).length == preRange.length else {
+            return
+        }
+        client.insertText(existing, replacementRange: preRange)
+        imeLogger.notice("Flushed pre-existing keyboard IM composition: len=\(existing.count)")
+    }
+
+    private func probeClientLiveSubstringCapability(
+        _ client: any IMKTextInput,
+        expectedText: String
+    ) {
+        guard !clientVerifiedLiveSubstring, !expectedText.isEmpty else { return }
+        let postMarked = client.markedRange()
+        if IMEBridge.hasLiveMarkedRange(postMarked),
+           let probe = client.attributedSubstring(from: postMarked)?.string,
+           IMEBridge.matchesClientMarkedSubstring(expected: expectedText, actual: probe) {
+            clientVerifiedLiveSubstring = true
+            return
+        }
+        let selected = client.selectedRange()
+        let expectedUTF16Len = (expectedText as NSString).length
+        if !IMEBridge.isInvalidIMKIndex(selected.location), selected.location >= expectedUTF16Len {
+            let caretRange = NSRange(location: selected.location - expectedUTF16Len, length: expectedUTF16Len)
+            if caretRange != postMarked,
+               let probe = client.attributedSubstring(from: caretRange)?.string,
+               IMEBridge.matchesClientMarkedSubstring(expected: expectedText, actual: probe) {
+                clientVerifiedLiveSubstring = true
+            }
+        }
+    }
+
     /// Verifies that the client still holds `expectedText` as a live marked draft using both
     /// `markedRange()` and live `attributedSubstring(from:)` queries so stale
-    /// `IMKInputSession._markedRange` caches never trigger out-of-range inserts or duplicate text.
+    /// `IMKInputSession._markedRange` caches never trigger out-of-range inserts or duplicate text,
+    /// while avoiding false rejections on Chromium/Electron/virtualized or single-line fields.
     private func isClientMarkedDraftSafeToCommit(
         _ client: any IMKTextInput,
         expectedText: String
@@ -137,33 +192,63 @@ final class IMEBridgeCoordinator {
         }
 
         let subAtMarked = client.attributedSubstring(from: marked)?.string
-        if subAtMarked == expectedText {
+        if let subAtMarked,
+           IMEBridge.matchesClientMarkedSubstring(expected: expectedText, actual: subAtMarked) {
             return true
         }
 
         let selected = client.selectedRange()
-        let supportsDocAccess = client.supportsProperty(TSMDocumentPropertyTag(kTSMDocumentSupportDocumentAccessPropertyTag))
-            || !IMEBridge.isInvalidIMKIndex(selected.location)
-
-        let expectedUTF16Len = (expectedText as NSString).length
+        let expectedNS = expectedText as NSString
+        let expectedUTF16Len = expectedNS.length
         var subBeforeCaret: String?
-        if !IMEBridge.isInvalidIMKIndex(selected.location), selected.location >= expectedUTF16Len {
-            let caretRange = NSRange(location: selected.location - expectedUTF16Len, length: expectedUTF16Len)
-            if caretRange != marked {
-                subBeforeCaret = client.attributedSubstring(from: caretRange)?.string
+        if !IMEBridge.isInvalidIMKIndex(selected.location) {
+            if selected.location >= expectedUTF16Len {
+                let caretRange = NSRange(location: selected.location - expectedUTF16Len, length: expectedUTF16Len)
+                if caretRange != marked {
+                    subBeforeCaret = client.attributedSubstring(from: caretRange)?.string
+                }
+            } else if selected.location > marked.location,
+                      selected.location < marked.location + marked.length {
+                let clampedRange = NSRange(location: marked.location, length: selected.location - marked.location)
+                if clampedRange != marked {
+                    subBeforeCaret = client.attributedSubstring(from: clampedRange)?.string
+                }
+            }
+        }
+
+        // For long drafts in Chromium/virtualized editors that only cache a narrow window around
+        // the caret, also probe a surrogate-safe tail slice when full-range probes returned nil.
+        var tailBeforeCaret: String?
+        if subAtMarked == nil, subBeforeCaret == nil, expectedUTF16Len > 16 {
+            let approxStart = expectedUTF16Len - 16
+            let charRange = expectedNS.rangeOfComposedCharacterSequence(at: approxStart)
+            let tailLen = expectedUTF16Len - charRange.location
+            if tailLen > 0 {
+                let tailRange: NSRange?
+                if !IMEBridge.isInvalidIMKIndex(selected.location), selected.location >= tailLen {
+                    tailRange = NSRange(location: selected.location - tailLen, length: tailLen)
+                } else if marked.length >= tailLen {
+                    tailRange = NSRange(location: marked.location + marked.length - tailLen, length: tailLen)
+                } else {
+                    tailRange = nil
+                }
+                if let tailRange, tailRange != marked {
+                    tailBeforeCaret = client.attributedSubstring(from: tailRange)?.string
+                }
             }
         }
 
         let safe = IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: expectedText,
             markedRange: marked,
-            supportsDocumentAccess: supportsDocAccess,
+            clientVerifiedLiveSubstring: clientVerifiedLiveSubstring,
             substringAtMarkedRange: subAtMarked,
-            substringBeforeCaret: subBeforeCaret
+            substringBeforeCaret: subBeforeCaret,
+            tailSubstringBeforeCaret: tailBeforeCaret
         )
         if !safe {
             imeLogger.notice(
-                "Marked draft check rejected stale/corrupted client state: marked=(\(marked.location),\(marked.length)) sel=(\(selected.location),\(selected.length)) docAccess=\(supportsDocAccess)"
+                "Marked draft check rejected stale/corrupted client state: marked=(\(marked.location),\(marked.length)) sel=(\(selected.location),\(selected.length)) verifiedSub=\(self.clientVerifiedLiveSubstring)"
             )
         }
         return safe
@@ -182,9 +267,11 @@ final class IMEBridgeCoordinator {
     }
 
     func notifyUserInterruptedIfComposing(for controller: VoiceMoreIMKController) {
+        guard activeController === controller else { return }
         guard let sessionID = activeSessionID, !currentMarkedText.isEmpty else { return }
         endedSessions.markEnded(sessionID)
         commitCurrentMarkedTextIfLive(for: controller)
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
         post(
@@ -274,19 +361,39 @@ final class IMEBridgeCoordinator {
             postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
             return
         }
-        let seq = info[IMEBridge.Key.seq] as? Int ?? 0
-        if activeSessionID != sessionID {
-            activeSessionID = sessionID
-            lastAppliedSeq = -1
-            currentMarkedText = ""
-        }
-        guard seq >= lastAppliedSeq else { return }
-        lastAppliedSeq = seq
 
         guard let client = activeController?.client() else {
             imeLogger.notice("handleUpdateMarked failed: no client")
             postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
             return
+        }
+
+        let targetBundleID = info[IMEBridge.Key.targetBundleID] as? String
+        let clientBundleID = client.bundleIdentifier()
+        guard IMEBridge.matchesClientBundle(
+            expectedTargetBundleID: targetBundleID,
+            clientBundleID: clientBundleID
+        ) else {
+            imeLogger.notice(
+                "handleUpdateMarked rejected bundle mismatch (expected=\(targetBundleID ?? "", privacy: .public) got=\(clientBundleID ?? "", privacy: .public))"
+            )
+            endedSessions.markEnded(sessionID)
+            postAck(sessionID: sessionID, kind: "updateMarked", ok: false)
+            return
+        }
+
+        let seq = info[IMEBridge.Key.seq] as? Int ?? 0
+        if activeSessionID != sessionID {
+            activeSessionID = sessionID
+            lastAppliedSeq = -1
+            currentMarkedText = ""
+            clientVerifiedLiveSubstring = false
+        }
+        guard seq >= lastAppliedSeq else { return }
+        lastAppliedSeq = seq
+
+        if currentMarkedText.isEmpty && !text.isEmpty {
+            flushPreexistingMarkedRangeIfNeeded(client, from: info)
         }
 
         let attributed = NSAttributedString(
@@ -302,6 +409,7 @@ final class IMEBridgeCoordinator {
 
         client.setMarkedText(attributed, selectionRange: selectionRange, replacementRange: replacementRange)
         currentMarkedText = text
+        probeClientLiveSubstringCapability(client, expectedText: text)
         imeLogger.notice("handleUpdateMarked ok: len=\(text.count)")
         postAck(sessionID: sessionID, kind: "updateMarked", ok: true)
     }
@@ -324,8 +432,29 @@ final class IMEBridgeCoordinator {
             imeLogger.notice("handleCommit failed: no client")
             endedSessions.markEnded(sessionID)
             currentMarkedText = ""
+            clientVerifiedLiveSubstring = false
             activeSessionID = nil
             lastAppliedSeq = -1
+            postAck(sessionID: sessionID, kind: "commit", ok: false)
+            return
+        }
+
+        let targetBundleID = info[IMEBridge.Key.targetBundleID] as? String
+        let clientBundleID = client.bundleIdentifier()
+        guard IMEBridge.matchesClientBundle(
+            expectedTargetBundleID: targetBundleID,
+            clientBundleID: clientBundleID
+        ) else {
+            imeLogger.notice(
+                "handleCommit rejected bundle mismatch (expected=\(targetBundleID ?? "", privacy: .public) got=\(clientBundleID ?? "", privacy: .public))"
+            )
+            endedSessions.markEnded(sessionID)
+            if activeSessionID == sessionID {
+                currentMarkedText = ""
+                clientVerifiedLiveSubstring = false
+                activeSessionID = nil
+                lastAppliedSeq = -1
+            }
             postAck(sessionID: sessionID, kind: "commit", ok: false)
             return
         }
@@ -335,16 +464,20 @@ final class IMEBridgeCoordinator {
             guard isClientMarkedDraftSafeToCommit(client, expectedText: currentMarkedText) else {
                 endedSessions.markEnded(sessionID)
                 currentMarkedText = ""
+                clientVerifiedLiveSubstring = false
                 activeSessionID = nil
                 lastAppliedSeq = -1
                 postAck(sessionID: sessionID, kind: "commit", ok: false)
                 return
             }
+        } else if !text.isEmpty {
+            flushPreexistingMarkedRangeIfNeeded(client, from: info)
         }
 
         // Single atomic insertText replaces all underlined marked text with final polished prose.
         endedSessions.markEnded(sessionID)
         currentMarkedText = ""
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
         client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
@@ -368,9 +501,31 @@ final class IMEBridgeCoordinator {
             return
         }
 
+        let targetBundleID = info[IMEBridge.Key.targetBundleID] as? String
+        if let client = activeController?.client(),
+           !IMEBridge.matchesClientBundle(
+               expectedTargetBundleID: targetBundleID,
+               clientBundleID: client.bundleIdentifier()
+           ) {
+            imeLogger.notice(
+                "handleCommitCurrent rejected bundle mismatch (expected=\(targetBundleID ?? "", privacy: .public) got=\(client.bundleIdentifier() ?? "", privacy: .public))"
+            )
+            endedSessions.markEnded(sessionID)
+            if activeSessionID == sessionID {
+                currentMarkedText = ""
+                clientVerifiedLiveSubstring = false
+                activeSessionID = nil
+                lastAppliedSeq = -1
+            }
+            postAck(sessionID: sessionID, kind: "commitCurrent", ok: false)
+            return
+        }
+
         endedSessions.markEnded(sessionID)
         let text = currentMarkedText
+        let verifiedSub = clientVerifiedLiveSubstring
         currentMarkedText = ""
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
 
@@ -386,7 +541,10 @@ final class IMEBridgeCoordinator {
             return
         }
 
-        guard isClientMarkedDraftSafeToCommit(client, expectedText: text) else {
+        clientVerifiedLiveSubstring = verifiedSub
+        let safe = isClientMarkedDraftSafeToCommit(client, expectedText: text)
+        clientVerifiedLiveSubstring = false
+        guard safe else {
             postAck(sessionID: sessionID, kind: "commitCurrent", ok: true)
             return
         }
@@ -410,6 +568,7 @@ final class IMEBridgeCoordinator {
 
     @discardableResult
     func clearMarkedTextIfComposing(for controller: VoiceMoreIMKController) -> Bool {
+        guard activeController === controller else { return false }
         guard !currentMarkedText.isEmpty else { return false }
         let cancelledSession = activeSessionID
         let text = currentMarkedText
@@ -422,6 +581,7 @@ final class IMEBridgeCoordinator {
             )
         }
         currentMarkedText = ""
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
         if let cancelledSession {
@@ -449,6 +609,7 @@ final class IMEBridgeCoordinator {
             endedSessions.markEnded(active)
         }
         currentMarkedText = ""
+        clientVerifiedLiveSubstring = false
         activeSessionID = nil
         lastAppliedSeq = -1
     }

@@ -1,4 +1,5 @@
 import CoreAudio
+import os
 import XCTest
 @testable import VoiceMore
 
@@ -3155,7 +3156,7 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: draft30,
             markedRange: NSRange(location: 33, length: 30),
-            supportsDocumentAccess: true,
+            clientVerifiedLiveSubstring: true,
             substringAtMarkedRange: draft30,
             substringBeforeCaret: nil
         ))
@@ -3163,34 +3164,85 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: draft30,
             markedRange: NSRange(location: 0, length: 30),
-            supportsDocumentAccess: true,
+            clientVerifiedLiveSubstring: true,
             substringAtMarkedRange: String(repeating: "测", count: 30),
             substringBeforeCaret: draft30
         ))
-        // Exact BaoCode crash state: cached markedRange={33, 30}, Flutter attributedSubstring=nil
+        // Exact BaoCode crash state: client previously verified live substring, now all probes return nil
         XCTAssertFalse(IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: draft30,
             markedRange: NSRange(location: 33, length: 30),
-            supportsDocumentAccess: true,
+            clientVerifiedLiveSubstring: true,
             substringAtMarkedRange: nil,
             substringBeforeCaret: nil
         ))
-        // Client replaced/edited the marked span behind IME's back -> rejected
+        // Client cleared ("") or replaced the marked span behind IME's back -> rejected
         XCTAssertFalse(IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: draft30,
             markedRange: NSRange(location: 33, length: 30),
-            supportsDocumentAccess: true,
+            clientVerifiedLiveSubstring: true,
+            substringAtMarkedRange: "",
+            substringBeforeCaret: nil
+        ))
+        XCTAssertFalse(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 33, length: 30),
+            clientVerifiedLiveSubstring: true,
             substringAtMarkedRange: "已修改",
             substringBeforeCaret: "已修改"
         ))
-        // Non-TSMDocumentAccess legacy client with valid markedRange stays allowed
+        // Chromium/Electron/Monaco/Google Docs virtualized editor that never exposed attributedSubstring
+        // stays allowed when markedRange is live and probes return nil.
         XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
             expectedMarkedText: draft30,
             markedRange: NSRange(location: 0, length: 30),
-            supportsDocumentAccess: false,
+            clientVerifiedLiveSubstring: false,
             substringAtMarkedRange: nil,
             substringBeforeCaret: nil
         ))
+        // Chromium long-text cached window returning only a tail slice before caret stays allowed.
+        let longDraft = "今天下午我们主要同步一下项目的发布节奏和自动化测试进度以及线上监控方案"
+        let tailSlice = String(longDraft.suffix(10))
+        XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: longDraft,
+            markedRange: NSRange(location: 0, length: (longDraft as NSString).length),
+            clientVerifiedLiveSubstring: true,
+            substringAtMarkedRange: nil,
+            substringBeforeCaret: nil,
+            tailSubstringBeforeCaret: tailSlice
+        ))
+        // Single-line newline folding, HTML contenteditable NBSP, and maxLength prefix truncation all match.
+        XCTAssertTrue(IMEBridge.matchesClientMarkedSubstring(expected: "第一行\n第二行", actual: "第一行 第二行"))
+        XCTAssertTrue(IMEBridge.matchesClientMarkedSubstring(expected: "第一行\r\n第二行", actual: "第一行第二行"))
+        XCTAssertTrue(IMEBridge.matchesClientMarkedSubstring(expected: "hello world", actual: "hello\u{00A0}world"))
+        XCTAssertTrue(IMEBridge.matchesClientMarkedSubstring(expected: "今天下午三点开会", actual: "今天下午"))
+        XCTAssertFalse(IMEBridge.matchesClientMarkedSubstring(expected: "今天下午三点开会", actual: "今"))
+        XCTAssertFalse(IMEBridge.matchesClientMarkedSubstring(expected: "今天下午三点开会", actual: "完全无关"))
+        XCTAssertFalse(IMEBridge.matchesClientMarkedSubstring(expected: "今天下午三点开会", actual: ""))
+
+        // Target bundle ID guard blocks cross-app Cmd+Tab writes while allowing empty/unsigned test clients.
+        XCTAssertTrue(IMEBridge.matchesClientBundle(expectedTargetBundleID: "dev.baocode.desktop", clientBundleID: "dev.baocode.desktop"))
+        XCTAssertFalse(IMEBridge.matchesClientBundle(expectedTargetBundleID: "dev.baocode.desktop", clientBundleID: "com.apple.Notes"))
+        XCTAssertTrue(IMEBridge.matchesClientBundle(expectedTargetBundleID: "dev.baocode.desktop", clientBundleID: ""))
+        XCTAssertTrue(IMEBridge.matchesClientBundle(expectedTargetBundleID: "", clientBundleID: "com.apple.Notes"))
+
+        // Pre-existing keyboard IME marked range parsing validates bounds and rejects sentinels.
+        XCTAssertEqual(
+            IMEBridge.parsePreexistingMarkedRange(from: [
+                IMEBridge.Key.preexistingMarkedLocation: 0,
+                IMEBridge.Key.preexistingMarkedLength: 6
+            ]),
+            NSRange(location: 0, length: 6)
+        )
+        XCTAssertNil(IMEBridge.parsePreexistingMarkedRange(from: [
+            IMEBridge.Key.preexistingMarkedLocation: 0,
+            IMEBridge.Key.preexistingMarkedLength: 0
+        ]))
+        XCTAssertNil(IMEBridge.parsePreexistingMarkedRange(from: [
+            IMEBridge.Key.preexistingMarkedLocation: NSNotFound,
+            IMEBridge.Key.preexistingMarkedLength: 6
+        ]))
+        XCTAssertNil(IMEBridge.parsePreexistingMarkedRange(from: [:]))
 
         // Committing over a prior local marked draft requires a live client markedRange;
         // single-shot commit without prior marked text remains allowed.
@@ -3229,24 +3281,43 @@ final class VoiceMoreTests: XCTestCase {
     }
 
     func testMarkedDraftKeyGatePolicyAndFIFOKeyOrdering() {
-        // Editing, navigation, Return, Shift+Return, and Cmd+Return buffer; system Cmd/Ctrl shortcuts pass through.
+        // Editing, navigation, Return, editing Cmd shortcuts, and Cocoa Emacs Ctrl shortcuts buffer.
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: []))
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 76, flags: []))
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskShift))
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskAlternate))
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskCommand))
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 76, flags: .maskCommand))
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 0, flags: .maskCommand))   // Cmd+A
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 6, flags: .maskCommand))   // Cmd+Z
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 7, flags: .maskCommand))   // Cmd+X
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 8, flags: .maskCommand))   // Cmd+C
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 9, flags: .maskCommand))   // Cmd+V
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 51, flags: .maskCommand))  // Cmd+Backspace
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 117, flags: .maskCommand)) // Cmd+ForwardDelete
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 123, flags: .maskCommand)) // Cmd+Left
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 0, flags: .maskControl))   // Ctrl+A
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 14, flags: .maskControl))  // Ctrl+E
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 40, flags: .maskControl))  // Ctrl+K
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 4, flags: .maskControl))   // Ctrl+H
+        XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 13, flags: .maskControl))  // Ctrl+W
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 51, flags: [])) // Backspace
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 53, flags: [])) // Esc
         XCTAssertTrue(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 0, flags: []))  // 'a'
 
+        // System / app / Space / window-manager shortcuts always pass through immediately.
         XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 48, flags: .maskCommand)) // Cmd+Tab
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 50, flags: .maskCommand)) // Cmd+`
         XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 12, flags: .maskCommand)) // Cmd+Q
         XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 4, flags: .maskCommand))  // Cmd+H
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 46, flags: .maskCommand)) // Cmd+M
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 13, flags: .maskCommand)) // Cmd+W
         XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 49, flags: .maskCommand)) // Cmd+Space
-        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 8, flags: .maskCommand))  // Cmd+C
         XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 36, flags: .maskControl)) // Ctrl+Return
-        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 123, flags: .maskControl)) // Ctrl+Left
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 49, flags: .maskControl)) // Ctrl+Space
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 123, flags: .maskControl)) // Ctrl+Left (Spaces)
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 3, flags: [.maskCommand, .maskControl])) // Ctrl+Cmd+F
+        XCTAssertFalse(MarkedDraftKeyGate<String>.shouldBufferKeyDown(keyCode: 0, flags: [.maskControl, .maskAlternate])) // Ctrl+Opt+A
 
         // FIFO ordering across rapid keyDown + keyUp + unrelated pre-existing keyUp passthrough.
         var gate = MarkedDraftKeyGate<String>()
@@ -3300,6 +3371,29 @@ final class VoiceMoreTests: XCTestCase {
         )
         XCTAssertFalse(gate.isDraining)
 
+        // Esc with consumeWithoutReplay commits the draft without replaying Esc to the target app,
+        // while still ordering any follow-up key typed during the drain window after the commit.
+        gate.setArmed(true)
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 53, flags: [], isActiveTap: true, isAutorepeat: false, consumeWithoutReplay: true) { "esc:down" },
+            .bufferAndTriggerCommit
+        )
+        XCTAssertTrue(gate.isDraining)
+        XCTAssertFalse(gate.handleKeyUp(keyCode: 53, isActiveTap: true) { "esc:up" })
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 36, flags: [], isActiveTap: true, isAutorepeat: false) { "enter:down" },
+            .bufferWhileDraining
+        )
+        XCTAssertEqual(gate.drainBufferedEvents(), ["enter:down"])
+
+        // Listen-only tap cannot consume Esc and falls back to notifyWithoutBuffering.
+        gate.setArmed(true)
+        XCTAssertEqual(
+            gate.handleKeyDown(keyCode: 53, flags: [], isActiveTap: false, isAutorepeat: false, consumeWithoutReplay: true) { "esc:down" },
+            .notifyWithoutBuffering
+        )
+        XCTAssertFalse(gate.isDraining)
+
         // Buffer respects maxBufferedEvents cap.
         gate.setArmed(true)
         _ = gate.handleKeyDown(keyCode: 0, flags: [], isActiveTap: true, isAutorepeat: false) { "e0" }
@@ -3317,19 +3411,41 @@ final class VoiceMoreTests: XCTestCase {
     }
 
     func testHotkeyMonitorMarkedDraftKeyGateDefaultsOffAndTogglesCleanly() {
+        let currentFrontPID = OSAllocatedUnfairLock<pid_t>(initialState: 4242)
         let monitor = HotkeyMonitor(
             activationMode: .holdAndDoubleTapLock,
             dictationShortcuts: [.leftFn],
             translationShortcuts: [.fnLeftShift],
             onEvent: { _ in },
             onUserKeyDown: {},
-            onMarkedDraftKeyBuffered: {}
+            onMarkedDraftKeyBuffered: {},
+            isTargetFrontmost: { expected in
+                currentFrontPID.withLock { $0 == expected }
+            }
         )
         XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
-        monitor.setMarkedDraftKeyGateArmed(true)
+        monitor.setMarkedDraftKeyGateArmed(true, targetPID: 4242)
         XCTAssertTrue(monitor.isMarkedDraftKeyGateArmed)
+        XCTAssertTrue(monitor.shouldReplayEvents(forTargetPID: 4242))
+        XCTAssertTrue(monitor.shouldReplayEvents(forTargetPID: 0))
+
+        // Focus switch blocks watchdog/teardown replay into the newly focused app.
+        currentFrontPID.withLock { $0 = 9999 }
+        XCTAssertFalse(monitor.shouldReplayEvents(forTargetPID: 4242))
+
         monitor.setMarkedDraftKeyGateArmed(false)
         XCTAssertFalse(monitor.isMarkedDraftKeyGateArmed)
         monitor.flushBufferedKeyEvents(replay: false)
+    }
+
+    func testAppStateAllowsInterruptingIntervenedRewriteForImmediateNextRecording() {
+        XCTAssertFalse(AppState.canInterruptPhaseForNewRecording(.recording(locked: false), hasUserIntervenedOnPendingDraft: true))
+        XCTAssertFalse(AppState.canInterruptPhaseForNewRecording(.recording(locked: true), hasUserIntervenedOnPendingDraft: true))
+        XCTAssertFalse(AppState.canInterruptPhaseForNewRecording(.transcribing, hasUserIntervenedOnPendingDraft: false))
+        XCTAssertFalse(AppState.canInterruptPhaseForNewRecording(.rewriting, hasUserIntervenedOnPendingDraft: false))
+        XCTAssertTrue(AppState.canInterruptPhaseForNewRecording(.transcribing, hasUserIntervenedOnPendingDraft: true))
+        XCTAssertTrue(AppState.canInterruptPhaseForNewRecording(.rewriting, hasUserIntervenedOnPendingDraft: true))
+        XCTAssertTrue(AppState.canInterruptPhaseForNewRecording(.idle, hasUserIntervenedOnPendingDraft: false))
+        XCTAssertTrue(AppState.canInterruptPhaseForNewRecording(.keptRaw(final: "polished"), hasUserIntervenedOnPendingDraft: false))
     }
 }

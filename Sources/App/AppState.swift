@@ -2,6 +2,7 @@ import AppKit
 import CoreAudio
 import Foundation
 import Observation
+import os
 import OSLog
 
 private let appLogger = Logger(subsystem: "com.voicemore.app", category: "Pipeline")
@@ -276,7 +277,11 @@ final class AppState {
     private var onboardingModelTask: Task<Void, Never>?
     private var permissionTimer: Timer?
     private var appActiveObserver: NSObjectProtocol?
+    private var workspaceActivateObserver: NSObjectProtocol?
+    private let latestFrontmostPID = OSAllocatedUnfairLock<pid_t>(initialState: 0)
     private var streamingTask: Task<Void, Never>?
+    private var pendingCommitTask: Task<Void, Never>?
+    private var commitGeneration: UInt64 = 0
     private var activeStreamingSessionID: UUID?
     private var streamingLoopRunning: Bool = false
     private var usingStreamingForCurrentRecording: Bool = false
@@ -303,11 +308,21 @@ final class AppState {
     private var hintedSecureInputOwnerPIDs: Set<pid_t> = []
 
     private func updateUserKeyDownObservation() {
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        latestFrontmostPID.withLock { $0 = frontPID }
         let observing = liveDraftSession != nil || pendingRewriteDraftSession != nil
-        let hasMarkedDraft = (liveDraftSession?.hasActiveMarkedDraft == true)
-            || (pendingRewriteDraftSession?.hasActiveMarkedDraft == true)
+        let armedSession: LiveDraftSession? = if pendingRewriteDraftSession?.hasActiveMarkedDraft == true {
+            pendingRewriteDraftSession
+        } else if liveDraftSession?.hasActiveMarkedDraft == true {
+            liveDraftSession
+        } else {
+            nil
+        }
         hotkeyMonitor?.setObserveUserKeyDown(observing)
-        hotkeyMonitor?.setMarkedDraftKeyGateArmed(hasMarkedDraft)
+        hotkeyMonitor?.setMarkedDraftKeyGateArmed(
+            armedSession != nil,
+            targetPID: armedSession?.targetPID ?? 0
+        )
     }
 
     private func handleUserTypedDuringDraft(hasBufferedEvents: Bool = false) {
@@ -398,6 +413,18 @@ final class AppState {
             if settings.enableLiveCursorDraft {
                 imeStatus = InputSourceSwitcher.status()
                 InputSourceSwitcher.warmUpIMEIfInstalled()
+            }
+            latestFrontmostPID.withLock {
+                $0 = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+            }
+            workspaceActivateObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [frontPIDLock = latestFrontmostPID] note in
+                if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                    frontPIDLock.withLock { $0 = app.processIdentifier }
+                }
             }
             setupHotkeyMonitor()
             appActiveObserver = NotificationCenter.default.addObserver(
@@ -768,6 +795,10 @@ final class AppState {
                 Task { @MainActor in
                     self?.handleUserTypedDuringDraft(hasBufferedEvents: true)
                 }
+            },
+            isTargetFrontmost: { [frontPIDLock = latestFrontmostPID] expectedPID in
+                guard expectedPID > 0 else { return true }
+                return frontPIDLock.withLock { $0 == expectedPID }
             }
         )
         self.hotkeyMonitor = monitor
@@ -1488,16 +1519,51 @@ final class AppState {
         capsuleController.show()
     }
 
-    func beginRecording(mode: HotkeyMode = .dictation, locked: Bool) {
+    /// Pure policy deciding whether pressing the dictation hotkey can start a new recording
+    /// immediately. Once the user already intervened in a post-release rewrite (e.g. pressed Enter
+    /// early to send the draft), starting the next dictation supersedes the abandoned rewrite
+    /// instead of blocking until the unused LLM response finishes.
+    nonisolated static func canInterruptPhaseForNewRecording(
+        _ phase: PipelinePhase,
+        hasUserIntervenedOnPendingDraft: Bool
+    ) -> Bool {
         switch phase {
-        case .recording, .transcribing, .rewriting:
+        case .recording:
+            false
+        case .transcribing, .rewriting:
+            hasUserIntervenedOnPendingDraft
+        default:
+            true
+        }
+    }
+
+    private func cancelSupersededCommitTask() {
+        commitGeneration &+= 1
+        pendingCommitTask?.cancel()
+        pendingCommitTask = nil
+        pendingRewriteDraftSession = nil
+        if let leftoverStreamingID = activeStreamingSessionID {
+            activeStreamingSessionID = nil
+            Task { await asrEngine.cancelStreamingSession(id: leftoverStreamingID) }
+        }
+    }
+
+    func beginRecording(mode: HotkeyMode = .dictation, locked: Bool) {
+        let userIntervened = pendingRewriteDraftSession?.hasUserIntervened == true
+        guard Self.canInterruptPhaseForNewRecording(
+            phase,
+            hasUserIntervenedOnPendingDraft: userIntervened
+        ) else {
             if case .recording = phase {
                 return
             }
             hotkeyMonitor?.notifyRecordingEndedExternally()
             return
-        default:
-            break
+        }
+        if case .transcribing = phase {
+            cancelSupersededCommitTask()
+        } else if case .rewriting = phase {
+            cancelSupersededCommitTask()
         }
 
         stopMicrophoneTest(rewarmIdleEngine: false)
@@ -1750,6 +1816,9 @@ final class AppState {
 
         let dictionarySnapshot = dictionaryEntries
         let settingsSnapshot = settings
+        commitGeneration &+= 1
+        let generation = commitGeneration
+        pendingCommitTask?.cancel()
 
         if useStreaming {
             asrEngine.markReleasePending()
@@ -1759,15 +1828,20 @@ final class AppState {
             pendingRewriteDraftSession = activeDraft
             activeDraft?.armRewriteGuard()
 
-            Task { [weak self] in
+            pendingCommitTask = Task { [weak self] in
                 guard let self else { return }
                 await self.audioRecorder.waitForTailDrain()
+                guard !Task.isCancelled, self.commitGeneration == generation else { return }
                 let (remainingSamples, allSamples, totalDuration) = self.audioRecorder.stopAndDrainRemaining()
                 await activeStreamingTask?.value
+                guard !Task.isCancelled, self.commitGeneration == generation else { return }
 
                 guard totalDuration >= 0.25 else {
                     if self.pendingRewriteDraftSession === activeDraft {
                         self.pendingRewriteDraftSession = nil
+                    }
+                    if self.commitGeneration == generation {
+                        self.pendingCommitTask = nil
                     }
                     await activeDraft?.cancel()
                     let sidToCancel = self.activeStreamingSessionID ?? sessionIDToCancel
@@ -1775,6 +1849,7 @@ final class AppState {
                     if let sidToCancel {
                         await self.asrEngine.cancelStreamingSession(id: sidToCancel)
                     }
+                    guard !Task.isCancelled, self.commitGeneration == generation else { return }
                     if self.selectionEditSession != nil {
                         self.phase = .selectionPreview
                         self.capsuleController.show()
@@ -1786,6 +1861,7 @@ final class AppState {
 
                 do {
                     let hasSession = await self.asrEngine.hasActiveStreamingSession
+                    guard !Task.isCancelled, self.commitGeneration == generation else { return }
                     let asr: ASRResult
                     if !self.streamingFailedForCurrentRecording && hasSession {
                         asr = try await self.asrEngine.finishStreamingSession(
@@ -1808,6 +1884,7 @@ final class AppState {
                             normalizeAudio: !settingsSnapshot.enableWhisperMode
                         )
                     }
+                    guard !Task.isCancelled, self.commitGeneration == generation else { return }
                     self.activeStreamingSessionID = nil
                     await self.finishAfterASR(
                         asr: asr,
@@ -1817,12 +1894,17 @@ final class AppState {
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
                         draftSession: activeDraft,
-                        earlyDraftUnavailableReason: earlyUnavailableReason
+                        earlyDraftUnavailableReason: earlyUnavailableReason,
+                        generation: generation
                     )
                 } catch {
+                    if Task.isCancelled || self.commitGeneration != generation {
+                        return
+                    }
                     if self.pendingRewriteDraftSession === activeDraft {
                         self.pendingRewriteDraftSession = nil
                     }
+                    self.pendingCommitTask = nil
                     await activeDraft?.cancel()
                     self.handleASRFailure(
                         error: error,
@@ -1840,15 +1922,20 @@ final class AppState {
             pendingRewriteDraftSession = activeDraft
             activeDraft?.armRewriteGuard()
 
-            Task { [weak self] in
+            pendingCommitTask = Task { [weak self] in
                 guard let self else { return }
                 await self.audioRecorder.waitForTailDrain()
+                guard !Task.isCancelled, self.commitGeneration == generation else { return }
                 let recorded = self.audioRecorder.stop()
                 guard recorded.durationSeconds >= 0.25, !recorded.samples.isEmpty else {
                     if self.pendingRewriteDraftSession === activeDraft {
                         self.pendingRewriteDraftSession = nil
                     }
+                    if self.commitGeneration == generation {
+                        self.pendingCommitTask = nil
+                    }
                     await activeDraft?.cancel()
+                    guard !Task.isCancelled, self.commitGeneration == generation else { return }
                     if self.selectionEditSession != nil {
                         self.phase = .selectionPreview
                         self.capsuleController.show()
@@ -1868,6 +1955,7 @@ final class AppState {
                         omlxBaseURL: settingsSnapshot.omlxBaseURL,
                         normalizeAudio: !settingsSnapshot.enableWhisperMode
                     )
+                    guard !Task.isCancelled, self.commitGeneration == generation else { return }
                     self.asrLoaded = true
                     await self.finishAfterASR(
                         asr: asr,
@@ -1877,12 +1965,17 @@ final class AppState {
                         dictionarySnapshot: dictionarySnapshot,
                         settingsSnapshot: settingsSnapshot,
                         draftSession: activeDraft,
-                        earlyDraftUnavailableReason: earlyUnavailableReason
+                        earlyDraftUnavailableReason: earlyUnavailableReason,
+                        generation: generation
                     )
                 } catch {
+                    if Task.isCancelled || self.commitGeneration != generation {
+                        return
+                    }
                     if self.pendingRewriteDraftSession === activeDraft {
                         self.pendingRewriteDraftSession = nil
                     }
+                    self.pendingCommitTask = nil
                     await activeDraft?.cancel()
                     self.handleASRFailure(
                         error: error,
@@ -1937,17 +2030,23 @@ final class AppState {
         dictionarySnapshot: [DictionaryEntry],
         settingsSnapshot: AppSettings,
         draftSession: LiveDraftSession?,
-        earlyDraftUnavailableReason: IMELiveBridge.UnavailableReason? = nil
+        earlyDraftUnavailableReason: IMELiveBridge.UnavailableReason? = nil,
+        generation: UInt64
     ) async {
+        guard !Task.isCancelled, commitGeneration == generation else { return }
         pendingRewriteDraftSession = draftSession
         defer {
             if pendingRewriteDraftSession === draftSession {
                 pendingRewriteDraftSession = nil
             }
+            if commitGeneration == generation {
+                pendingCommitTask = nil
+            }
         }
 
         guard !asr.text.isEmpty else {
             await draftSession?.cancel()
+            guard !Task.isCancelled, commitGeneration == generation else { return }
             if selectionEditSession != nil {
                 phase = .selectionPreview
                 capsuleController.show()
@@ -1965,9 +2064,14 @@ final class AppState {
             ? (effectiveContext.translationTargetLanguage?.code ?? "")
             : ""
 
+        let shouldRunLLM = settingsSnapshot.enableLLMRewrite
+            || effectiveContext.effectiveMode == .translation
+            || effectiveContext.effectiveMode == .selectionEdit
+
         livePreviewText = asr.text
-        if let draftSession, draftSession.insertedText != asr.text {
+        if shouldRunLLM, let draftSession, draftSession.insertedText != asr.text {
             let applied = await draftSession.apply(targetText: asr.text)
+            guard !Task.isCancelled, commitGeneration == generation else { return }
             if applied {
                 isLiveCursorDraftActive = true
             } else if !draftSession.isIMEAvailable {
@@ -1978,10 +2082,6 @@ final class AppState {
         var finalText = asr.text
         var llmMs = 0
         var polishError: Error?
-
-        let shouldRunLLM = settingsSnapshot.enableLLMRewrite
-            || effectiveContext.effectiveMode == .translation
-            || effectiveContext.effectiveMode == .selectionEdit
 
         if shouldRunLLM {
             phase = .rewriting
@@ -2005,6 +2105,24 @@ final class AppState {
                     modelID: settingsSnapshot.omlxLLMModelID,
                     omlxBaseURL: settingsSnapshot.omlxBaseURL
                 )
+                if Task.isCancelled || commitGeneration != generation {
+                    if effectiveContext.effectiveMode == .dictation {
+                        persistHistoryRecord(
+                            appName: effectiveContext.appName,
+                            bundleID: effectiveContext.bundleID,
+                            mode: .dictation,
+                            rawTranscript: asr.text,
+                            finalText: asr.text,
+                            selectedText: effectiveContext.selectedText,
+                            asrMs: asr.tailElapsedMs,
+                            llmMs: 0,
+                            audioDuration: audioDuration,
+                            targetLanguage: targetLangCode,
+                            samples: recordedSamples
+                        )
+                    }
+                    return
+                }
                 llmLoaded = true
                 llmMs = llm.elapsedMs
                 if llm.wasTruncated {
@@ -2031,6 +2149,24 @@ final class AppState {
                     finalText = llm.text
                 }
             } catch {
+                if Task.isCancelled || commitGeneration != generation {
+                    if effectiveContext.effectiveMode == .dictation {
+                        persistHistoryRecord(
+                            appName: effectiveContext.appName,
+                            bundleID: effectiveContext.bundleID,
+                            mode: .dictation,
+                            rawTranscript: asr.text,
+                            finalText: asr.text,
+                            selectedText: effectiveContext.selectedText,
+                            asrMs: asr.tailElapsedMs,
+                            llmMs: 0,
+                            audioDuration: audioDuration,
+                            targetLanguage: targetLangCode,
+                            samples: recordedSamples
+                        )
+                    }
+                    return
+                }
                 if case OMLXError.serverUnreachable = error {
                     omlxConnected = false
                 }
@@ -2066,6 +2202,8 @@ final class AppState {
                 finalText = asr.text
             }
         }
+
+        guard !Task.isCancelled, commitGeneration == generation else { return }
 
         // Multi-turn Selection Voice Edit preview card
         if effectiveContext.effectiveMode == .selectionEdit {
@@ -2103,6 +2241,22 @@ final class AppState {
 
         if let draftSession {
             let committedInPlace = await draftSession.commit(finalText: finalText)
+            if Task.isCancelled || commitGeneration != generation {
+                persistHistoryRecord(
+                    appName: effectiveContext.appName,
+                    bundleID: effectiveContext.bundleID,
+                    mode: effectiveContext.effectiveMode,
+                    rawTranscript: asr.text,
+                    finalText: finalText,
+                    selectedText: effectiveContext.selectedText,
+                    asrMs: asr.tailElapsedMs,
+                    llmMs: llmMs,
+                    audioDuration: audioDuration,
+                    targetLanguage: targetLangCode,
+                    samples: recordedSamples
+                )
+                return
+            }
             let outcome = LiveDraftSession.resolveCommitOutcome(
                 committedInPlace: committedInPlace,
                 hasUserIntervened: draftSession.hasUserIntervened,

@@ -126,7 +126,8 @@ final class LiveDraftSession {
 
         let bridge = IMELiveBridge(
             targetPID: app.processIdentifier,
-            targetBundleID: context.bundleID
+            targetBundleID: context.bundleID,
+            preexistingMarkedRange: context.preexistingMarkedRange
         ) { [weak self] in
             self?.handleRemoteIMEInterrupted()
         }
