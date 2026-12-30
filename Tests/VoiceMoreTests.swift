@@ -3138,12 +3138,59 @@ final class VoiceMoreTests: XCTestCase {
     }
 
     func testIMEBridgeMarkedRangeValidationAndEndedSessionTracker() {
-        // AppKit empty ({NSNotFound, 0}) and Flutter post-EndComposing empty ({0, 0}) must both be rejected
+        // AppKit empty ({NSNotFound, 0}), HIToolbox 32-bit sentinel ({0x7fffffff, 0}),
+        // and Flutter post-EndComposing empty ({0, 0}) must all be rejected.
         XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: NSNotFound, length: 0)))
         XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: NSNotFound, length: 5)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: Int(Int32.max), length: 0)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: Int(Int32.max), length: 30)))
+        XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: 0, length: Int(Int32.max))))
         XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: 0, length: 0)))
         XCTAssertFalse(IMEBridge.hasLiveMarkedRange(NSRange(location: 33, length: 0)))
         XCTAssertTrue(IMEBridge.hasLiveMarkedRange(NSRange(location: 33, length: 30)))
+
+        // Live document cross-check catches stale IMKInputSession._markedRange cache when Flutter
+        // ended composing / corrupted TextInputModel (textLen=33, sel=63, substring=nil).
+        let draft30 = String(repeating: "汉", count: 30)
+        XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 33, length: 30),
+            supportsDocumentAccess: true,
+            substringAtMarkedRange: draft30,
+            substringBeforeCaret: nil
+        ))
+        // Matches via caret-relative probe even if IMKInputSession._markedRange reports relative {0, 30}
+        XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 0, length: 30),
+            supportsDocumentAccess: true,
+            substringAtMarkedRange: String(repeating: "测", count: 30),
+            substringBeforeCaret: draft30
+        ))
+        // Exact BaoCode crash state: cached markedRange={33, 30}, Flutter attributedSubstring=nil
+        XCTAssertFalse(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 33, length: 30),
+            supportsDocumentAccess: true,
+            substringAtMarkedRange: nil,
+            substringBeforeCaret: nil
+        ))
+        // Client replaced/edited the marked span behind IME's back -> rejected
+        XCTAssertFalse(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 33, length: 30),
+            supportsDocumentAccess: true,
+            substringAtMarkedRange: "已修改",
+            substringBeforeCaret: "已修改"
+        ))
+        // Non-TSMDocumentAccess legacy client with valid markedRange stays allowed
+        XCTAssertTrue(IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: draft30,
+            markedRange: NSRange(location: 0, length: 30),
+            supportsDocumentAccess: false,
+            substringAtMarkedRange: nil,
+            substringBeforeCaret: nil
+        ))
 
         // Committing over a prior local marked draft requires a live client markedRange;
         // single-shot commit without prior marked text remains allowed.

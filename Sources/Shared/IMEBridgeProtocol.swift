@@ -39,11 +39,19 @@ enum IMEBridge {
         static let hostPID = "hostPID"
     }
 
-    /// Returns true only when the client reports a live, non-empty marked range.
-    /// Checking both `location != NSNotFound` and `length > 0` handles both AppKit clients
-    /// (`{NSNotFound, 0}`) and cross-platform clients like Flutter (`{0, 0}` when not composing).
+    /// HIToolbox's `IMKInputSession_Modern` maps 64-bit `NSNotFound` to 32-bit `0x7fffffff`
+    /// (`Int32.max`) across XPC replies; treat both as invalid/not-found sentinels.
+    nonisolated static func isInvalidIMKIndex(_ value: Int) -> Bool {
+        value == NSNotFound || value == Int(Int32.max) || value < 0
+    }
+
+    /// Returns true only when `range` represents a live, non-empty IMK range.
+    /// Handles AppKit (`{NSNotFound, 0}`), HIToolbox 32-bit sentinel (`{0x7fffffff, ...}`),
+    /// and Flutter (`{0, 0}` when not composing).
     nonisolated static func hasLiveMarkedRange(_ range: NSRange) -> Bool {
-        range.location != NSNotFound && range.length > 0
+        !isInvalidIMKIndex(range.location)
+            && !isInvalidIMKIndex(range.length)
+            && range.length > 0
     }
 
     /// When VoiceMoreIME previously inserted marked text, committing is safe only while the client
@@ -54,6 +62,40 @@ enum IMEBridge {
         clientMarkedRange: NSRange
     ) -> Bool {
         hadLocalMarkedText ? hasLiveMarkedRange(clientMarkedRange) : true
+    }
+
+    /// Cross-checks live `IMKTextInput` queries (`markedRange` and `attributedSubstring`) because
+    /// HIToolbox's `IMKInputSession_Modern.markedRange()` reads a cached ivar without querying the
+    /// client's `NSTextInputClient.markedRange()`, and `client.length()` returns `0` on clients
+    /// like Flutter that do not implement optional document-length accessors.
+    /// Verifying the live substring detects cleared/modified drafts AND Flutter's
+    /// `TextInputModel::SetText` corruption (`selection_.base_ > text_.size()`, where Flutter's
+    /// `attributedSubstringForProposedRange:` returns `nil` because `range.location >= text.length`).
+    nonisolated static func isClientMarkedDraftSafeToCommit(
+        expectedMarkedText: String,
+        markedRange: NSRange,
+        supportsDocumentAccess: Bool,
+        substringAtMarkedRange: String?,
+        substringBeforeCaret: String?
+    ) -> Bool {
+        guard !expectedMarkedText.isEmpty else { return true }
+        guard hasLiveMarkedRange(markedRange) else { return false }
+
+        if let sub = substringAtMarkedRange, sub == expectedMarkedText {
+            return true
+        }
+        if let beforeCaret = substringBeforeCaret, beforeCaret == expectedMarkedText {
+            return true
+        }
+
+        // If the client returned non-nil text that doesn't match, or supports TSMDocumentAccess
+        // and returned nil for the expected marked range (e.g. Flutter's attributedSubstring
+        // returns nil when range.location >= text_.size()), the marked draft is no longer live.
+        if substringAtMarkedRange != nil || substringBeforeCaret != nil || supportsDocumentAccess {
+            return false
+        }
+
+        return true
     }
 }
 

@@ -120,17 +120,62 @@ final class IMEBridgeCoordinator {
         )
     }
 
-    /// Commits `currentMarkedText` ONLY if the client still reports a live non-empty `markedRange`.
+    /// Verifies that the client still holds `expectedText` as a live marked draft using both
+    /// `markedRange()` and live `attributedSubstring(from:)` queries so stale
+    /// `IMKInputSession._markedRange` caches never trigger out-of-range inserts or duplicate text.
+    private func isClientMarkedDraftSafeToCommit(
+        _ client: any IMKTextInput,
+        expectedText: String
+    ) -> Bool {
+        guard !expectedText.isEmpty else { return true }
+        let marked = client.markedRange()
+        guard IMEBridge.hasLiveMarkedRange(marked) else {
+            imeLogger.notice(
+                "Marked draft check failed: markedRange empty (loc=\(marked.location) len=\(marked.length))"
+            )
+            return false
+        }
+
+        let subAtMarked = client.attributedSubstring(from: marked)?.string
+        if subAtMarked == expectedText {
+            return true
+        }
+
+        let selected = client.selectedRange()
+        let supportsDocAccess = client.supportsProperty(TSMDocumentPropertyTag(kTSMDocumentSupportDocumentAccessPropertyTag))
+            || !IMEBridge.isInvalidIMKIndex(selected.location)
+
+        let expectedUTF16Len = (expectedText as NSString).length
+        var subBeforeCaret: String?
+        if !IMEBridge.isInvalidIMKIndex(selected.location), selected.location >= expectedUTF16Len {
+            let caretRange = NSRange(location: selected.location - expectedUTF16Len, length: expectedUTF16Len)
+            if caretRange != marked {
+                subBeforeCaret = client.attributedSubstring(from: caretRange)?.string
+            }
+        }
+
+        let safe = IMEBridge.isClientMarkedDraftSafeToCommit(
+            expectedMarkedText: expectedText,
+            markedRange: marked,
+            supportsDocumentAccess: supportsDocAccess,
+            substringAtMarkedRange: subAtMarked,
+            substringBeforeCaret: subBeforeCaret
+        )
+        if !safe {
+            imeLogger.notice(
+                "Marked draft check rejected stale/corrupted client state: marked=(\(marked.location),\(marked.length)) sel=(\(selected.location),\(selected.length)) docAccess=\(supportsDocAccess)"
+            )
+        }
+        return safe
+    }
+
+    /// Commits `currentMarkedText` ONLY if the client still holds a consistent live marked draft.
     private func commitCurrentMarkedTextIfLive(for controller: VoiceMoreIMKController) {
         guard !currentMarkedText.isEmpty else { return }
         let text = currentMarkedText
         currentMarkedText = ""
         guard let textClient = controller.client() else { return }
-        let liveRange = textClient.markedRange()
-        guard IMEBridge.hasLiveMarkedRange(liveRange) else {
-            imeLogger.notice(
-                "Skipped commitComposition insertText: client markedRange already empty (loc=\(liveRange.location) len=\(liveRange.length))"
-            )
+        guard isClientMarkedDraftSafeToCommit(textClient, expectedText: text) else {
             return
         }
         textClient.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
@@ -287,11 +332,7 @@ final class IMEBridgeCoordinator {
 
         let hadLocalMarked = !currentMarkedText.isEmpty
         if hadLocalMarked {
-            let liveRange = client.markedRange()
-            guard IMEBridge.shouldInsertCommit(hadLocalMarkedText: true, clientMarkedRange: liveRange) else {
-                imeLogger.notice(
-                    "handleCommit rejected: client markedRange already cleared (loc=\(liveRange.location) len=\(liveRange.length))"
-                )
+            guard isClientMarkedDraftSafeToCommit(client, expectedText: currentMarkedText) else {
                 endedSessions.markEnded(sessionID)
                 currentMarkedText = ""
                 activeSessionID = nil
@@ -345,11 +386,7 @@ final class IMEBridgeCoordinator {
             return
         }
 
-        let liveRange = client.markedRange()
-        guard IMEBridge.hasLiveMarkedRange(liveRange) else {
-            imeLogger.notice(
-                "handleCommitCurrent skipped insertText: client markedRange already empty (loc=\(liveRange.location) len=\(liveRange.length))"
-            )
+        guard isClientMarkedDraftSafeToCommit(client, expectedText: text) else {
             postAck(sessionID: sessionID, kind: "commitCurrent", ok: true)
             return
         }
@@ -375,8 +412,9 @@ final class IMEBridgeCoordinator {
     func clearMarkedTextIfComposing(for controller: VoiceMoreIMKController) -> Bool {
         guard !currentMarkedText.isEmpty else { return false }
         let cancelledSession = activeSessionID
+        let text = currentMarkedText
         if let client = controller.client() ?? activeController?.client(),
-           IMEBridge.hasLiveMarkedRange(client.markedRange()) {
+           isClientMarkedDraftSafeToCommit(client, expectedText: text) {
             client.setMarkedText(
                 "",
                 selectionRange: NSRange(location: 0, length: 0),
@@ -397,9 +435,10 @@ final class IMEBridgeCoordinator {
     }
 
     private func clearCurrentMarkedText() {
+        let text = currentMarkedText
         if let client = activeController?.client(),
-           !currentMarkedText.isEmpty,
-           IMEBridge.hasLiveMarkedRange(client.markedRange()) {
+           !text.isEmpty,
+           isClientMarkedDraftSafeToCommit(client, expectedText: text) {
             client.setMarkedText(
                 "",
                 selectionRange: NSRange(location: 0, length: 0),
