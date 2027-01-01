@@ -1,0 +1,165 @@
+<Page
+    x:Class="VoiceMore.App.Views.Settings.SettingsAudioPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+
+    <ScrollViewer
+        x:Name="PageScrollViewer"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        Padding="32,12,32,32">
+
+        <StackPanel
+            MaxWidth="{StaticResource SettingsMaxWidth}"
+            HorizontalAlignment="Stretch"
+            Spacing="4">
+
+            <!-- 1. 麦克风 -->
+            <toolkit:SettingsCard
+                Header="麦克风"
+                MinHeight="68"
+                CornerRadius="4"
+                Padding="16,11,16,11">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}" Width="20" Height="20" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ComboBox
+                    x:Name="MicrophoneComboBox"
+                    MinWidth="232"
+                    MaxWidth="320"
+                    Height="32"
+                    CornerRadius="4"
+                    AutomationProperties.Name="麦克风"
+                    SelectionChanged="OnMicrophoneSelectionChanged" />
+            </toolkit:SettingsCard>
+
+            <!-- 2. 输入电平 (44 vertical bars flexing across width + 测试/停止 button) -->
+            <Border
+                Style="{StaticResource SurfaceCardStyle}"
+                MinHeight="68"
+                Padding="16,11,16,11">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <PathIcon
+                        Grid.Column="0"
+                        Data="{helpers:FluentIconGeometry Key=Icon_pulse_20_regular}"
+                        Width="20"
+                        Height="20"
+                        Margin="2,0,0,0"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+
+                    <TextBlock
+                        Grid.Column="1"
+                        Text="输入电平"
+                        Style="{StaticResource BodyTextStyle}"
+                        VerticalAlignment="Center" />
+
+                    <Grid
+                        x:Name="LevelMeterGrid"
+                        Grid.Column="2"
+                        Height="32"
+                        Margin="8,0,8,0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw" />
+
+                    <Button
+                        x:Name="MicTestButton"
+                        Grid.Column="3"
+                        Content="测试"
+                        MinWidth="72"
+                        Height="32"
+                        CornerRadius="4"
+                        VerticalAlignment="Center"
+                        Click="OnMicTestButtonClick" />
+                </Grid>
+            </Border>
+
+            <!-- 3. 轻声模式 -->
+            <toolkit:SettingsCard
+                Header="轻声模式"
+                Description="安静环境下放大轻声说话"
+                MinHeight="68"
+                CornerRadius="4"
+                Padding="16,11,16,11">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_person_voice_20_regular}" Width="20" Height="20" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="WhisperStateText"
+                        Text="关"
+                        Style="{StaticResource BodyTextStyle}"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False" />
+                    <ToggleSwitch
+                        x:Name="WhisperToggle"
+                        OnContent="{x:Null}"
+                        OffContent="{x:Null}"
+                        MinWidth="0"
+                        Margin="0,0,-12,0"
+                        AutomationProperties.Name="轻声模式"
+                        Toggled="OnWhisperToggled" />
+                </StackPanel>
+            </toolkit:SettingsCard>
+
+            <!-- 4. 背景音 -->
+            <toolkit:SettingsCard
+                x:Name="BackgroundAudioCard"
+                Header="背景音"
+                Description="外放视频时去掉里面的人声，戴耳机时不处理"
+                MinHeight="68"
+                CornerRadius="4"
+                Padding="16,11,16,11">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_headphones_20_regular}" Width="20" Height="20" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ComboBox
+                    x:Name="BackgroundAudioComboBox"
+                    MinWidth="232"
+                    Height="32"
+                    CornerRadius="4"
+                    AutomationProperties.Name="背景音"
+                    SelectionChanged="OnBackgroundAudioSelectionChanged">
+                    <ComboBoxItem Content="消除外放回声（推荐）" Tag="hybridAEC" />
+                    <ComboBoxItem Content="不处理" Tag="raw" />
+                </ComboBox>
+            </toolkit:SettingsCard>
+
+            <!-- 5. 开始和结束时播放提示音 -->
+            <toolkit:SettingsCard
+                Header="开始和结束时播放提示音"
+                MinHeight="68"
+                CornerRadius="4"
+                Padding="16,11,16,11">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_speaker_2_20_regular}" Width="20" Height="20" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="InteractionSoundsStateText"
+                        Text="开"
+                        Style="{StaticResource BodyTextStyle}"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False" />
+                    <ToggleSwitch
+                        x:Name="InteractionSoundsToggle"
+                        OnContent="{x:Null}"
+                        OffContent="{x:Null}"
+                        MinWidth="0"
+                        Margin="0,0,-12,0"
+                        AutomationProperties.Name="提示音"
+                        Toggled="OnInteractionSoundsToggled" />
+                </StackPanel>
+            </toolkit:SettingsCard>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

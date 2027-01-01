@@ -1,0 +1,6 @@
+LIBRARY voicemore_aec3
+EXPORTS
+    voicemore_aec3_create
+    voicemore_aec3_destroy
+    voicemore_aec3_reset
+    voicemore_aec3_process_frame

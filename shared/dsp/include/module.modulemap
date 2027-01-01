@@ -1,0 +1,4 @@
+module VoiceMoreDSP {
+    header "voicemore_dsp.h"
+    export *
+}

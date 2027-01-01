@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "defaultCheckpointsSeconds": [2.0, 4.5, 8.0, 12.0],
+  "correctionExtractionCases": [
+    {
+      "name": "asciiSpacingAndCasing",
+      "inserted": "明天我们用 voice more 跑一下测试",
+      "fieldValueAfterEdit": "明天我们用 VoiceMore 跑一下测试",
+      "expected": [
+        { "spokenForm": "voice more", "writtenForm": "VoiceMore" }
+      ]
+    },
+    {
+      "name": "singleCharWrittenFormFiltered",
+      "inserted": "下午找王小名确认方案",
+      "fieldValueAfterEdit": "下午找王小明确认方案",
+      "expected": []
+    },
+    {
+      "name": "crossScriptCjkToAscii",
+      "inserted": "请部署到库伯内提斯集群。",
+      "fieldValueAfterEdit": "请部署到Kubernetes集群。",
+      "expected": [
+        { "spokenForm": "库伯内提斯", "writtenForm": "Kubernetes" }
+      ]
+    },
+    {
+      "name": "pureArabicDigitChangeIgnored",
+      "inserted": "周三下午30点开会",
+      "fieldValueAfterEdit": "周三下午40点开会",
+      "expected": []
+    },
+    {
+      "name": "unchangedTextWithPrefixIgnored",
+      "inserted": "完全没改的句子",
+      "fieldValueAfterEdit": "前面有别的内容 完全没改的句子",
+      "expected": []
+    },
+    {
+      "name": "unrelatedShortCjkChatMessagesRejected",
+      "inserted": "好的我马上看",
+      "fieldValueAfterEdit": "等一下我先开会",
+      "expected": []
+    },
+    {
+      "name": "unrelatedShortEnglishChatMessagesRejected",
+      "inserted": "Sounds good to me",
+      "fieldValueAfterEdit": "See you tomorrow",
+      "expected": []
+    },
+    {
+      "name": "sentenceContinuationRejected",
+      "inserted": "Please review the PR.",
+      "fieldValueAfterEdit": "Please review the PR before 5pm.",
+      "expected": []
+    },
+    {
+      "name": "compactSingleTermTypoLearned",
+      "inserted": "kuberntes",
+      "fieldValueAfterEdit": "Kubernetes",
+      "expected": [
+        { "spokenForm": "kuberntes", "writtenForm": "Kubernetes" }
+      ]
+    },
+    {
+      "name": "trailingNewlineAndSignatureTruncatedCleanly",
+      "inserted": "Please review the kubernets",
+      "fieldValueAfterEdit": "Please review the kubernetes\n\nBest regards,\nTeam",
+      "expected": [
+        { "spokenForm": "kubernets", "writtenForm": "kubernetes" }
+      ]
+    },
+    {
+      "name": "fixPlusAppendedWordsRejected",
+      "inserted": "Let's check kubernets",
+      "fieldValueAfterEdit": "Let's check kubernetes tomorrow",
+      "expected": []
+    },
+    {
+      "name": "semanticNameSwapRejected",
+      "inserted": "Send the report to Alice",
+      "fieldValueAfterEdit": "Send the report to Bob",
+      "expected": []
+    },
+    {
+      "name": "semanticLocationExpansionRejected",
+      "inserted": "Let's meet at noon",
+      "fieldValueAfterEdit": "Let's meet at Starbucks near 5th",
+      "expected": []
+    },
+    {
+      "name": "cjkEmbeddedPhoneticMathToNas",
+      "inserted": "你是不是有什么 math 或者跑 PT？",
+      "fieldValueAfterEdit": "你是不是有什么 NAS 或者跑 PT？",
+      "expected": [
+        { "spokenForm": "math", "writtenForm": "NAS" }
+      ]
+    },
+    {
+      "name": "cjkEmbeddedPhoneticWebCallingToVibeCoding",
+      "inserted": "坏了，我现在也迷上用语音做 Web calling 了。",
+      "fieldValueAfterEdit": "坏了，我现在也迷上用语音做 vibe coding 了。",
+      "expected": [
+        { "spokenForm": "Web calling", "writtenForm": "vibe coding" }
+      ]
+    },
+    {
+      "name": "cjkEmbeddedPhoneticJungleToOncall",
+      "inserted": "大晚上群友全在 Bridge 里面 Jungle。",
+      "fieldValueAfterEdit": "大晚上群友全在 Bridge 里面 oncall。",
+      "expected": [
+        { "spokenForm": "Jungle", "writtenForm": "oncall" }
+      ]
+    },
+    {
+      "name": "cjkHomophoneLaSiToNas",
+      "inserted": "你是不是有什么拉死或者跑 PT？",
+      "fieldValueAfterEdit": "你是不是有什么 NAS 或者跑 PT？",
+      "expected": [
+        { "spokenForm": "拉死", "writtenForm": "NAS" }
+      ]
+    },
+    {
+      "name": "cjkEmbeddedAliceToBobRejected",
+      "inserted": "我昨天已经发给 Alice 了。",
+      "fieldValueAfterEdit": "我昨天已经发给 Bob 了。",
+      "expected": []
+    },
+    {
+      "name": "cjkEmbeddedAppleToGoogleRejected",
+      "inserted": "我们下周对接 Apple 的方案。",
+      "fieldValueAfterEdit": "我们下周对接 Google 的方案。",
+      "expected": []
+    },
+    {
+      "name": "compoundProperNounRightNeighborExpansion",
+      "inserted": "Safari 上的那个 Key Translator 现在有点问题。",
+      "fieldValueAfterEdit": "Safari 上的那个 Kiss Translator 现在有点问题。",
+      "expected": [
+        { "spokenForm": "Key Translator", "writtenForm": "Kiss Translator" }
+      ]
+    },
+    {
+      "name": "compoundProperNounLeftNeighborExpansion",
+      "inserted": "请看下 React Naive 的问题。",
+      "fieldValueAfterEdit": "请看下 React Native 的问题。",
+      "expected": [
+        { "spokenForm": "React Naive", "writtenForm": "React Native" }
+      ]
+    },
+    {
+      "name": "standaloneShortSkeletonKeyToKissRejected",
+      "inserted": "Safari 上的那个 Key 现在有点问题。",
+      "fieldValueAfterEdit": "Safari 上的那个 Kiss 现在有点问题。",
+      "expected": []
+    },
+    {
+      "name": "standaloneShortSkeletonKeyToCodeRejected",
+      "inserted": "你看一下这个 key 有没有问题。",
+      "fieldValueAfterEdit": "你看一下这个 code 有没有问题。",
+      "expected": []
+    },
+    {
+      "name": "unrelatedBrandSwapInsideCompoundRejected",
+      "inserted": "我们用 Apple Translator 试一下。",
+      "fieldValueAfterEdit": "我们用 Google Translator 试一下。",
+      "expected": []
+    },
+    {
+      "name": "dirtyQuotePollutedMultiEditFragment1Rejected",
+      "inserted": "我发现刚才那句话识别也有点问题，它把\"07\"识别成了\"0 和 7\"。",
+      "fieldValueAfterEdit": "我发现刚才那句话识别也有点问题，它把临期里程识别成了。",
+      "expected": []
+    },
+    {
+      "name": "dirtyQuotePollutedMultiEditFragment2Rejected",
+      "inserted": "我发现刚才那句话识别也有点问题，它把\"07\"识别成了\"0 和 7\"。",
+      "fieldValueAfterEdit": "我发现刚才那句话识别也有点问题，它把临期里程识别成了07。",
+      "expected": []
+    },
+    {
+      "name": "sharedInteriorCjkSubstringMultiEditRejected",
+      "inserted": "把零七识别成了零和七。",
+      "fieldValueAfterEdit": "把临期里程识别成了零七。",
+      "expected": []
+    },
+    {
+      "name": "bareArabicDigitSpokenTokenToCjkRejected",
+      "inserted": "为什么我们有这么多 07 的里程？",
+      "fieldValueAfterEdit": "为什么我们有这么多临期的里程？",
+      "expected": []
+    },
+    {
+      "name": "cleanChineseNumeralHomophoneLearned",
+      "inserted": "为什么我们有这么多零七的里程？",
+      "fieldValueAfterEdit": "为什么我们有这么多临期的里程？",
+      "expected": [
+        { "spokenForm": "零七", "writtenForm": "临期" }
+      ]
+    },
+    {
+      "name": "surrogatePairEmojiSurroundingContextPreserved",
+      "inserted": "测试 😀 用 kuberntes 跑一下",
+      "fieldValueAfterEdit": "测试 😀 用 Kubernetes 跑一下",
+      "expected": [
+        { "spokenForm": "kuberntes", "writtenForm": "Kubernetes" }
+      ]
+    }
+  ],
+  "observationTrackerCases": [
+    {
+      "name": "fastSendCommitsPendingCorrectionOnEmptyField",
+      "insertedText": "你是不是有什么拉死或者跑 PT？",
+      "steps": [
+        {
+          "fieldValue": "你是不是有什么 NAS 或者跑 PT？",
+          "isFinalCheckpoint": false,
+          "expectedAction": "continueWaiting",
+          "expectedCorrections": []
+        },
+        {
+          "fieldValue": "",
+          "isFinalCheckpoint": false,
+          "expectedAction": "commit",
+          "expectedCorrections": [
+            { "spokenForm": "拉死", "writtenForm": "NAS" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "stabilizedEditCommitsOnSecondMatchingCheckpoint",
+      "insertedText": "用语音做 Web calling 了。",
+      "steps": [
+        {
+          "fieldValue": "用语音做 vibe coding 了。",
+          "isFinalCheckpoint": false,
+          "expectedAction": "continueWaiting",
+          "expectedCorrections": []
+        },
+        {
+          "fieldValue": "用语音做 vibe coding 了。",
+          "isFinalCheckpoint": false,
+          "expectedAction": "commit",
+          "expectedCorrections": [
+            { "spokenForm": "Web calling", "writtenForm": "vibe coding" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "untouchedSentImmediatelyStopsWithoutLearning",
+      "insertedText": "之前办了的暂时不影响。",
+      "steps": [
+        {
+          "fieldValue": "",
+          "isFinalCheckpoint": false,
+          "expectedAction": "stop",
+          "expectedCorrections": []
+        }
+      ]
+    },
+    {
+      "name": "revertedEditClearsPendingCorrections",
+      "insertedText": "你是不是有什么拉死或者跑 PT？",
+      "steps": [
+        {
+          "fieldValue": "你是不是有什么 NAS 或者跑 PT？",
+          "isFinalCheckpoint": false,
+          "expectedAction": "continueWaiting",
+          "expectedCorrections": []
+        },
+        {
+          "fieldValue": "你是不是有什么拉死或者跑 PT？",
+          "isFinalCheckpoint": false,
+          "expectedAction": "continueWaiting",
+          "expectedCorrections": []
+        },
+        {
+          "fieldValue": null,
+          "isFinalCheckpoint": false,
+          "expectedAction": "stop",
+          "expectedCorrections": []
+        }
+      ]
+    }
+  ]
+}

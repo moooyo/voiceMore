@@ -1,0 +1,424 @@
+<Page
+    x:Class="VoiceMore.App.Views.DictionaryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    xmlns:views="using:VoiceMore.App.Views">
+
+    <Page.Resources>
+        <!-- Theme-reactive icon styles for enabled vs disabled toolbar buttons -->
+        <Style x:Key="ButtonIconPathStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <Style x:Key="DisabledButtonIconPathStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource TextFillColorDisabledBrush}" />
+        </Style>
+
+        <!-- Zero-inset ListViewItem style so row columns align pixel-for-pixel with the 6-column header -->
+        <Style x:Key="DictionaryRowContainerStyle" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualMargin" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                        <Grid Background="Transparent">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <Grid Padding="32,22,32,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Page title + equal-width (MinWidth=106) toolbar buttons -->
+        <Grid Grid.Row="0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                Grid.Column="0"
+                Text="个人词典"
+                Style="{StaticResource PageTitleStyle}"
+                VerticalAlignment="Center" />
+
+            <Button
+                x:Name="ImportButton"
+                Grid.Column="1"
+                MinWidth="106"
+                Height="32"
+                Padding="12,0"
+                CornerRadius="4"
+                AutomationProperties.Name="导入"
+                Click="OnImportButtonClick">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                        <Canvas Width="20" Height="20">
+                            <Path
+                                Data="{helpers:FluentIconGeometry Key=Icon_arrow_import_20_regular}"
+                                Style="{StaticResource ButtonIconPathStyle}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="导入" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button
+                x:Name="ExportButton"
+                Grid.Column="2"
+                MinWidth="106"
+                Height="32"
+                Padding="12,0"
+                CornerRadius="4"
+                AutomationProperties.Name="导出"
+                Click="OnExportButtonClick">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                        <Canvas Width="20" Height="20">
+                            <Path
+                                x:Name="ExportButtonIconPath"
+                                Data="{helpers:FluentIconGeometry Key=Icon_arrow_export_20_regular}"
+                                Style="{StaticResource ButtonIconPathStyle}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="导出" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button
+                x:Name="AddEntryButton"
+                Grid.Column="3"
+                MinWidth="106"
+                Height="32"
+                Padding="12,0"
+                CornerRadius="4"
+                Style="{StaticResource AccentButtonStyle}"
+                AutomationProperties.Name="添加词条"
+                Click="OnAddEntryButtonClick">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                        <Canvas Width="20" Height="20">
+                            <Path
+                                Data="{helpers:FluentIconGeometry Key=Icon_add_20_regular}"
+                                Fill="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="添加词条" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Row 1: Source SelectorBar (visible only when dictionary has at least one entry) -->
+        <SelectorBar
+            x:Name="SourceSelectorBar"
+            Grid.Row="1"
+            Margin="-12,6,0,0"
+            AutomationProperties.Name="来源"
+            SelectionChanged="OnSourceSelectorBarSelectionChanged">
+            <SelectorBarItem
+                x:Name="SourceAllItem"
+                Text="全部"
+                Tag="All"
+                IsSelected="True" />
+            <SelectorBarItem
+                x:Name="SourceManualItem"
+                Text="手动"
+                Tag="Manual" />
+            <SelectorBarItem
+                x:Name="SourceAutoItem"
+                Text="自动学习"
+                Tag="AutoLearned" />
+        </SelectorBar>
+
+        <!-- Row 2A: Total empty state (shown when AllDictionaryEntries.Count == 0) -->
+        <StackPanel
+            x:Name="TotalEmptyStatePanel"
+            Grid.Row="2"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Spacing="4"
+            Padding="0,0,0,60"
+            Visibility="Collapsed">
+            <Viewbox
+                Width="40"
+                Height="40"
+                HorizontalAlignment="Center"
+                Margin="0,0,0,8">
+                <Canvas Width="20" Height="20">
+                    <Path
+                        Data="{helpers:FluentIconGeometry Key=Icon_book_open_20_regular}"
+                        Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Canvas>
+            </Viewbox>
+            <TextBlock
+                Text="还没有词条"
+                Style="{StaticResource SectionHeaderStyle}"
+                HorizontalAlignment="Center" />
+            <TextBlock
+                x:Name="EmptyStateCaptionText"
+                Text="您改过的拼写会自动学到这里，也可以自己添加"
+                Style="{StaticResource BodyTextStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                HorizontalAlignment="Center"
+                TextAlignment="Center"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Row 2B: 6-column table container (margin -12 horizontal aligns highlight to page edge while cells align at 32px) -->
+        <Grid
+            x:Name="TableContainerGrid"
+            Grid.Row="2"
+            Margin="-12,8,-12,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 36px Header Row with exact 6-column proportions and 12px-indented divider stroke -->
+            <Grid Grid.Row="0" Height="36">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="22*" />
+                    <ColumnDefinition Width="21*" />
+                    <ColumnDefinition Width="12*" />
+                    <ColumnDefinition Width="15*" />
+                    <ColumnDefinition Width="19*" />
+                    <ColumnDefinition Width="11*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock
+                    Grid.Column="0"
+                    Text="听到"
+                    Style="{StaticResource CaptionTextStyle}"
+                    VerticalAlignment="Center"
+                    Padding="12,0" />
+                <TextBlock
+                    Grid.Column="1"
+                    Text="写成"
+                    Style="{StaticResource CaptionTextStyle}"
+                    VerticalAlignment="Center"
+                    Padding="12,0" />
+                <TextBlock
+                    Grid.Column="2"
+                    Text="分类"
+                    Style="{StaticResource CaptionTextStyle}"
+                    VerticalAlignment="Center"
+                    Padding="12,0" />
+                <TextBlock
+                    Grid.Column="3"
+                    Text="来源"
+                    Style="{StaticResource CaptionTextStyle}"
+                    VerticalAlignment="Center"
+                    Padding="12,0" />
+                <TextBlock
+                    Grid.Column="4"
+                    Text="备注"
+                    Style="{StaticResource CaptionTextStyle}"
+                    VerticalAlignment="Center"
+                    Padding="12,0" />
+
+                <Border
+                    Grid.ColumnSpan="6"
+                    Height="1"
+                    Margin="12,0,12,0"
+                    VerticalAlignment="Bottom"
+                    Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                    IsHitTestVisible="False" />
+            </Grid>
+
+            <!-- Scrollable ListView body -->
+            <ListView
+                x:Name="DictionaryListView"
+                Grid.Row="1"
+                Padding="0,0,0,20"
+                SelectionMode="Single"
+                IsItemClickEnabled="False"
+                ItemContainerStyle="{StaticResource DictionaryRowContainerStyle}"
+                AutomationProperties.Name="个人词典"
+                SelectionChanged="OnDictionaryListSelectionChanged"
+                KeyDown="OnDictionaryListKeyDown">
+                <ListView.ItemContainerTransitions>
+                    <TransitionCollection />
+                </ListView.ItemContainerTransitions>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="views:DictionaryRowItem">
+                        <Grid
+                            Height="44"
+                            Background="Transparent"
+                            PointerEntered="OnRowPointerEntered"
+                            PointerExited="OnRowPointerExited"
+                            DoubleTapped="OnRowDoubleTapped"
+                            RightTapped="OnRowRightTapped">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22*" />
+                                <ColumnDefinition Width="21*" />
+                                <ColumnDefinition Width="12*" />
+                                <ColumnDefinition Width="15*" />
+                                <ColumnDefinition Width="19*" />
+                                <ColumnDefinition Width="11*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Hover / Selected full-row highlight -->
+                            <Border
+                                Grid.ColumnSpan="6"
+                                CornerRadius="4"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                Opacity="{x:Bind RowHighlightOpacity, Mode=OneWay}"
+                                IsHitTestVisible="False" />
+
+                            <!-- Left 3x16 selection accent bar -->
+                            <Border
+                                Grid.Column="0"
+                                Width="3"
+                                Height="16"
+                                CornerRadius="2"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Background="{ThemeResource AppAccentVisualBrush}"
+                                Visibility="{x:Bind SelectionBarVisibility, Mode=OneWay}"
+                                IsHitTestVisible="False" />
+
+                            <!-- Col 0: Spoken form ("—" when empty) -->
+                            <TextBlock
+                                Grid.Column="0"
+                                Text="{x:Bind SpokenDisplay}"
+                                Style="{StaticResource BodyTextStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextTrimming="CharacterEllipsis"
+                                MaxLines="1"
+                                VerticalAlignment="Center"
+                                Padding="12,0" />
+
+                            <!-- Col 1: Written form (SemiBold) -->
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="{x:Bind WrittenForm}"
+                                Style="{StaticResource SectionHeaderStyle}"
+                                TextTrimming="CharacterEllipsis"
+                                MaxLines="1"
+                                VerticalAlignment="Center"
+                                Padding="12,0" />
+
+                            <!-- Col 2: Category -->
+                            <TextBlock
+                                Grid.Column="2"
+                                Text="{x:Bind Category}"
+                                Style="{StaticResource BodyTextStyle}"
+                                TextTrimming="CharacterEllipsis"
+                                MaxLines="1"
+                                VerticalAlignment="Center"
+                                Padding="12,0" />
+
+                            <!-- Col 3: Source (blue pill tag "自动学习" or secondary text "手动") -->
+                            <Grid
+                                Grid.Column="3"
+                                Padding="12,0"
+                                VerticalAlignment="Center">
+                                <Border
+                                    Style="{StaticResource AccentTagBorderStyle}"
+                                    Padding="7,0"
+                                    HorizontalAlignment="Left"
+                                    Visibility="{x:Bind AutoTagVisibility}">
+                                    <TextBlock
+                                        Text="自动学习"
+                                        Style="{StaticResource AccentTagTextStyle}" />
+                                </Border>
+                                <TextBlock
+                                    Text="手动"
+                                    Style="{StaticResource BodyTextStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Visibility="{x:Bind ManualTextVisibility}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- Col 4: Notes -->
+                            <TextBlock
+                                Grid.Column="4"
+                                Text="{x:Bind Notes}"
+                                Style="{StaticResource BodyTextStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextTrimming="CharacterEllipsis"
+                                MaxLines="1"
+                                VerticalAlignment="Center"
+                                Padding="12,0" />
+
+                            <!-- Col 5: Hover/Selected/Focus-within Edit & Delete icon buttons -->
+                            <StackPanel
+                                Grid.Column="5"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Padding="0,0,4,0"
+                                Opacity="{x:Bind ActionsOpacity, Mode=OneWay}">
+                                <Button
+                                    Style="{StaticResource SubtleIconButtonStyle}"
+                                    Tag="{x:Bind}"
+                                    AutomationProperties.Name="{x:Bind EditAutomationName}"
+                                    ToolTipService.ToolTip="编辑"
+                                    Click="OnRowEditButtonClick"
+                                    GotFocus="OnRowActionGotFocus"
+                                    LostFocus="OnRowActionLostFocus">
+                                    <Viewbox Width="16" Height="16">
+                                        <Canvas Width="20" Height="20">
+                                            <Path
+                                                Data="{helpers:FluentIconGeometry Key=Icon_edit_20_regular}"
+                                                Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <Button
+                                    Style="{StaticResource SubtleIconButtonStyle}"
+                                    Tag="{x:Bind}"
+                                    AutomationProperties.Name="{x:Bind DeleteAutomationName}"
+                                    ToolTipService.ToolTip="删除"
+                                    Click="OnRowDeleteButtonClick"
+                                    GotFocus="OnRowActionGotFocus"
+                                    LostFocus="OnRowActionLostFocus">
+                                    <Viewbox Width="16" Height="16">
+                                        <Canvas Width="20" Height="20">
+                                            <Path
+                                                Data="{helpers:FluentIconGeometry Key=Icon_delete_20_regular}"
+                                                Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- Filtered empty state (shown when dictionary has entries but none match source/search) -->
+            <TextBlock
+                x:Name="FilteredEmptyStateText"
+                Grid.Row="1"
+                Text="没有匹配的词条"
+                Style="{StaticResource BodyTextStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Padding="20,80"
+                Visibility="Collapsed" />
+        </Grid>
+    </Grid>
+</Page>

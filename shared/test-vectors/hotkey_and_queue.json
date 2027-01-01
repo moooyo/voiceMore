@@ -1,0 +1,442 @@
+{
+  "schemaVersion": 1,
+  "timingConstants": {
+    "doubleTapWindowSeconds": 0.35,
+    "quickTapMaxDurationSeconds": 0.28,
+    "chordUpgradeWindowSeconds": 0.45,
+    "tapToggleStopDebounceSeconds": 0.25
+  },
+  "legacyHotkeyStateMachineCases": [
+    {
+      "name": "holdToTalkCommit",
+      "doubleTapWindow": 0.35,
+      "quickTapMaxDuration": 0.28,
+      "steps": [
+        { "op": "triggerDown", "at": 10.0, "expectedAction": "startRecording" },
+        { "op": "triggerUp", "at": 11.2, "expectedAction": "stopAndCommit", "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "accidentalQuickTapCancels",
+      "doubleTapWindow": 0.35,
+      "quickTapMaxDuration": 0.28,
+      "steps": [
+        { "op": "triggerDown", "at": 10.0, "expectedAction": "startRecording" },
+        { "op": "triggerUp", "at": 10.12, "expectedAction": "cancelRecording", "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "doubleTapLocksAndNextTapCommits",
+      "doubleTapWindow": 0.35,
+      "quickTapMaxDuration": 0.28,
+      "steps": [
+        { "op": "triggerDown", "at": 10.0, "expectedAction": "startRecording" },
+        { "op": "triggerUp", "at": 10.10, "expectedAction": "cancelRecording" },
+        { "op": "triggerDown", "at": 10.25, "expectedAction": "lockRecording", "expectedPhase": "locked" },
+        { "op": "triggerUp", "at": 10.35, "expectedAction": null, "expectedPhase": "locked" },
+        { "op": "triggerDown", "at": 14.0, "expectedAction": "stopAndCommit", "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "fnComboCancelsDictation",
+      "doubleTapWindow": 0.35,
+      "quickTapMaxDuration": 0.28,
+      "steps": [
+        { "op": "triggerDown", "at": 5.0, "expectedAction": "startRecording" },
+        { "op": "otherKeyDown", "keyCode": 51, "expectedAction": "cancelRecording" },
+        { "op": "triggerUp", "at": 5.6, "expectedAction": "cancelRecording", "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "escapeCancelsLockedRecording",
+      "doubleTapWindow": 0.35,
+      "quickTapMaxDuration": 0.28,
+      "steps": [
+        { "op": "triggerDown", "at": 1.0, "expectedAction": "startRecording" },
+        { "op": "triggerUp", "at": 1.1, "expectedAction": "cancelRecording" },
+        { "op": "triggerDown", "at": 1.25, "expectedAction": "lockRecording", "expectedPhase": "locked" },
+        { "op": "otherKeyDown", "keyCode": 53, "expectedAction": "cancelRecording", "expectedPhase": "idle" }
+      ]
+    }
+  ],
+  "multiModeHotkeyCases": [
+    {
+      "name": "seamlessFnToFnLeftShiftTranslationUpgrade",
+      "activationMode": "holdAndDoubleTapLock",
+      "dictationShortcuts": ["leftFn", "rightOption"],
+      "translationShortcuts": ["fnLeftShift"],
+      "steps": [
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 10.0, "expectedEvent": { "kind": "startRecording", "mode": "dictation", "locked": false } },
+        { "op": "flagsChanged", "keyCode": 56, "flags": ["secondaryFn", "shift"], "at": 10.04, "expectedEvent": { "kind": "switchMode", "mode": "translation", "locked": false } },
+        { "op": "flagsChanged", "keyCode": 56, "flags": ["secondaryFn"], "at": 10.14, "expectedEvent": { "kind": "lockRecording", "mode": "translation" } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 10.17, "expectedEvent": null },
+        { "op": "flagsChanged", "keyCode": 61, "flags": ["alternate"], "at": 14.0, "expectedEvent": { "kind": "stopAndCommit" }, "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "singleTapToggleAndNonModifierCombo",
+      "activationMode": "singleTapToggle",
+      "dictationShortcuts": ["leftFn"],
+      "translationShortcuts": [{ "keyCode": 17, "flags": ["alternate"], "isModifierOnly": false }],
+      "steps": [
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 1.0, "expectedEvent": { "kind": "startRecording", "mode": "dictation", "locked": true } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 1.1, "expectedEvent": null },
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 3.0, "expectedEvent": { "kind": "stopAndCommit" } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 3.1, "expectedEvent": null },
+        { "op": "keyDown", "keyCode": 17, "flags": ["alternate"], "at": 5.0, "expectedEvent": { "kind": "startRecording", "mode": "translation", "locked": true } },
+        { "op": "keyDown", "keyCode": 53, "flags": [], "at": 6.0, "expectedEvent": { "kind": "cancelRecording" }, "expectedPhase": "idle" },
+        { "op": "keyDown", "keyCode": 53, "flags": [], "at": 7.0, "expectedEvent": { "kind": "escapePressed" } }
+      ]
+    },
+    {
+      "name": "singleTapToggleChordUpgradeSharedKeyAndFnDeleteGuard",
+      "activationMode": "singleTapToggle",
+      "dictationShortcuts": ["leftFn"],
+      "translationShortcuts": [
+        "fnLeftShift",
+        { "keyCode": 17, "flags": ["secondaryFn"], "isModifierOnly": false }
+      ],
+      "steps": [
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 1.00, "expectedEvent": { "kind": "startRecording", "mode": "dictation", "locked": true } },
+        { "op": "flagsChanged", "keyCode": 56, "flags": ["secondaryFn", "shift"], "at": 1.04, "expectedEvent": { "kind": "switchMode", "mode": "translation", "locked": true }, "expectedPhase": "locked:translation" },
+        { "op": "flagsChanged", "keyCode": 56, "flags": ["secondaryFn"], "at": 1.15, "expectedEvent": null },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 1.18, "expectedEvent": null },
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 2.00, "expectedEvent": { "kind": "stopAndCommit" } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 2.05, "expectedEvent": null, "expectedPhase": "idle" },
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 3.00, "expectedEvent": { "kind": "startRecording", "mode": "dictation", "locked": true } },
+        { "op": "keyDown", "keyCode": 17, "flags": ["secondaryFn"], "at": 3.05, "expectedEvent": { "kind": "switchMode", "mode": "translation", "locked": true } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": [], "at": 3.10, "expectedEvent": null },
+        { "op": "keyDown", "keyCode": 53, "flags": [], "at": 3.50, "expectedEvent": { "kind": "cancelRecording" } },
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 4.00, "expectedEvent": { "kind": "startRecording", "mode": "dictation", "locked": true } },
+        { "op": "keyDown", "keyCode": 51, "flags": ["secondaryFn"], "at": 4.04, "expectedEvent": { "kind": "cancelRecording" }, "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "forceLockedFollowUpSync",
+      "activationMode": "holdAndDoubleTapLock",
+      "dictationShortcuts": ["leftFn"],
+      "translationShortcuts": ["fnLeftShift"],
+      "steps": [
+        { "op": "forceLocked", "mode": "dictation", "expectedPhase": "locked:dictation" },
+        { "op": "keyDown", "keyCode": 53, "flags": [], "at": 1.0, "expectedEvent": { "kind": "cancelRecording" }, "expectedPhase": "idle" },
+        { "op": "forceLocked", "mode": "dictation", "expectedPhase": "locked:dictation" },
+        { "op": "flagsChanged", "keyCode": 63, "flags": ["secondaryFn"], "at": 2.0, "expectedEvent": { "kind": "stopAndCommit" }, "expectedPhase": "idle" }
+      ]
+    },
+    {
+      "name": "windowsTapToggle250msStopDebounce",
+      "platform": "windows",
+      "activationMode": "singleTapToggle",
+      "stopDebounceSeconds": 0.25,
+      "steps": [
+        { "op": "triggerPress", "at": 1.00, "expectedEvent": "startRecording" },
+        { "op": "triggerPress", "at": 3.00, "expectedEvent": "stopAndCommit" },
+        { "op": "triggerPress", "at": 3.15, "expectedEvent": null, "note": "Within 0.25s post-stop debounce window" },
+        { "op": "triggerPress", "at": 3.30, "expectedEvent": "startRecording", "note": "Past 0.25s post-stop debounce window" }
+      ]
+    },
+    {
+      "name": "windowsTranslationStandaloneShiftLanguageCycle",
+      "platform": "windows",
+      "targetLanguages": ["en", "zh-Hans", "ja"],
+      "initialActive": "en",
+      "steps": [
+        { "op": "startTranslationWithChordShift", "expectedActive": "en", "note": "Initial Shift in chord must not cycle language" },
+        { "op": "releaseChordShift", "expectedActive": "en" },
+        { "op": "standaloneShiftTap", "expectedActive": "zh-Hans" },
+        { "op": "standaloneShiftTap", "expectedActive": "ja" },
+        { "op": "standaloneShiftTap", "expectedActive": "en" }
+      ]
+    }
+  ],
+  "shouldConsumeKeyDownCases": [
+    { "event": "cancelRecording", "keyCode": 53, "expected": true },
+    { "event": "cancelRecording", "keyCode": 51, "expected": false },
+    { "event": "escapePressed", "keyCode": 53, "expected": false },
+    { "event": "startRecording", "keyCode": 17, "expected": true },
+    { "event": "stopAndCommit", "keyCode": 17, "expected": true }
+  ],
+  "windowsHotkeyRecorderValidationCases": [
+    { "name": "singleRightAltAccepted", "input": "右 Alt", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": true, "expectedDisplay": "右 Alt" },
+    { "name": "singleLeftCtrlRejected", "input": "Ctrl", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "左侧的 Ctrl 平时要用，换成右侧的" },
+    { "name": "bareLetterRejected", "input": "A", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "单独一个键会影响打字，加上 Ctrl 或 Alt" },
+    { "name": "shiftPlusLetterRejected", "input": "Shift + A", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "单独一个键会影响打字，加上 Ctrl 或 Alt" },
+    { "name": "bareFunctionKeyAccepted", "input": "F8", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": true, "expectedDisplay": "F8" },
+    { "name": "copilotKeyAccepted", "input": "Win + Shift + F23", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": true, "expectedDisplay": "Copilot 键" },
+    { "name": "reservedCtrlCRejected", "input": "Ctrl + C", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "Ctrl + C 是系统常用的快捷键，换一个" },
+    { "name": "reservedAltF4Rejected", "input": "Alt + F4", "targetAction": "translation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "Alt + F4 是系统常用的快捷键，换一个" },
+    { "name": "alreadyAssignedToOppositeActionRejected", "input": "右 Fn", "targetAction": "translation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": false, "expectedError": "右 Fn 已经用于听写" },
+    { "name": "alreadyAssignedToSameActionNoOpAccepted", "input": "右 Fn", "targetAction": "dictation", "dictationBindings": ["右 Fn"], "translationBindings": ["右 Fn + Shift"], "expectedAccepted": true, "expectedNoOp": true }
+  ],
+  "markedDraftKeyGateCases": {
+    "maxBufferedEvents": 16,
+    "shouldBufferKeyDownCases": [
+      { "keyCode": 36, "flags": [], "expected": true },
+      { "keyCode": 76, "flags": [], "expected": true },
+      { "keyCode": 36, "flags": ["shift"], "expected": true },
+      { "keyCode": 36, "flags": ["alternate"], "expected": true },
+      { "keyCode": 36, "flags": ["command"], "expected": true },
+      { "keyCode": 76, "flags": ["command"], "expected": true },
+      { "keyCode": 0, "flags": ["command"], "expected": true },
+      { "keyCode": 6, "flags": ["command"], "expected": true },
+      { "keyCode": 7, "flags": ["command"], "expected": true },
+      { "keyCode": 8, "flags": ["command"], "expected": true },
+      { "keyCode": 9, "flags": ["command"], "expected": true },
+      { "keyCode": 51, "flags": ["command"], "expected": true },
+      { "keyCode": 117, "flags": ["command"], "expected": true },
+      { "keyCode": 123, "flags": ["command"], "expected": true },
+      { "keyCode": 0, "flags": ["control"], "expected": true },
+      { "keyCode": 14, "flags": ["control"], "expected": true },
+      { "keyCode": 40, "flags": ["control"], "expected": true },
+      { "keyCode": 4, "flags": ["control"], "expected": true },
+      { "keyCode": 13, "flags": ["control"], "expected": true },
+      { "keyCode": 51, "flags": [], "expected": true },
+      { "keyCode": 53, "flags": [], "expected": true },
+      { "keyCode": 0, "flags": [], "expected": true },
+      { "keyCode": 48, "flags": ["command"], "expected": false },
+      { "keyCode": 50, "flags": ["command"], "expected": false },
+      { "keyCode": 12, "flags": ["command"], "expected": false },
+      { "keyCode": 4, "flags": ["command"], "expected": false },
+      { "keyCode": 46, "flags": ["command"], "expected": false },
+      { "keyCode": 13, "flags": ["command"], "expected": false },
+      { "keyCode": 49, "flags": ["command"], "expected": false },
+      { "keyCode": 36, "flags": ["control"], "expected": false },
+      { "keyCode": 49, "flags": ["control"], "expected": false },
+      { "keyCode": 123, "flags": ["control"], "expected": false },
+      { "keyCode": 3, "flags": ["command", "control"], "expected": false },
+      { "keyCode": 0, "flags": ["control", "alternate"], "expected": false }
+    ],
+    "fifoOrderingSequence": {
+      "steps": [
+        { "op": "keyDown", "keyCode": 36, "flags": [], "isActiveTap": true, "isAutorepeat": false, "label": "enter:down", "expectedDecision": "passThrough" },
+        { "op": "setArmed", "armed": true },
+        { "op": "keyDown", "keyCode": 36, "flags": [], "isActiveTap": true, "isAutorepeat": false, "label": "enter:down", "expectedDecision": "bufferAndTriggerCommit", "expectedArmed": false, "expectedDraining": true },
+        { "op": "setArmed", "armed": true, "expectedArmed": false },
+        { "op": "shouldDropAutorepeat", "keyCode": 36, "expected": true },
+        { "op": "shouldDropAutorepeat", "keyCode": 0, "expected": false },
+        { "op": "keyDown", "keyCode": 0, "flags": [], "isActiveTap": true, "isAutorepeat": false, "label": "a:down", "expectedDecision": "bufferWhileDraining" },
+        { "op": "keyUp", "keyCode": 36, "isActiveTap": true, "label": "enter:up", "expectedBuffered": true },
+        { "op": "keyUp", "keyCode": 99, "isActiveTap": true, "label": "other:up", "expectedBuffered": false },
+        { "op": "keyUp", "keyCode": 0, "isActiveTap": true, "label": "a:up", "expectedBuffered": true },
+        { "op": "drain", "expectedEvents": ["enter:down", "a:down", "enter:up", "a:up"], "expectedDraining": false }
+      ],
+      "consumeWithoutReplaySteps": [
+        { "op": "setArmed", "armed": true },
+        { "op": "keyDown", "keyCode": 53, "flags": [], "isActiveTap": true, "isAutorepeat": false, "consumeWithoutReplay": true, "label": "esc:down", "expectedDecision": "bufferAndTriggerCommit", "expectedDraining": true },
+        { "op": "keyUp", "keyCode": 53, "isActiveTap": true, "label": "esc:up", "expectedBuffered": false },
+        { "op": "keyDown", "keyCode": 36, "flags": [], "isActiveTap": true, "isAutorepeat": false, "label": "enter:down", "expectedDecision": "bufferWhileDraining" },
+        { "op": "drain", "expectedEvents": ["enter:down"] }
+      ]
+    }
+  },
+  "idleEscapeAndInterruptCases": {
+    "shouldConsumeIdleEscape": [
+      { "phase": "idle", "expected": false },
+      { "phase": "recording", "expected": false },
+      { "phase": "completed", "expected": false },
+      { "phase": "keptRaw", "expected": false },
+      { "phase": "transcribing", "expected": true },
+      { "phase": "rewriting", "expected": true },
+      { "phase": "selectionPreview", "expected": true }
+    ],
+    "resolveIdleEscapeAction": [
+      { "phase": "transcribing", "hasPendingDraftWithText": false, "expected": "cancelPendingCommit" },
+      { "phase": "rewriting", "hasPendingDraftWithText": false, "expected": "cancelPendingCommit" },
+      { "phase": "rewriting", "hasPendingDraftWithText": true, "expected": "commitExistingDraft" },
+      { "phase": "selectionPreview", "hasPendingDraftWithText": false, "expected": "cancelSelectionPreview" },
+      { "phase": "idle", "hasPendingDraftWithText": false, "expected": "ignore" }
+    ],
+    "canInterruptPhaseForNewRecording": [
+      { "phase": "recordingHolding", "hasUserIntervenedOnPendingDraft": true, "expected": false },
+      { "phase": "recordingLocked", "hasUserIntervenedOnPendingDraft": true, "expected": false },
+      { "phase": "transcribing", "hasUserIntervenedOnPendingDraft": false, "expected": false },
+      { "phase": "rewriting", "hasUserIntervenedOnPendingDraft": false, "expected": false },
+      { "phase": "transcribing", "hasUserIntervenedOnPendingDraft": true, "expected": true },
+      { "phase": "rewriting", "hasUserIntervenedOnPendingDraft": true, "expected": true },
+      { "phase": "idle", "hasUserIntervenedOnPendingDraft": false, "expected": true },
+      { "phase": "keptRaw", "hasUserIntervenedOnPendingDraft": false, "expected": true }
+    ]
+  },
+  "sentenceQueueCases": [
+    {
+      "name": "strictFifoCommitOrderWhenSecondFinishesFirst",
+      "sentences": [
+        { "id": "s1", "text": "第一句。", "completionOrder": 2, "targetFocusedAtCommit": true },
+        { "id": "s2", "text": "第二句。", "completionOrder": 1, "targetFocusedAtCommit": true }
+      ],
+      "expectedCommitOrder": ["s1", "s2"],
+      "expectedVoiceBarToast": null
+    },
+    {
+      "name": "escapeWhileRecordingCancelsOnlyCurrentSentence",
+      "queuedProcessingIds": ["s1"],
+      "activeRecordingId": "s2",
+      "action": "escape",
+      "expectedCancelledIds": ["s2"],
+      "expectedSurvivingIds": ["s1"]
+    },
+    {
+      "name": "escapeWhileNotRecordingCancelsAllQueuedSentences",
+      "queuedProcessingIds": ["s1", "s2"],
+      "activeRecordingId": null,
+      "action": "escape",
+      "expectedCancelledIds": ["s1", "s2"],
+      "expectedSurvivingIds": []
+    },
+    {
+      "name": "focusLostForFirstQueuedSentenceCopiesFirstAndShowsSingleToast",
+      "sentences": [
+        { "id": "s1", "text": "第一句。", "targetFocusedAtCommit": false },
+        { "id": "s2", "text": "第二句。", "targetFocusedAtCommit": true }
+      ],
+      "expectedClipboardTexts": ["第一句。"],
+      "expectedVoiceBarToast": "上一句已复制，按 Ctrl+V 粘贴"
+    },
+    {
+      "name": "focusLostForBothQueuedSentencesConcatenatesIntoClipboard",
+      "sentences": [
+        { "id": "s1", "text": "第一句。", "targetFocusedAtCommit": false },
+        { "id": "s2", "text": "第二句。", "targetFocusedAtCommit": false }
+      ],
+      "expectedClipboardTexts": ["第一句。", "第二句。"],
+      "expectedVoiceBarToast": "两句都已复制，按 Ctrl+V 粘贴"
+    },
+    {
+      "name": "offlineServerPreservesAudioForEveryQueuedSentence",
+      "queuedSentenceCount": 3,
+      "serverOnline": false,
+      "incognitoMode": false,
+      "expectedSavedAudioCount": 3
+    }
+  ],
+  "imeProtocolGuardCases": {
+    "hasLiveMarkedRange": [
+      { "location": -1, "length": 0, "expected": false },
+      { "location": -1, "length": 5, "expected": false },
+      { "location": 2147483647, "length": 0, "expected": false },
+      { "location": 2147483647, "length": 30, "expected": false },
+      { "location": 0, "length": 2147483647, "expected": false },
+      { "location": 0, "length": 0, "expected": false },
+      { "location": 33, "length": 0, "expected": false },
+      { "location": 33, "length": 30, "expected": true }
+    ],
+    "matchesClientMarkedSubstring": [
+      { "expected": "第一行\n第二行", "actual": "第一行 第二行", "result": true },
+      { "expected": "第一行\r\n第二行", "actual": "第一行第二行", "result": true },
+      { "expected": "hello world", "actual": "hello\u00A0world", "result": true },
+      { "expected": "今天下午三点开会", "actual": "今天下午", "result": true },
+      { "expected": "今天下午三点开会", "actual": "今", "result": false },
+      { "expected": "今天下午三点开会", "actual": "完全无关", "result": false },
+      { "expected": "今天下午三点开会", "actual": "", "result": false }
+    ],
+    "isClientMarkedDraftSafeToCommit": [
+      {
+        "name": "exactMatchAtMarkedRange",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 33,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "substringBeforeCaret": null,
+        "tailSubstringBeforeCaret": null,
+        "expected": true
+      },
+      {
+        "name": "matchesViaCaretRelativeProbe",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 0,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": "测测测测测测测测测测测测测测测测测测测测测测测测测测测测测测",
+        "substringBeforeCaret": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "tailSubstringBeforeCaret": null,
+        "expected": true
+      },
+      {
+        "name": "verifiedClientReturnsAllNilRejected",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 33,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": null,
+        "substringBeforeCaret": null,
+        "tailSubstringBeforeCaret": null,
+        "expected": false
+      },
+      {
+        "name": "clientClearedEmptyStringRejected",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 33,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": "",
+        "substringBeforeCaret": null,
+        "tailSubstringBeforeCaret": null,
+        "expected": false
+      },
+      {
+        "name": "clientReplacedTextRejected",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 33,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": "已修改",
+        "substringBeforeCaret": "已修改",
+        "tailSubstringBeforeCaret": null,
+        "expected": false
+      },
+      {
+        "name": "unverifiedVirtualizedEditorAllowedWhenMarkedLive",
+        "expectedMarkedText": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "markedLocation": 0,
+        "markedLength": 30,
+        "clientVerifiedLiveSubstring": false,
+        "substringAtMarkedRange": null,
+        "substringBeforeCaret": null,
+        "tailSubstringBeforeCaret": null,
+        "expected": true
+      },
+      {
+        "name": "longDraftTailSliceMatchAllowed",
+        "expectedMarkedText": "今天下午我们主要同步一下项目的发布节奏和自动化测试进度以及线上监控方案",
+        "markedLocation": 0,
+        "markedLength": 35,
+        "clientVerifiedLiveSubstring": true,
+        "substringAtMarkedRange": null,
+        "substringBeforeCaret": null,
+        "tailSubstringBeforeCaret": "进度以及线上监控方案",
+        "expected": true
+      }
+    ],
+    "matchesClientBundle": [
+      { "expectedTargetBundleID": "dev.baocode.desktop", "clientBundleID": "dev.baocode.desktop", "expected": true },
+      { "expectedTargetBundleID": "dev.baocode.desktop", "clientBundleID": "com.apple.Notes", "expected": false },
+      { "expectedTargetBundleID": "dev.baocode.desktop", "clientBundleID": "", "expected": true },
+      { "expectedTargetBundleID": "", "clientBundleID": "com.apple.Notes", "expected": true }
+    ],
+    "shouldInsertCommit": [
+      { "hadLocalMarkedText": true, "markedLocation": 0, "markedLength": 0, "expected": false },
+      { "hadLocalMarkedText": true, "markedLocation": -1, "markedLength": 0, "expected": false },
+      { "hadLocalMarkedText": true, "markedLocation": 33, "markedLength": 30, "expected": true },
+      { "hadLocalMarkedText": false, "markedLocation": 0, "markedLength": 0, "expected": true }
+    ],
+    "endedSessionTrackerFifo": {
+      "capacity": 3,
+      "operations": [
+        { "op": "markEnded", "sessionID": "" },
+        { "op": "isEnded", "sessionID": "", "expected": false },
+        { "op": "markEnded", "sessionID": "s1" },
+        { "op": "markEnded", "sessionID": "s2" },
+        { "op": "markEnded", "sessionID": "s2" },
+        { "op": "markEnded", "sessionID": "s3" },
+        { "op": "isEnded", "sessionID": "s1", "expected": true },
+        { "op": "isEnded", "sessionID": "s2", "expected": true },
+        { "op": "isEnded", "sessionID": "s3", "expected": true },
+        { "op": "markEnded", "sessionID": "s4" },
+        { "op": "isEnded", "sessionID": "s1", "expected": false },
+        { "op": "isEnded", "sessionID": "s2", "expected": true },
+        { "op": "isEnded", "sessionID": "s4", "expected": true }
+      ]
+    }
+  }
+}

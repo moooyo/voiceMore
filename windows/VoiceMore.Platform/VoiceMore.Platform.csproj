@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>VoiceMore.Platform</RootNamespace>
+    <AssemblyName>VoiceMore.Platform</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceMore.Core\VoiceMore.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Resolve native DSP and TSF IME DLLs matching current configuration, falling back to Release (then Debug) -->
+  <PropertyGroup>
+    <_NativeDspDllPath Condition="Exists('..\VoiceMore.NativeDSP\bin\x64\$(Configuration)\voicemore_dsp.dll')">..\VoiceMore.NativeDSP\bin\x64\$(Configuration)\voicemore_dsp.dll</_NativeDspDllPath>
+    <_NativeDspDllPath Condition="'$(_NativeDspDllPath)' == '' and Exists('..\VoiceMore.NativeDSP\bin\x64\Release\voicemore_dsp.dll')">..\VoiceMore.NativeDSP\bin\x64\Release\voicemore_dsp.dll</_NativeDspDllPath>
+    <_NativeDspDllPath Condition="'$(_NativeDspDllPath)' == '' and Exists('..\VoiceMore.NativeDSP\bin\x64\Debug\voicemore_dsp.dll')">..\VoiceMore.NativeDSP\bin\x64\Debug\voicemore_dsp.dll</_NativeDspDllPath>
+
+    <_NativeAec3DllPath Condition="Exists('..\VoiceMore.NativeDSP\bin\x64\$(Configuration)\voicemore_aec3.dll')">..\VoiceMore.NativeDSP\bin\x64\$(Configuration)\voicemore_aec3.dll</_NativeAec3DllPath>
+    <_NativeAec3DllPath Condition="'$(_NativeAec3DllPath)' == '' and Exists('..\VoiceMore.NativeDSP\bin\x64\Release\voicemore_aec3.dll')">..\VoiceMore.NativeDSP\bin\x64\Release\voicemore_aec3.dll</_NativeAec3DllPath>
+
+    <_ImeX64DllPath Condition="Exists('..\VoiceMore.Ime\bin\x64\$(Configuration)\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\x64\$(Configuration)\VoiceMore.Ime.dll</_ImeX64DllPath>
+    <_ImeX64DllPath Condition="'$(_ImeX64DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\x64\Release\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\x64\Release\VoiceMore.Ime.dll</_ImeX64DllPath>
+    <_ImeX64DllPath Condition="'$(_ImeX64DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\x64\Debug\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\x64\Debug\VoiceMore.Ime.dll</_ImeX64DllPath>
+
+    <_ImeX86DllPath Condition="Exists('..\VoiceMore.Ime\bin\Win32\$(Configuration)\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\Win32\$(Configuration)\VoiceMore.Ime.dll</_ImeX86DllPath>
+    <_ImeX86DllPath Condition="'$(_ImeX86DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\Win32\Release\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\Win32\Release\VoiceMore.Ime.dll</_ImeX86DllPath>
+    <_ImeX86DllPath Condition="'$(_ImeX86DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\Win32\Debug\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\Win32\Debug\VoiceMore.Ime.dll</_ImeX86DllPath>
+    <_ImeX86DllPath Condition="'$(_ImeX86DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\x86\$(Configuration)\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\x86\$(Configuration)\VoiceMore.Ime.dll</_ImeX86DllPath>
+    <_ImeX86DllPath Condition="'$(_ImeX86DllPath)' == '' and Exists('..\VoiceMore.Ime\bin\x86\Release\VoiceMore.Ime.dll')">..\VoiceMore.Ime\bin\x86\Release\VoiceMore.Ime.dll</_ImeX86DllPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="$(_NativeDspDllPath)"
+             Condition="'$(_NativeDspDllPath)' != ''"
+             Link="voicemore_dsp.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="$(_NativeAec3DllPath)"
+             Condition="'$(_NativeAec3DllPath)' != ''"
+             Link="voicemore_aec3.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="..\..\Resources\silero_vad_16k.safetensors"
+             Condition="Exists('..\..\Resources\silero_vad_16k.safetensors')"
+             Link="silero_vad_16k.safetensors"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="..\..\Resources\dtln_aec_128.safetensors"
+             Condition="Exists('..\..\Resources\dtln_aec_128.safetensors')"
+             Link="dtln_aec_128.safetensors"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="$(_ImeX64DllPath)"
+             Condition="'$(_ImeX64DllPath)' != ''"
+             Link="ime\x64\VoiceMore.Ime.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="$(_ImeX86DllPath)"
+             Condition="'$(_ImeX86DllPath)' != ''"
+             Link="ime\x86\VoiceMore.Ime.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

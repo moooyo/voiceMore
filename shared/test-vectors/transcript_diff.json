@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "maxTokenLimit": 4000,
+  "tokenizeCases": [
+    {
+      "name": "mixedCjkEnglishAndNewline",
+      "input": "voice more 的\nAPI_v2's test",
+      "expectedTokens": ["voice", " ", "more", " ", "的", "\n", "API_v2's", " ", "test"]
+    }
+  ],
+  "compareCases": [
+    {
+      "name": "identical",
+      "raw": "今天天气不错",
+      "final": "今天天气不错",
+      "expectedExactPieces": [
+        { "kind": "same", "text": "今天天气不错" }
+      ]
+    },
+    {
+      "name": "bothEmpty",
+      "raw": "",
+      "final": "",
+      "expectedExactPieces": []
+    },
+    {
+      "name": "fullDelete",
+      "raw": "多余内容",
+      "final": "",
+      "expectedExactPieces": [
+        { "kind": "removed", "text": "多余内容" }
+      ]
+    },
+    {
+      "name": "fullAdd",
+      "raw": "",
+      "final": "新增内容",
+      "expectedExactPieces": [
+        { "kind": "added", "text": "新增内容" }
+      ]
+    },
+    {
+      "name": "chineseSelfCorrection",
+      "raw": "嗯明天周三哦不对周四下午三点开会",
+      "final": "周四下午三点开会。",
+      "expectedExactPieces": [
+        { "kind": "removed", "text": "嗯明天周三哦不对" },
+        { "kind": "same", "text": "周四下午三点开会" },
+        { "kind": "added", "text": "。" }
+      ],
+      "assertions": {
+        "hasRemovedContaining": "周三",
+        "hasSameContaining": "周四下午三点开会",
+        "hasExactAdded": "。"
+      }
+    },
+    {
+      "name": "mixedCjkAndEnglish",
+      "raw": "voice more 的启动时间目前是两秒",
+      "final": "VoiceMore 的启动时间目前在两秒。",
+      "expectedExactPieces": [
+        { "kind": "removed", "text": "voice more" },
+        { "kind": "added", "text": "VoiceMore" },
+        { "kind": "same", "text": " 的启动时间目前" },
+        { "kind": "removed", "text": "是" },
+        { "kind": "added", "text": "在" },
+        { "kind": "same", "text": "两秒" },
+        { "kind": "added", "text": "。" }
+      ],
+      "assertions": {
+        "hasAddedContaining": "VoiceMore"
+      }
+    },
+    {
+      "name": "newlinesNeverHighlighted",
+      "raw": "第一条苹果第二条香蕉",
+      "final": "1. 苹果\n2. 香蕉",
+      "assertions": {
+        "noAddedOrRemovedContainsNewline": true
+      }
+    },
+    {
+      "name": "emojiSurrogatePairsPreservedIntact",
+      "raw": "今天开心 😀 去开会",
+      "final": "今天很开心 😀 去开会。",
+      "expectedExactPieces": [
+        { "kind": "same", "text": "今天" },
+        { "kind": "added", "text": "很" },
+        { "kind": "same", "text": "开心 😀 去开会" },
+        { "kind": "added", "text": "。" }
+      ],
+      "assertions": {
+        "hasSameContaining": "😀",
+        "hasAddedContaining": "很"
+      }
+    },
+    {
+      "name": "overMaxTokenLimitFallsBackToSameFinal",
+      "rawRepeatToken": "测",
+      "rawRepeatCount": 2500,
+      "finalRepeatToken": "试",
+      "finalRepeatCount": 2500,
+      "expectedCanCompare": false,
+      "expectedFallbackToSameFinal": true
+    }
+  ]
+}

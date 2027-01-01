@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "sampleRate": 44100,
+  "channels": 1,
+  "bitsPerSample": 16,
+  "format": "pcm_s16le_wav",
+  "wavHeaderBytes": 44,
+  "harmonicWeights": {
+    "fundamental": 0.85,
+    "secondHarmonic": 0.15
+  },
+  "envelope": "sin(pi * t)",
+  "int16Scale": 32767,
+  "events": {
+    "recordingStart": [
+      {
+        "startFrequencyHz": 520.0,
+        "endFrequencyHz": 680.0,
+        "durationSeconds": 0.085,
+        "amplitude": 0.16,
+        "silenceAfterSeconds": 0.0
+      }
+    ],
+    "recordingLocked": [
+      {
+        "startFrequencyHz": 620.0,
+        "endFrequencyHz": 660.0,
+        "durationSeconds": 0.055,
+        "amplitude": 0.14,
+        "silenceAfterSeconds": 0.025
+      },
+      {
+        "startFrequencyHz": 820.0,
+        "endFrequencyHz": 920.0,
+        "durationSeconds": 0.065,
+        "amplitude": 0.16,
+        "silenceAfterSeconds": 0.0
+      }
+    ],
+    "recordingCommit": [
+      {
+        "startFrequencyHz": 680.0,
+        "endFrequencyHz": 880.0,
+        "durationSeconds": 0.080,
+        "amplitude": 0.15,
+        "silenceAfterSeconds": 0.0
+      }
+    ],
+    "recordingCancel": [
+      {
+        "startFrequencyHz": 460.0,
+        "endFrequencyHz": 310.0,
+        "durationSeconds": 0.080,
+        "amplitude": 0.14,
+        "silenceAfterSeconds": 0.0
+      }
+    ],
+    "error": [
+      {
+        "startFrequencyHz": 320.0,
+        "endFrequencyHz": 280.0,
+        "durationSeconds": 0.070,
+        "amplitude": 0.16,
+        "silenceAfterSeconds": 0.030
+      },
+      {
+        "startFrequencyHz": 260.0,
+        "endFrequencyHz": 220.0,
+        "durationSeconds": 0.090,
+        "amplitude": 0.16,
+        "silenceAfterSeconds": 0.0
+      }
+    ]
+  }
+}

@@ -1,0 +1,415 @@
+{
+  "schemaVersion": 1,
+  "writingScenes": [
+    {
+      "id": "general",
+      "promptName": "General",
+      "defaultStyleInstruction": "Natural written tone.",
+      "zhDisplayName": "通用",
+      "zhExampleSpoken": "嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈",
+      "zhExampleWritten": "API 的改动我看过了，user id 那里好像还有点问题，请再看一下。"
+    },
+    {
+      "id": "chat",
+      "promptName": "Chat & Messaging",
+      "defaultStyleInstruction": "Casual messaging tone.",
+      "zhDisplayName": "聊天",
+      "zhExampleSpoken": "嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈",
+      "zhExampleWritten": "API 的改动我看过了，user id 那里好像还有点问题，你再看一下哈"
+    },
+    {
+      "id": "email",
+      "promptName": "Email",
+      "defaultStyleInstruction": "Polite email tone with clean paragraph breaks.",
+      "zhDisplayName": "邮件",
+      "zhExampleSpoken": "嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈",
+      "zhExampleWritten": "您好：\n\nAPI 的改动我已看过，user id 部分似乎还有些问题，麻烦您再确认一下。\n\n谢谢！"
+    },
+    {
+      "id": "code",
+      "promptName": "Code & Technical",
+      "defaultStyleInstruction": "Precise technical style: preserve identifiers, APIs, CLI flags, filenames, and ZH-EN terms.",
+      "zhDisplayName": "代码",
+      "zhExampleSpoken": "嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈",
+      "zhExampleWritten": "API 的改动我看过了，userID 那里好像还有点问题，你再看一下。"
+    },
+    {
+      "id": "document",
+      "promptName": "Docs & Notes",
+      "defaultStyleInstruction": "Clean written documentation tone.",
+      "zhDisplayName": "文档",
+      "zhExampleSpoken": "嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈",
+      "zhExampleWritten": "API 改动已看过。user id 部分似乎仍有问题，需再检查一次。"
+    }
+  ],
+  "translationLanguages": {
+    "defaultCodes": [
+      "en",
+      "zh-Hans",
+      "ja"
+    ],
+    "defaultActiveCode": "en",
+    "all": [
+      {
+        "code": "en",
+        "promptName": "English",
+        "nativeName": "English",
+        "shortBadge": "EN",
+        "zhDisplayName": "英语"
+      },
+      {
+        "code": "zh-Hans",
+        "promptName": "Simplified Chinese",
+        "nativeName": "简体中文",
+        "shortBadge": "简中",
+        "zhDisplayName": "简体中文"
+      },
+      {
+        "code": "zh-Hant",
+        "promptName": "Traditional Chinese",
+        "nativeName": "繁體中文",
+        "shortBadge": "繁中",
+        "zhDisplayName": "繁体中文"
+      },
+      {
+        "code": "ja",
+        "promptName": "Japanese",
+        "nativeName": "日本語",
+        "shortBadge": "日本語",
+        "zhDisplayName": "日语"
+      },
+      {
+        "code": "ko",
+        "promptName": "Korean",
+        "nativeName": "한국어",
+        "shortBadge": "한국어",
+        "zhDisplayName": "韩语"
+      },
+      {
+        "code": "fr",
+        "promptName": "French",
+        "nativeName": "Français",
+        "shortBadge": "FR",
+        "zhDisplayName": "法语"
+      },
+      {
+        "code": "de",
+        "promptName": "German",
+        "nativeName": "Deutsch",
+        "shortBadge": "DE",
+        "zhDisplayName": "德语"
+      },
+      {
+        "code": "es",
+        "promptName": "Spanish",
+        "nativeName": "Español",
+        "shortBadge": "ES",
+        "zhDisplayName": "西班牙语"
+      },
+      {
+        "code": "pt",
+        "promptName": "Portuguese",
+        "nativeName": "Português",
+        "shortBadge": "PT",
+        "zhDisplayName": "葡萄牙语"
+      },
+      {
+        "code": "it",
+        "promptName": "Italian",
+        "nativeName": "Italiano",
+        "shortBadge": "IT",
+        "zhDisplayName": "意大利语"
+      },
+      {
+        "code": "ru",
+        "promptName": "Russian",
+        "nativeName": "Русский",
+        "shortBadge": "RU",
+        "zhDisplayName": "俄语"
+      },
+      {
+        "code": "ar",
+        "promptName": "Arabic",
+        "nativeName": "العربية",
+        "shortBadge": "AR",
+        "zhDisplayName": "阿拉伯语"
+      },
+      {
+        "code": "th",
+        "promptName": "Thai",
+        "nativeName": "ไทย",
+        "shortBadge": "TH",
+        "zhDisplayName": "泰语"
+      },
+      {
+        "code": "vi",
+        "promptName": "Vietnamese",
+        "nativeName": "Tiếng Việt",
+        "shortBadge": "VI",
+        "zhDisplayName": "越南语"
+      }
+    ]
+  },
+  "historyRetentionPolicies": [
+    {
+      "id": "forever",
+      "days": null,
+      "zhDisplayName": "永久"
+    },
+    {
+      "id": "oneYear",
+      "days": 365,
+      "zhDisplayName": "1 年"
+    },
+    {
+      "id": "oneMonth",
+      "days": 30,
+      "zhDisplayName": "1 个月"
+    },
+    {
+      "id": "oneWeek",
+      "days": 7,
+      "zhDisplayName": "1 周"
+    },
+    {
+      "id": "oneDay",
+      "days": 1,
+      "zhDisplayName": "24 小时"
+    },
+    {
+      "id": "never",
+      "days": null,
+      "zhDisplayName": "不保留"
+    }
+  ],
+  "windowTitleSceneHeuristics": {
+    "email": [
+      "gmail",
+      "outlook",
+      "mail"
+    ],
+    "chat": [
+      "slack",
+      "discord",
+      "wechat",
+      "whatsapp"
+    ],
+    "code": [
+      "github",
+      "gitlab",
+      "pull request"
+    ],
+    "document": [
+      "notion",
+      "google docs",
+      "feishu",
+      "confluence"
+    ]
+  },
+  "macOSSceneApps": {
+    "chat": [
+      "com.alibaba.DingTalkMac",
+      "com.apple.MobileSMS",
+      "com.bytedance.feishu",
+      "com.electron.lark",
+      "com.hnc.Discord",
+      "com.tencent.qq",
+      "com.tencent.xinWeChat",
+      "com.tinyspeck.slackmacgap",
+      "net.whatsapp.WhatsApp",
+      "org.whispersystems.signal-desktop",
+      "ru.keepcoder.Telegram"
+    ],
+    "email": [
+      "com.apple.mail",
+      "com.microsoft.Outlook",
+      "com.mimestream.Mimestream",
+      "com.readdle.smartemail-Mac",
+      "com.superhuman.Electron",
+      "org.mozilla.thunderbird"
+    ],
+    "code": [
+      "com.apple.Terminal",
+      "com.apple.dt.Xcode",
+      "com.googlecode.iterm2",
+      "com.microsoft.VSCode",
+      "com.microsoft.VSCodeInsiders",
+      "com.mitchellh.ghostty",
+      "com.todesktop.230313mzl4w4u92",
+      "dev.baocode.desktop",
+      "dev.warp.Warp-Stable",
+      "dev.zed.Zed",
+      "net.kovidgoyal.kitty",
+      "org.alacritty"
+    ],
+    "codePrefixes": [
+      "com.jetbrains."
+    ],
+    "document": [
+      "abnerworks.Typora",
+      "com.apple.Notes",
+      "com.apple.iWork.Pages",
+      "com.linear",
+      "com.microsoft.Word",
+      "com.ulyssesapp.mac",
+      "md.obsidian",
+      "net.shinyfrog.bear",
+      "notion.id"
+    ]
+  },
+  "windowsSceneApps": {
+    "chat": [
+      "Weixin.exe",
+      "WeChat.exe",
+      "Lark.exe",
+      "Feishu.exe",
+      "Slack.exe",
+      "Discord.exe",
+      "Telegram.exe",
+      "QQ.exe",
+      "DingTalk.exe",
+      "ms-teams.exe",
+      "Teams.exe"
+    ],
+    "email": [
+      "OUTLOOK.EXE",
+      "olk.exe",
+      "thunderbird.exe"
+    ],
+    "code": [
+      "Code.exe",
+      "Code - Insiders.exe",
+      "Cursor.exe",
+      "Zed.exe",
+      "BaoCode.exe",
+      "devenv.exe",
+      "WindowsTerminal.exe",
+      "OpenConsole.exe",
+      "conhost.exe",
+      "alacritty.exe",
+      "wezterm-gui.exe",
+      "mintty.exe",
+      "idea64.exe",
+      "clion64.exe",
+      "pycharm64.exe",
+      "rider64.exe",
+      "goland64.exe",
+      "webstorm64.exe"
+    ],
+    "document": [
+      "Notion.exe",
+      "Obsidian.exe",
+      "WINWORD.EXE",
+      "Typora.exe",
+      "Notepad.exe"
+    ]
+  },
+  "windowsTerminals": [
+    "WindowsTerminal.exe",
+    "OpenConsole.exe",
+    "conhost.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "mintty.exe",
+    "wt.exe"
+  ],
+  "windowsLaunchers": [
+    "SearchHost.exe",
+    "SearchApp.exe",
+    "StartMenuExperienceHost.exe",
+    "PowerToys.PowerLauncher.exe",
+    "Flow.Launcher.exe",
+    "uTools.exe",
+    "Listary.exe",
+    "Everything.exe"
+  ],
+  "windowsPasswordManagers": [
+    "1Password.exe",
+    "Bitwarden.exe",
+    "KeePass.exe",
+    "KeePassXC.exe",
+    "LastPass.exe",
+    "Dashlane.exe",
+    "Enpass.exe",
+    "NordPass.exe",
+    "ProtonPass.exe"
+  ],
+  "windowsDefaultImeExcluded": [
+    "devenv.exe",
+    "JetBrains\\*"
+  ],
+  "windowsLlamaPresets": {
+    "defaultBaseURL": "http://127.0.0.1:9931",
+    "defaultASRModelID": "Qwen3-ASR-1.7B-Q8_0",
+    "defaultLLMModelID": "Qwen3.5-4B-Q4_K_M",
+    "minRequiredServerDate": "2026-12-21",
+    "customModelIdRegex": "^[\\w.-]+/[\\w.-]+(:[\\w.-]+)?$",
+    "packs": {
+      "recommended": {
+        "id": "recommended",
+        "zhLabel": "推荐 · 5.3 GB",
+        "zhNote": "识别和润色更准",
+        "asrShortName": "Qwen3-ASR-1.7B-Q8_0",
+        "llmShortName": "Qwen3.5-4B-Q4_K_M",
+        "totalSizeGB": 5.3
+      },
+      "lite": {
+        "id": "lite",
+        "zhLabel": "轻量 · 2.2 GB",
+        "zhNote": "占用更少，没有独立显卡时选它",
+        "asrShortName": "Qwen3-ASR-0.6B-Q8_0",
+        "llmShortName": "Qwen3.5-2B-Q4_K_M",
+        "totalSizeGB": 2.2
+      }
+    },
+    "asrModels": [
+      {
+        "shortName": "Qwen3-ASR-1.7B-Q8_0",
+        "fullModelId": "ggml-org/Qwen3-ASR-1.7B-GGUF:Q8_0",
+        "sizeGB": 2.5,
+        "pack": "recommended"
+      },
+      {
+        "shortName": "Qwen3-ASR-0.6B-Q8_0",
+        "fullModelId": "ggml-org/Qwen3-ASR-0.6B-GGUF:Q8_0",
+        "sizeGB": 0.9,
+        "pack": "lite"
+      },
+      {
+        "shortName": "Voxtral-Mini-3B-2507-Q4_K_M",
+        "fullModelId": "ggml-org/Voxtral-Mini-3B-2507-GGUF:Q4_K_M",
+        "sizeGB": 2.4,
+        "pack": null
+      }
+    ],
+    "llmModels": [
+      {
+        "shortName": "Qwen3.5-4B-Q4_K_M",
+        "fullModelId": "unsloth/Qwen3.5-4B-GGUF:Q4_K_M",
+        "sizeGB": 2.8,
+        "pack": "recommended"
+      },
+      {
+        "shortName": "Qwen3.5-2B-Q4_K_M",
+        "fullModelId": "unsloth/Qwen3.5-2B-GGUF:Q4_K_M",
+        "sizeGB": 1.3,
+        "pack": "lite"
+      },
+      {
+        "shortName": "Qwen3-8B-Q4_K_M",
+        "fullModelId": "unsloth/Qwen3-8B-GGUF:Q4_K_M",
+        "sizeGB": 5.0,
+        "pack": null
+      },
+      {
+        "shortName": "gemma-3-12b-it-Q4_K_M",
+        "fullModelId": "ggml-org/gemma-3-12b-it-GGUF:Q4_K_M",
+        "sizeGB": 7.3,
+        "pack": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "exportHeader": "spoken_form,written_form,notes,category",
+  "exportAndRoundTripCases": [
+    {
+      "name": "standardEntriesWithCommaInNotes",
+      "entries": [
+        {
+          "spokenForm": "库伯内提斯",
+          "writtenForm": "Kubernetes",
+          "notes": "K8s, ops",
+          "category": "Tech"
+        },
+        {
+          "spokenForm": "",
+          "writtenForm": "VoiceMore",
+          "notes": "",
+          "category": "Product"
+        }
+      ],
+      "expectedCsv": "spoken_form,written_form,notes,category\n库伯内提斯,Kubernetes,\"K8s, ops\",Tech\n,VoiceMore,,Product\n"
+    },
+    {
+      "name": "crlfInsideNotesQuoted",
+      "entries": [
+        {
+          "spokenForm": "foo",
+          "writtenForm": "Bar",
+          "notes": "a\r\nb",
+          "category": ""
+        }
+      ],
+      "expectedCsv": "spoken_form,written_form,notes,category\nfoo,Bar,\"a\r\nb\",\n"
+    },
+    {
+      "name": "embeddedDoubleQuotesEscaped",
+      "entries": [
+        {
+          "spokenForm": "a\"b",
+          "writtenForm": "C\"D",
+          "notes": "note \"x\"",
+          "category": "Cat"
+        }
+      ],
+      "expectedCsv": "spoken_form,written_form,notes,category\n\"a\"\"b\",\"C\"\"D\",\"note \"\"x\"\"\",Cat\n"
+    }
+  ],
+  "parseCases": [
+    {
+      "name": "singleColumnSimpleWordList",
+      "csv": "Anthropic\nSileroVAD\n",
+      "expected": [
+        { "spokenForm": "", "writtenForm": "Anthropic", "notes": "", "category": "" },
+        { "spokenForm": "", "writtenForm": "SileroVAD", "notes": "", "category": "" }
+      ]
+    },
+    {
+      "name": "utf8BomQuotedHeaderAndCrlfInFields",
+      "csv": "\uFEFF\"spoken_form\",\"written_form\",\"notes\",\"category\"\r\n\"kuber\",\"Kubernetes\",\"line1\r\nline2\",\"Tech\"\r\n,\"VoiceMore\",\"\",\"App\"\r\n",
+      "expected": [
+        { "spokenForm": "kuber", "writtenForm": "Kubernetes", "notes": "line1\r\nline2", "category": "Tech" },
+        { "spokenForm": "", "writtenForm": "VoiceMore", "notes": "", "category": "App" }
+      ]
+    },
+    {
+      "name": "headerlessTwoColumnWordRowNotMistakenForHeader",
+      "csv": "Word,Microsoft Word\r\nExcel,Microsoft Excel\r\n",
+      "expected": [
+        { "spokenForm": "Word", "writtenForm": "Microsoft Word", "notes": "", "category": "" },
+        { "spokenForm": "Excel", "writtenForm": "Microsoft Excel", "notes": "", "category": "" }
+      ]
+    },
+    {
+      "name": "singleColumnWithExplicitHeader",
+      "csv": "word\nAnthropic\nSileroVAD\n",
+      "expected": [
+        { "spokenForm": "", "writtenForm": "Anthropic", "notes": "", "category": "" },
+        { "spokenForm": "", "writtenForm": "SileroVAD", "notes": "", "category": "" }
+      ]
+    },
+    {
+      "name": "crOnlyLineEndings",
+      "csv": "foo,Bar\rbaz,Qux\r",
+      "expected": [
+        { "spokenForm": "foo", "writtenForm": "Bar", "notes": "", "category": "" },
+        { "spokenForm": "baz", "writtenForm": "Qux", "notes": "", "category": "" }
+      ]
+    },
+    {
+      "name": "emptyAndWhitespaceRowsSkipped",
+      "csv": "spoken_form,written_form,notes,category\n\n   ,   ,   ,   \n,OnlyWritten,,\nignoredWithoutWritten,,,\n",
+      "expected": [
+        { "spokenForm": "", "writtenForm": "OnlyWritten", "notes": "", "category": "" }
+      ]
+    }
+  ]
+}

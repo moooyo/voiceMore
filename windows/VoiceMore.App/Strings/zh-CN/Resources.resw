@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>Voice More</value></data>
+  <data name="Nav_Overview" xml:space="preserve"><value>概览</value></data>
+  <data name="Nav_History" xml:space="preserve"><value>历史记录</value></data>
+  <data name="Nav_Dictionary" xml:space="preserve"><value>个人词典</value></data>
+  <data name="Nav_WritingStyle" xml:space="preserve"><value>写作风格</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Nav_CollapsePane" xml:space="preserve"><value>收起导航</value></data>
+  <data name="Nav_ExpandPane" xml:space="preserve"><value>展开导航</value></data>
+  <data name="Search_Label" xml:space="preserve"><value>搜索</value></data>
+  <data name="Search_Clear" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="Search_PlaceholderGlobal" xml:space="preserve"><value>搜索历史、词典和设置</value></data>
+  <data name="Search_PlaceholderHistory" xml:space="preserve"><value>搜索历史记录</value></data>
+  <data name="Search_PlaceholderDictionary" xml:space="preserve"><value>搜索个人词典</value></data>
+  <data name="Search_NoMatch" xml:space="preserve"><value>没有匹配的结果</value></data>
+  <data name="Search_SuggestionsLabel" xml:space="preserve"><value>搜索建议</value></data>
+  <data name="Settings_Home" xml:space="preserve"><value>设置</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>常规</value></data>
+  <data name="Settings_Audio" xml:space="preserve"><value>音频</value></data>
+  <data name="Settings_Keys" xml:space="preserve"><value>快捷键与翻译</value></data>
+  <data name="Settings_Input" xml:space="preserve"><value>输入</value></data>
+  <data name="Settings_Models" xml:space="preserve"><value>AI 模型</value></data>
+  <data name="Settings_About" xml:space="preserve"><value>关于</value></data>
+  <data name="Settings_BackTooltip" xml:space="preserve"><value>返回设置（Alt+←）</value></data>
+  <data name="Toast_Deleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Toast_Undo" xml:space="preserve"><value>撤销</value></data>
+  <data name="Toast_Connected" xml:space="preserve"><value>已连接</value></data>
+  <data name="Toast_ModelsReady" xml:space="preserve"><value>模型准备好了</value></data>
+  <data name="Toast_ModelDownloaded" xml:space="preserve"><value>模型已下载</value></data>
+  <data name="Toast_AudioExported" xml:space="preserve"><value>录音已导出</value></data>
+  <data name="Toast_Repolished" xml:space="preserve"><value>已重新润色</value></data>
+  <data name="Toast_Retranscribed" xml:space="preserve"><value>已重新识别</value></data>
+  <data name="Toast_StyleUpdated" xml:space="preserve"><value>已更新</value></data>
+  <data name="Toast_StyleReset" xml:space="preserve"><value>已重置</value></data>
+  <data name="Toast_ImportEmpty" xml:space="preserve"><value>没有新词条</value></data>
+  <data name="History_FailedPreview" xml:space="preserve"><value>还没有识别，录音已保留</value></data>
+  <data name="History_IncognitoBanner" xml:space="preserve"><value>无痕模式已开启，新的听写不会保存。</value></data>
+  <data name="History_IncognitoEmptyHint" xml:space="preserve"><value>无痕模式已开启，新的听写不会保存</value></data>
+  <data name="History_Repolishing" xml:space="preserve"><value>正在重新润色…</value></data>
+  <data name="History_Retranscribing" xml:space="preserve"><value>正在重新识别…</value></data>
+  <data name="History_Today" xml:space="preserve"><value>今天</value></data>
+  <data name="History_Yesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="Mode_All" xml:space="preserve"><value>全部</value></data>
+  <data name="Mode_Dictation" xml:space="preserve"><value>听写</value></data>
+  <data name="Mode_Translation" xml:space="preserve"><value>翻译</value></data>
+  <data name="Mode_SelectionEdit" xml:space="preserve"><value>改写</value></data>
+  <data name="Mode_SelectionEditFull" xml:space="preserve"><value>选区改写</value></data>
+  <data name="View_Final" xml:space="preserve"><value>成稿</value></data>
+  <data name="View_Diff" xml:space="preserve"><value>对照</value></data>
+  <data name="View_Raw" xml:space="preserve"><value>原话</value></data>
+  <data name="Overview_Range7" xml:space="preserve"><value>7 天</value></data>
+  <data name="Overview_Range30" xml:space="preserve"><value>30 天</value></data>
+  <data name="Overview_Recent" xml:space="preserve"><value>最近</value></data>
+  <data name="Overview_ViewAll" xml:space="preserve"><value>查看全部</value></data>
+  <data name="Overview_TopApps" xml:space="preserve"><value>常用应用</value></data>
+  <data name="Overview_NoData" xml:space="preserve"><value>还没有数据</value></data>
+  <data name="Cue_NeedMic" xml:space="preserve"><value>需要麦克风权限</value></data>
+  <data name="Cue_NoRightFn" xml:space="preserve"><value>还没收到过右 Fn</value></data>
+  <data name="Cue_ImeNotEnabled" xml:space="preserve"><value>输入法未启用</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Common_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Common_Delete" xml:space="preserve"><value>删除</value></data>
+  <data name="Common_Copy" xml:space="preserve"><value>复制</value></data>
+  <data name="Common_Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Common_More" xml:space="preserve"><value>更多</value></data>
+  <data name="Common_DismissNotice" xml:space="preserve"><value>不再提示</value></data>
+</root>

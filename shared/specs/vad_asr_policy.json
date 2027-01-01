@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "streamingVAD": {
+    "standard": {
+      "sampleRate": 16000,
+      "frameSize": 512,
+      "speechThreshold": 0.50,
+      "preRollFrames": 12,
+      "trailingPadFrames": 5,
+      "minSpeechFrames": 5,
+      "minCommitSpeechFrames": 64,
+      "commitSilenceFrames": 50,
+      "shortSpeechCommitSilenceFrames": 62,
+      "maxSegmentFrames": 938
+    },
+    "whisper": {
+      "sampleRate": 16000,
+      "frameSize": 512,
+      "speechThreshold": 0.28,
+      "preRollFrames": 14,
+      "trailingPadFrames": 5,
+      "minSpeechFrames": 4,
+      "minCommitSpeechFrames": 48,
+      "commitSilenceFrames": 50,
+      "shortSpeechCommitSilenceFrames": 62,
+      "maxSegmentFrames": 938
+    },
+    "speakingMaxConsecutiveSilenceFramesExclusive": 4,
+    "unstableInterimTrailingPunctuation": [
+      "。",
+      "，",
+      "、",
+      "；",
+      "？",
+      "！",
+      ".",
+      ",",
+      ";",
+      "?",
+      "!"
+    ],
+    "cjkScalarRanges": [
+      [12288, 12351],
+      [13312, 19903],
+      [19968, 40959],
+      [63744, 64255],
+      [65280, 65519]
+    ]
+  },
+  "asrPolicy": {
+    "sampleRate": 16000,
+    "interimFirstPassSamples": 4800,
+    "interimFastNewSamples": 4800,
+    "interimMediumNewSamples": 6400,
+    "interimLongNewSamples": 8000,
+    "interimFastUpperBoundSamples": 64000,
+    "interimMediumUpperBoundSamples": 128000,
+    "finalTailSilencePadSamples": 2400,
+    "maxFullRecordingFinalPassSamples": 320000,
+    "maxFullRecordingExtraSilenceSamples": 48000,
+    "tailReuseMinTrailingSilenceFrames": 5,
+    "tailReuseMinInterimSilenceFrames": 3,
+    "reconcileOuterTrimThresholdStandard": 0.008,
+    "reconcileOuterTrimThresholdWhisper": 0.003,
+    "reconcileOuterTrimPadMs": 250,
+    "contextualPromptPriorTailChars": 80,
+    "minValidAudioDurationSeconds": 0.25
+  },
+  "audioProcessing": {
+    "sampleRate": 16000,
+    "trimSilence": {
+      "defaultThreshold": 0.008,
+      "whisperThreshold": 0.003,
+      "defaultWindowMs": 20,
+      "defaultPadMs": 120
+    },
+    "whisperGain": {
+      "defaultGain": 4.0,
+      "curve": "tanh(x * gain)"
+    },
+    "normalizeForASR": {
+      "minPeak": 0.015,
+      "targetPeak": 0.50,
+      "maxGain": 4.0,
+      "minAppliedGainExclusive": 1.05
+    },
+    "computeNormalizedLevel": {
+      "rmsFloor": 1e-6,
+      "minDb": -50.0,
+      "maxDb": -8.0,
+      "dbSpan": 42.0
+    },
+    "tailDrain": {
+      "minPostReleaseSeconds": 0.03,
+      "maxWaitSeconds": 0.14,
+      "pollIntervalMs": 15
+    }
+  },
+  "hybridAEC": {
+    "sampleRate": 16000,
+    "aec3FrameSize": 160,
+    "dtlnBlockLen": 512,
+    "dtlnHopSize": 128,
+    "dtlnLookaheadSamples": 384,
+    "dtlnFlushExtraHops": 2,
+    "silenceRMSThreshold": 0.0005,
+    "silenceThresholdDbfs": -66.0,
+    "activeHangoverFrames": 150,
+    "baselineRenderDelayMs": 16,
+    "stage2ExtraDelayThresholdMs": 12,
+    "maxExtraDelaySamples": 8000,
+    "missingRefPassthroughMicSamples": 640,
+    "waitRefMaxMicSamples": 640,
+    "sileroVAD": {
+      "sampleRate": 16000,
+      "frameSize": 512,
+      "contextSize": 64,
+      "reflectPad": 64,
+      "hiddenSize": 128,
+      "stftWindowLength": 256,
+      "stftHopLength": 128,
+      "stftBins": 129,
+      "tensorCount": 14
+    },
+    "dtln128": {
+      "sampleRate": 16000,
+      "blockLen": 512,
+      "blockShift": 128,
+      "fftBins": 257,
+      "hiddenSize": 128,
+      "normEps": 1e-7,
+      "tensorCount": 26
+    }
+  }
+}

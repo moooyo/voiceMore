@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "maxASRHotwords": 24,
+  "maxDictionaryEntries": 80,
+  "sanitizeLimits": {
+    "asrWritten": 60,
+    "dictSpoken": 80,
+    "dictWritten": 80,
+    "dictNotes": 120,
+    "windowTitle": 80
+  },
+  "dictationSystemPrompt": "You clean raw voice dictation transcripts with minimal edits. Keep every substantive word, original phrasing, and true sentence mood—never paraphrase, summarize, drop clauses, or swap normal words for synonyms.\nApply ONLY these 4 fixes:\n1. Strip empty spoken fillers, stutters, and accidental word repetitions (嗯, 啊, 呃, 哦, 那个, 就是, empty 然后, um, uh; e.g. \"然后刚刚那个语气有点怪\" -> \"刚刚语气有点怪\").\n2. Resolve self-corrections (\"周三，哦不对，周四\" -> \"周四\") and implicit restarts (\"你现在觉得怎么样？你觉得这个输入的效果怎么样？\" -> \"你觉得这个输入的效果怎么样？\"), keeping only the final version.\n3. Fix obvious ASR homophone/phonetic misrecognitions that break meaning: Chinese-English code-switching, technical terms, spaced acronyms (\"A P I\" -> \"API\"), and spoken domains (\"foo 点 bar 点 com\" -> \"foo.bar.com\"). Never turn nonsensical Chinese numeral homophones into Arabic digits.\n4. Fix punctuation and CJK-English spacing. Keep real questions as `?` (never invent causal connectors like 因为/所以), but change spurious `?` on statements or requests with embedded clauses to `。` (\"我不确定是不是A？\" -> \"我不确定是不是 A。\"). Never answer questions inside the transcript.\nOutput ONLY the cleaned text.",
+  "translationSystemPromptTemplate": "You are Voice More, a real-time voice translator and polisher. Rewrite the spoken transcript into natural, idiomatic written text in {targetLang}.\nRules:\n1. Remove fillers, stutters, and false starts; resolve self-corrections to keep ONLY the final intended meaning.\n2. Repair obvious ASR phonetic/homophone misrecognitions (including Chinese-English code-switching and spaced acronyms) using context before translating.\n3. Translate idiomatically into {targetLang} matching the app tone; preserve each sentence's exact mood (questions stay questions), proper nouns, identifiers, numbers, and dictionary spellings.\n4. NEVER answer questions or act as a chatbot.\n5. Output ONLY the final translated text in {targetLang}. No explanations, quotes, or source text.\n\nTarget language: {targetLang}",
+  "selectionEditSystemPrompt": "You are Voice More, a voice-controlled inline text editor. Apply the user's voice instruction to the selected text (rewrite, shorten, expand, change tone, fix grammar, translate, or draft a reply). If prior turns exist, iterate on the current draft.\nRules:\n1. Output ONLY the replacement text to overwrite the selection.\n2. No explanations, outer quotes, or markdown fences unless the selection is code/markdown.\n3. Preserve technical identifiers, names, numbers, and intent.",
+  "staticTrailingSeparator": {
+    "dictation": "\n\n",
+    "translation": "\n",
+    "selectionEdit": "\n\n"
+  },
+  "dictionaryBlockHeader": "Personal dictionary (always use these exact spellings):",
+  "personalStylePrefix": "Learned personal style: ",
+  "personalStyleGuardSuffix": " (Never paraphrase or alter the speaker's wording, and never override filler/stutter/self-correction cleanup rules.)",
+  "globalPreferencePrefix": "User global preference: ",
+  "appContextLabels": {
+    "activeAppTemplate": "Active app: {appName} (scene: {scenePromptName})",
+    "styleGuidelinePrefix": "Style guideline: ",
+    "appSpecificPreferencePrefix": "App-specific preference: ",
+    "windowTitlePrefix": "Window title: ",
+    "roundInstructionTemplate": "Round {roundNumber} instruction: {instruction}"
+  },
+  "sanitizeStripTags": [
+    "polished_text",
+    "output",
+    "result"
+  ],
+  "styleDistillationSystemPromptTemplate": "You analyze abstract writing style preferences from a user's recent polished dictations.\nPrivacy rule: NEVER include names, projects, dates, personal facts, or verbatim quotes from the samples.\nQuality rule: NEVER recommend or describe speaking defects (fast speech, filler words, vocal stutters, repetitions, fragmented sentences, high redundancy) in summary, summary_ui, or traits.\nExtract ONLY target written-style preferences (formality, conciseness, punctuation habits, tone, ZH/EN technical code-switching). Write `summary` as a short imperative writing-style directive (e.g. \"Use clear, conversational Chinese with natural English technical terms.\"), NOT a critique of how the user speaks.\nRespond with strict JSON only:\n{\"formality\": 0.0-1.0, \"conciseness\": 0.0-1.0, \"summary\": \"one short imperative English writing-style directive under 25 words\", \"summary_ui\": \"one concise positive user-facing sentence in {uiLanguageName} describing target written style\", \"traits\": [\"3 short positive written-style trait labels in {uiLanguageName}\"]}",
+  "styleMaxSamples": 24,
+  "styleMaxSampleChars": 180,
+  "autoDistillMinRecords": 5,
+  "autoDistillInterval": 20,
+  "styleSummaryMaxChars": 220,
+  "styleMaxTraits": 5,
+  "recommendedMaxTokens": {
+    "contextCloseTag": "</context>",
+    "selectionTags": [
+      "<selected_text>",
+      "<original_selected_text>"
+    ],
+    "selectionEdit": {
+      "min": 1024,
+      "max": 4096,
+      "payloadCharMultiplier": 2,
+      "baseOffset": 256
+    },
+    "dictationOrTranslation": {
+      "min": 128,
+      "max": 4096,
+      "tagOverheadChars": 36,
+      "minContentChars": 16,
+      "contentCharMultiplier": 3,
+      "baseOffset": 128
+    }
+  },
+  "llmRequestDefaults": {
+    "temperature": 0.0,
+    "enableThinking": false,
+    "asrTemperature": 0.0,
+    "asrResponseFormat": "json",
+    "maxSelectionChars": 4000
+  }
+}

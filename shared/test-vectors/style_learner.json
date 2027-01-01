@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "baselineCases": [
+    {
+      "name": "twelvePoliteMailDictations",
+      "repeatCount": 12,
+      "recordTemplate": {
+        "appName": "Mail",
+        "bundleID": "com.apple.mail",
+        "mode": "dictation",
+        "rawTranscript": "请帮我看一下这个 PR",
+        "finalText": "请帮我看一下这个 PR，谢谢。"
+      },
+      "overrides": [],
+      "expected": {
+        "analyzedRecordCount": 12,
+        "formalityScore": 0.90,
+        "concisenessScore": 0.92,
+        "matchProgress": 0.17,
+        "tolerance": 0.001,
+        "traits": [
+          "Concise & direct",
+          "Polite & professional",
+          "Natural ZH/EN technical mix"
+        ]
+      }
+    },
+    {
+      "name": "wordBoundaryGuardsAvoidSubstringFalseCasualHits",
+      "records": [
+        {
+          "appName": "Mail",
+          "bundleID": "com.apple.mail",
+          "mode": "dictation",
+          "rawTranscript": "",
+          "finalText": "They look at the token execution book before proceeding."
+        },
+        {
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes",
+          "mode": "dictation",
+          "rawTranscript": "",
+          "finalText": "请按计划进行执行与银行行业运行检查。"
+        }
+      ],
+      "overrides": [],
+      "expected": {
+        "analyzedRecordCount": 2,
+        "minFormalityScore": 0.70,
+        "formalityScore": 0.90,
+        "tolerance": 0.001
+      }
+    }
+  ],
+  "autoDistillationTriggerCases": {
+    "legacySignature": [
+      { "totalDictations": 4, "lastAnalyzedCount": 0, "expected": false },
+      { "totalDictations": 5, "lastAnalyzedCount": 0, "expected": true },
+      { "totalDictations": 12, "lastAnalyzedCount": 0, "expected": true },
+      { "totalDictations": 20, "lastAnalyzedCount": 12, "expected": false },
+      { "totalDictations": 25, "lastAnalyzedCount": 5, "expected": true }
+    ],
+    "deltaSignature": [
+      { "newDictationsSinceLastDistill": 4, "totalAvailableDictations": 4, "hasDistilledBefore": false, "expected": false },
+      { "newDictationsSinceLastDistill": 5, "totalAvailableDictations": 5, "hasDistilledBefore": false, "expected": true },
+      { "newDictationsSinceLastDistill": 19, "totalAvailableDictations": 500, "hasDistilledBefore": true, "expected": false },
+      { "newDictationsSinceLastDistill": 20, "totalAvailableDictations": 20, "hasDistilledBefore": true, "expected": true }
+    ]
+  },
+  "parseDistilledJsonCases": [
+    {
+      "name": "validJsonAfterThinkBlock",
+      "existingAnalyzedRecordCount": 12,
+      "rawOutput": "<think>analyzing</think>\n{\"formality\": 0.72, \"conciseness\": 0.81, \"summary\": \"Polite, concise technical Chinese with preserved English identifiers.\", \"traits\": [\"Concise\", \"Polite\", \"ZH/EN Tech\"]}",
+      "expectedValid": true,
+      "expectedFormalityScore": 0.72,
+      "expectedConcisenessScore": 0.81,
+      "expectedStyleSummary": "Polite, concise technical Chinese with preserved English identifiers.",
+      "expectedTraits": ["Concise", "Polite", "ZH/EN Tech"],
+      "expectedMatchProgress": 0.32,
+      "tolerance": 0.001
+    },
+    {
+      "name": "invertedBracesWithTrailingObject",
+      "existingAnalyzedRecordCount": 0,
+      "rawOutput": "} trailing malformed {\"formality\": 0.5",
+      "expectedValid": false
+    },
+    {
+      "name": "invertedEmptyBraces",
+      "existingAnalyzedRecordCount": 0,
+      "rawOutput": "}{",
+      "expectedValid": false
+    },
+    {
+      "name": "emptyJsonObject",
+      "existingAnalyzedRecordCount": 0,
+      "rawOutput": "{}",
+      "expectedValid": true,
+      "expectedFormalityScore": 0.5,
+      "expectedConcisenessScore": 0.5,
+      "tolerance": 0.001
+    },
+    {
+      "name": "partialFormalityOnly",
+      "existingAnalyzedRecordCount": 0,
+      "rawOutput": "{\"formality\": 0.4}",
+      "expectedValid": true,
+      "expectedFormalityScore": 0.4,
+      "expectedConcisenessScore": 0.5,
+      "tolerance": 0.001
+    },
+    {
+      "name": "clampsOutOfRangeScores",
+      "existingAnalyzedRecordCount": 0,
+      "rawOutput": "{\"formality\": 1.5, \"conciseness\": -0.2}",
+      "expectedValid": true,
+      "expectedFormalityScore": 1.0,
+      "expectedConcisenessScore": 0.0,
+      "tolerance": 0.001
+    }
+  ],
+  "distillationPromptCases": [
+    {
+      "name": "guardsSpeakingDefectsAndFormatsSamples",
+      "samples": ["第一条测试", "第二条测试", "第三条测试"],
+      "systemMustContain": [
+        "NEVER recommend or describe speaking defects",
+        "imperative writing-style directive"
+      ],
+      "userMustContain": [
+        "<recent_samples>",
+        "1. 第一条测试\n2. 第二条测试\n3. 第三条测试",
+        "</recent_samples>"
+      ]
+    }
+  ]
+}

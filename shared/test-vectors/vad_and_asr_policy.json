@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 1,
+  "chunkerCases": [
+    {
+      "name": "commitsOnNaturalPauseWithPreRoll",
+      "config": {
+        "frameSize": 512,
+        "preRollFrames": 3,
+        "trailingPadFrames": 2,
+        "minSpeechFrames": 4,
+        "minCommitSpeechFrames": 6,
+        "commitSilenceFrames": 5
+      },
+      "runs": [
+        { "count": 4, "prob": 0.05, "expectEmit": false },
+        { "count": 8, "prob": 0.92, "expectEmit": false },
+        { "count": 4, "prob": 0.05, "expectEmit": false },
+        { "count": 1, "prob": 0.05, "expectEmit": true, "expectedSamples": 6656 }
+      ]
+    },
+    {
+      "name": "discardsShortNoiseBurst",
+      "config": {
+        "frameSize": 512,
+        "minSpeechFrames": 5,
+        "commitSilenceFrames": 3
+      },
+      "runs": [
+        { "count": 2, "prob": 0.85, "expectEmit": false },
+        { "count": 4, "prob": 0.05, "expectEmit": false }
+      ],
+      "expectedFlushSamples": null
+    },
+    {
+      "name": "hardSplitsAtMaxSegmentFrames",
+      "config": {
+        "frameSize": 512,
+        "preRollFrames": 0,
+        "maxSegmentFrames": 10
+      },
+      "runs": [
+        { "count": 9, "prob": 0.95, "expectEmit": false },
+        { "count": 1, "prob": 0.95, "expectEmit": true, "expectedSamples": 5120 }
+      ]
+    },
+    {
+      "name": "flushReturnsFinalTailOnce",
+      "config": {
+        "frameSize": 512,
+        "preRollFrames": 2,
+        "minSpeechFrames": 4
+      },
+      "runs": [
+        { "count": 5, "prob": 0.90, "expectEmit": false }
+      ],
+      "expectedFlushSamples": 2560,
+      "expectedSecondFlushSamples": null
+    },
+    {
+      "name": "currentSpeechSamplesRespectsMinSpeechFrames",
+      "config": {
+        "frameSize": 512,
+        "preRollFrames": 2,
+        "minSpeechFrames": 3
+      },
+      "steps": [
+        { "pushProb": null, "expectedCurrentSamples": 0 },
+        { "pushProb": 0.90, "expectedCurrentSamples": 0 },
+        { "pushProb": 0.90, "expectedCurrentSamples": 0 },
+        { "pushProb": 0.90, "expectedCurrentSamples": 1536 }
+      ]
+    },
+    {
+      "name": "whisperConfigDetectsQuieterProbabilities",
+      "presetStandard": "standard",
+      "presetWhisper": "whisper",
+      "frameCount": 6,
+      "prob": 0.35,
+      "expectedStandardFlushSamples": null,
+      "expectedWhisperFlushSamples": 3072
+    },
+    {
+      "name": "interimPlateausOnSilenceAndCommitsShortSpeechOnExtendedPause",
+      "config": {
+        "frameSize": 512,
+        "preRollFrames": 2,
+        "trailingPadFrames": 3,
+        "minSpeechFrames": 4,
+        "minCommitSpeechFrames": 20,
+        "commitSilenceFrames": 6,
+        "shortSpeechCommitSilenceFrames": 12
+      },
+      "speechFrames": 8,
+      "speechProb": 0.90,
+      "silenceProb": 0.05,
+      "expectedPlateauAfterSilenceFrames": 3,
+      "expectedPlateauSamples": 5632,
+      "additionalPlateauCheckSilenceFrames": 7,
+      "expectedCommitOnSilenceFrame": 12,
+      "expectedCommitSamples": 5632
+    },
+    {
+      "name": "standardTracksTrailingSilenceAndCommitsAt50Frames",
+      "preset": "standard",
+      "speechFrames": 64,
+      "speechProb": 0.90,
+      "silenceFramesBeforeCommit": 49,
+      "silenceProb": 0.05,
+      "expectedCommitOnFrame": 50,
+      "expectedPostCommitTrailingSilenceFrames": 0,
+      "expectedPostCommitSpeechFrames": 0
+    }
+  ],
+  "joinTranscriptsCases": [
+    {
+      "segments": ["明天下午开会，", "改到周四三点。"],
+      "expected": "明天下午开会，改到周四三点。"
+    },
+    {
+      "segments": ["Hello world.", "Let us run tests."],
+      "expected": "Hello world. Let us run tests."
+    },
+    {
+      "segments": ["我们用 Python", "跑一下测试"],
+      "expected": "我们用 Python跑一下测试"
+    },
+    {
+      "segments": ["  ", "", "Hello"],
+      "expected": "Hello"
+    },
+    {
+      "segments": [],
+      "expected": ""
+    }
+  ],
+  "stripUnstableInterimTrailingPunctuationCases": [
+    { "input": "哦，我需要。", "expected": "哦，我需要" },
+    { "input": "Hello world, ", "expected": "Hello world" },
+    { "input": "第一句，第二句！？", "expected": "第一句，第二句" },
+    { "input": "Test;?!.,", "expected": "Test" }
+  ],
+  "silenceVerifiedInterimReuseCases": [
+    {
+      "name": "safeSilenceSettledAndZeroNewSpeech",
+      "rawInterimText": "现在看一下输入法",
+      "currentTrailingSilenceFrames": 5,
+      "currentSpeechFrames": 30,
+      "lastInterimSpeechFrames": 30,
+      "lastInterimTrailingSilenceFrames": 3,
+      "expected": true
+    },
+    {
+      "name": "unsafeReleasedMidSpeech",
+      "rawInterimText": "现在看一下输入",
+      "currentTrailingSilenceFrames": 2,
+      "currentSpeechFrames": 30,
+      "lastInterimSpeechFrames": 30,
+      "lastInterimTrailingSilenceFrames": 3,
+      "expected": false
+    },
+    {
+      "name": "unsafeNewSpeechAfterInterim",
+      "rawInterimText": "现在看一下",
+      "currentTrailingSilenceFrames": 6,
+      "currentSpeechFrames": 34,
+      "lastInterimSpeechFrames": 30,
+      "lastInterimTrailingSilenceFrames": 3,
+      "expected": false
+    },
+    {
+      "name": "unsafeInterimPredatesTrailingSilenceSettle",
+      "rawInterimText": "现在看一下输入法",
+      "currentTrailingSilenceFrames": 6,
+      "currentSpeechFrames": 30,
+      "lastInterimSpeechFrames": 30,
+      "lastInterimTrailingSilenceFrames": 1,
+      "expected": false
+    }
+  ],
+  "cancelInFlightInterimOnReleaseCases": [
+    { "trailingSilenceFramesAtStart": 0, "expectedCancel": true },
+    { "trailingSilenceFramesAtStart": 1, "expectedCancel": true },
+    { "trailingSilenceFramesAtStart": 2, "expectedCancel": true },
+    { "trailingSilenceFramesAtStart": 3, "expectedCancel": false },
+    { "trailingSilenceFramesAtStart": 5, "expectedCancel": false }
+  ],
+  "shouldUseFullRecordingForFinalPassCases": [
+    { "completedSegmentCount": 0, "fullRecordingSampleCount": 36661, "tailSegmentSampleCount": 28672, "expected": true },
+    { "completedSegmentCount": 0, "fullRecordingSampleCount": 320000, "tailSegmentSampleCount": 288000, "expected": true },
+    { "completedSegmentCount": 1, "fullRecordingSampleCount": 36661, "tailSegmentSampleCount": 28672, "expected": false },
+    { "completedSegmentCount": 0, "fullRecordingSampleCount": 336000, "tailSegmentSampleCount": 320000, "expected": false },
+    { "completedSegmentCount": 0, "fullRecordingSampleCount": 100000, "tailSegmentSampleCount": 28672, "expected": false }
+  ],
+  "shouldReconcileSplitRecordingWithFullPassCases": [
+    { "completedSegmentCount": 0, "fullRecordingSampleCount": 160000, "expected": false },
+    { "completedSegmentCount": 1, "fullRecordingSampleCount": 96000, "expected": true },
+    { "completedSegmentCount": 2, "fullRecordingSampleCount": 320000, "expected": true },
+    { "completedSegmentCount": 1, "fullRecordingSampleCount": 336000, "expected": false },
+    { "completedSegmentCount": 1, "fullRecordingSampleCount": 0, "expected": false }
+  ],
+  "recommendedMaxTokensCases": [
+    {
+      "name": "shortDictationWithLongContextHeader",
+      "userPrompt": "<context>\nActive app: Xcode (scene: Code & Technical)\nStyle guideline: Precise technical style.\nWindow title: SomeVeryLongWindowTitleThatShouldNotInflateShortDictationMaxTokens.swift\n</context>\n\n<raw_transcript>\n你好\n</raw_transcript>",
+      "expectedExact": 176,
+      "expectedMin": 128,
+      "expectedMaxExclusive": 256
+    },
+    {
+      "name": "longDictationCappedAt4096",
+      "prefix": "<raw_transcript>\n",
+      "repeatToken": "测试长文本听写内容",
+      "repeatCount": 200,
+      "suffix": "\n</raw_transcript>",
+      "expectedExact": 4096
+    },
+    {
+      "name": "longSelectionEditCappedAt4096",
+      "prefix": "<selected_text>\n",
+      "repeatToken": "a",
+      "repeatCount": 3000,
+      "suffix": "\n</selected_text>\n<voice_instruction>\nPolish\n</voice_instruction>",
+      "expectedExact": 4096
+    }
+  ],
+  "urlNormalizationCases": [
+    { "input": "http://127.0.0.1:8000/", "expected": "http://127.0.0.1:8000" },
+    { "input": "  http://127.0.0.1:8000/v1/  ", "expected": "http://127.0.0.1:8000" },
+    { "input": "  http://127.0.0.1:9931/V1/  ", "expected": "http://127.0.0.1:9931" },
+    { "input": "ftp://127.0.0.1:8000", "expected": null },
+    { "input": "", "expected": null }
+  ],
+  "isLocalhostCases": [
+    { "input": "http://127.0.0.1:8000", "expected": true },
+    { "input": "http://127.0.0.1:9931", "expected": true },
+    { "input": "http://localhost:8000/v1", "expected": true },
+    { "input": "http://[::1]:8000", "expected": true },
+    { "input": "http://192.168.1.42:8000", "expected": false },
+    { "input": "https://mlx.example.com", "expected": false }
+  ]
+}

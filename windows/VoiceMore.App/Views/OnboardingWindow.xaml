@@ -1,0 +1,1003 @@
+<Window
+    x:Class="VoiceMore.App.Views.OnboardingWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    Title="Voice More">
+
+    <Grid x:Name="RootGrid" PreviewKeyDown="OnRootPreviewKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="72" />
+        </Grid.RowDefinitions>
+
+        <!-- Compact 32px custom title bar (close button only via OverlappedPresenter) -->
+        <Grid
+            x:Name="TitleBarGrid"
+            Grid.Row="0"
+            Height="32"
+            Background="Transparent">
+            <StackPanel
+                x:Name="TitleBrandPanel"
+                Orientation="Horizontal"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Left">
+                <Image
+                    x:Name="TitleAppIcon"
+                    Width="16"
+                    Height="16"
+                    Margin="16,0,12,0"
+                    Stretch="Uniform"
+                    AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock
+                    Text="Voice More"
+                    FontSize="12"
+                    LineHeight="16"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Content Area: padding 48px top, 72px left/right, 0 bottom; 24px vertical gap -->
+        <Grid Grid.Row="1" Padding="72,48,72,0">
+
+            <!-- STEP 1: Welcome & Preparation (perm) -->
+            <StackPanel x:Name="StepPermPanel" Spacing="24" Visibility="Visible">
+                <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+                    <Image
+                        x:Name="WelcomeLargeIcon"
+                        Width="72"
+                        Height="72"
+                        Stretch="Uniform"
+                        AutomationProperties.AccessibilityView="Raw" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="欢迎使用 Voice More" Style="{StaticResource PageTitleStyle}" />
+                        <TextBlock
+                            x:Name="PermSubtitleText"
+                            Text="说话就能打字，全程在这台电脑上完成"
+                            FontSize="14"
+                            LineHeight="20"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                    <!-- Row 1: Microphone -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="麦克风" Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock Text="录下您说的话" Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <StackPanel
+                                x:Name="PermMicGrantedBadge"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Text="已允许"
+                                    FontSize="14"
+                                    LineHeight="20"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <Button
+                                x:Name="PermMicAllowButton"
+                                Grid.Column="2"
+                                Content="允许"
+                                MinWidth="88"
+                                Height="32"
+                                Style="{StaticResource AccentButtonStyle}"
+                                VerticalAlignment="Center"
+                                Click="OnAllowMicClick" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Row 2: Voice More IME (optional) -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_local_language_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Voice More 输入法" Style="{StaticResource BodyTextStyle}" />
+                                    <Border Style="{StaticResource NeutralTagBorderStyle}" Margin="8,0,0,0">
+                                        <TextBlock Text="可选" Style="{StaticResource NeutralTagTextStyle}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="PermImeCaptionText"
+                                    Text="让草稿边说边出现在光标处"
+                                    Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <StackPanel
+                                x:Name="PermImeEnabledBadge"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Text="已启用"
+                                    FontSize="14"
+                                    LineHeight="20"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <Button
+                                x:Name="PermImeActionButton"
+                                Grid.Column="2"
+                                MinWidth="88"
+                                Height="32"
+                                VerticalAlignment="Center"
+                                Click="OnImeActionClick">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Viewbox
+                                        x:Name="PermImeShieldIcon"
+                                        Width="16"
+                                        Height="16"
+                                        Stretch="Uniform"
+                                        AutomationProperties.AccessibilityView="Raw">
+                                        <Canvas Width="20" Height="20">
+                                            <Path
+                                                Width="20"
+                                                Height="20"
+                                                Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                                Data="{helpers:FluentIconGeometry Key=Icon_shield_20_filled}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock x:Name="PermImeActionText" Text="安装" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Row 3: llama.cpp -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_server_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="llama.cpp" Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock
+                                    x:Name="PermServerCaptionText"
+                                    Text="识别和润色由它完成"
+                                    Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <StackPanel
+                                x:Name="PermServerConnectedBadge"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Text="已连接"
+                                    FontSize="14"
+                                    LineHeight="20"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <StackPanel
+                                x:Name="PermServerOfflineControls"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="12"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                                <TextBox
+                                    x:Name="PermServerUrlBox"
+                                    Width="196"
+                                    Height="32"
+                                    IsSpellCheckEnabled="False"
+                                    PlaceholderText="http://127.0.0.1:9931"
+                                    AutomationProperties.Name="服务地址"
+                                    KeyDown="OnServerUrlKeyDown" />
+                                <Button
+                                    x:Name="PermServerConnectButton"
+                                    Content="连接"
+                                    MinWidth="88"
+                                    Height="32"
+                                    Click="OnConnectServerClick" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Offline llama.cpp installation hint InfoBar -->
+                    <Border
+                        x:Name="PermOfflineInfoBar"
+                        MinHeight="48"
+                        Padding="16,10"
+                        CornerRadius="4"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Viewbox
+                                Grid.Column="0"
+                                Width="16"
+                                Height="16"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Stretch="Uniform"
+                                AutomationProperties.AccessibilityView="Raw">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        Width="20"
+                                        Height="20"
+                                        Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_info_20_filled}" />
+                                </Canvas>
+                            </Viewbox>
+
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="还没安装？在终端依次运行" Style="{StaticResource BodyTextStyle}" />
+                                <StackPanel Orientation="Vertical" Spacing="4">
+                                    <Border
+                                        HorizontalAlignment="Left"
+                                        Padding="5,1,5,2"
+                                        CornerRadius="4"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <TextBlock Text="winget install llama.cpp" Style="{StaticResource MonoCommandStyle}" />
+                                    </Border>
+                                    <Border
+                                        HorizontalAlignment="Left"
+                                        Padding="5,1,5,2"
+                                        CornerRadius="4"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <TextBlock Text="llama service start" Style="{StaticResource MonoCommandStyle}" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Button
+                                x:Name="PermCopyCommandsButton"
+                                Grid.Column="2"
+                                Content="复制命令"
+                                MinWidth="88"
+                                Height="32"
+                                VerticalAlignment="Center"
+                                Click="OnCopyCommandsClick" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- STEP 2: Download Models (model) -->
+            <StackPanel x:Name="StepModelPanel" Spacing="24" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="ModelTitleText" Text="下载两个模型" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock
+                        x:Name="ModelSubtitleText"
+                        Text="保存在这台电脑上，之后不联网也能用"
+                        Margin="0,4,0,0"
+                        FontSize="14"
+                        LineHeight="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+
+                <!-- Pack Selector (idle only) -->
+                <StackPanel
+                    x:Name="ModelPackSelectorRow"
+                    Orientation="Horizontal"
+                    Spacing="14"
+                    VerticalAlignment="Center">
+                    <controls:Segmented
+                        x:Name="ModelPackSegmented"
+                        Height="32"
+                        SelectedIndex="0"
+                        AutomationProperties.Name="模型大小"
+                        SelectionChanged="OnModelPackSelectionChanged">
+                        <controls:SegmentedItem Content="推荐 · 5.3 GB" Tag="Full" />
+                        <controls:SegmentedItem Content="轻量 · 2.2 GB" Tag="Lite" />
+                    </controls:Segmented>
+                    <TextBlock
+                        x:Name="ModelPackNoteText"
+                        Text="识别和润色更准"
+                        Style="{StaticResource CaptionTextStyle}"
+                        VerticalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Two Model Rows -->
+                <StackPanel Spacing="4">
+                    <!-- ASR Model Row -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_sound_wave_circle_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="识别模型" Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock
+                                    x:Name="ModelAsrIdText"
+                                    Text="Qwen3-ASR-1.7B-Q8_0"
+                                    Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <TextBlock
+                                x:Name="ModelAsrSizeText"
+                                Grid.Column="2"
+                                Text="2.5 GB"
+                                FontSize="14"
+                                LineHeight="20"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                VerticalAlignment="Center" />
+
+                            <StackPanel
+                                x:Name="ModelAsrDoneBadge"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Text="已下载"
+                                    FontSize="14"
+                                    LineHeight="20"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- LLM Model Row -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_cube_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="润色模型" Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock
+                                    x:Name="ModelLlmIdText"
+                                    Text="Qwen3.5-4B-Q4_K_M"
+                                    Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <TextBlock
+                                x:Name="ModelLlmSizeText"
+                                Grid.Column="2"
+                                Text="2.8 GB"
+                                FontSize="14"
+                                LineHeight="20"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                VerticalAlignment="Center" />
+
+                            <StackPanel
+                                x:Name="ModelLlmDoneBadge"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Text="已下载"
+                                    FontSize="14"
+                                    LineHeight="20"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Progress Bar Row (run / stop) -->
+                <Grid x:Name="ModelProgressRow" ColumnSpacing="16" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <ProgressBar
+                            x:Name="ModelDownloadProgressBar"
+                            Minimum="0"
+                            Maximum="100"
+                            Value="0"
+                            AutomationProperties.Name="下载进度" />
+                        <TextBlock
+                            x:Name="ModelProgressCaptionText"
+                            Margin="0,6,0,0"
+                            Style="{StaticResource CaptionTextStyle}" />
+                    </StackPanel>
+
+                    <Button
+                        x:Name="ModelPauseResumeButton"
+                        Grid.Column="1"
+                        Content="暂停"
+                        MinWidth="80"
+                        Height="32"
+                        VerticalAlignment="Center"
+                        Click="OnModelPauseResumeClick" />
+                </Grid>
+
+                <!-- Warning InfoBar (cut OR idle while server offline) -->
+                <Border
+                    x:Name="ModelWarningInfoBar"
+                    MinHeight="48"
+                    Padding="16,7"
+                    CornerRadius="4"
+                    BorderThickness="1"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                    Visibility="Collapsed">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox
+                            Grid.Column="0"
+                            Width="16"
+                            Height="16"
+                            Margin="2,0,0,0"
+                            VerticalAlignment="Center"
+                            Stretch="Uniform"
+                            AutomationProperties.AccessibilityView="Raw">
+                            <Canvas Width="20" Height="20">
+                                <Path
+                                    Width="20"
+                                    Height="20"
+                                    Fill="{ThemeResource SystemFillColorCautionBrush}"
+                                    Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}" />
+                            </Canvas>
+                        </Viewbox>
+
+                        <TextBlock
+                            x:Name="ModelWarningText"
+                            Grid.Column="1"
+                            Style="{StaticResource BodyTextStyle}"
+                            VerticalAlignment="Center"
+                            TextWrapping="Wrap"
+                            AutomationProperties.LiveSetting="Assertive" />
+
+                        <Button
+                            x:Name="ModelWarningActionButton"
+                            Grid.Column="2"
+                            Content="继续下载"
+                            MinWidth="88"
+                            Height="32"
+                            VerticalAlignment="Center"
+                            Click="OnModelWarningActionClick" />
+                    </Grid>
+                </Border>
+
+                <!-- Primary Start Download Button (idle & server online) -->
+                <Button
+                    x:Name="ModelStartDownloadButton"
+                    Height="32"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Click="OnStartDownloadClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                            <Canvas Width="20" Height="20">
+                                <Path
+                                    Width="20"
+                                    Height="20"
+                                    Fill="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                    Data="{helpers:FluentIconGeometry Key=Icon_arrow_download_20_regular}" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock x:Name="ModelStartDownloadText" Text="下载 5.3 GB" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <!-- STEP 3: Test Microphone (mic) -->
+            <StackPanel x:Name="StepMicPanel" Spacing="24" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="MicTitleText" Text="说句话试试" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock
+                        x:Name="MicSubtitleText"
+                        Text="看到声波跳动，就说明麦克风没问题"
+                        Margin="0,4,0,0"
+                        FontSize="14"
+                        LineHeight="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <!-- 31-Bar Waveform Visualizer (6px wide, 6px gap, 96px tall) -->
+                <StackPanel
+                    x:Name="MicWaveformPanel"
+                    Orientation="Horizontal"
+                    Height="96"
+                    Spacing="6"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AccessibilityView="Raw" />
+
+                <StackPanel Spacing="4">
+                    <!-- Denied Mic Permission Warning -->
+                    <Border
+                        x:Name="MicDeniedInfoBar"
+                        MinHeight="48"
+                        Padding="16,7"
+                        CornerRadius="4"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Viewbox
+                                Grid.Column="0"
+                                Width="16"
+                                Height="16"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Stretch="Uniform"
+                                AutomationProperties.AccessibilityView="Raw">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        Width="20"
+                                        Height="20"
+                                        Fill="{ThemeResource SystemFillColorCautionBrush}"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}" />
+                                </Canvas>
+                            </Viewbox>
+
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="没有麦克风权限就录不到声音。"
+                                Style="{StaticResource BodyTextStyle}"
+                                VerticalAlignment="Center" />
+
+                            <Button
+                                Grid.Column="2"
+                                Content="允许"
+                                MinWidth="88"
+                                Height="32"
+                                VerticalAlignment="Center"
+                                Click="OnAllowMicClick" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Microphone Picker Row -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="麦克风"
+                                Style="{StaticResource BodyTextStyle}"
+                                VerticalAlignment="Center" />
+
+                            <ComboBox
+                                x:Name="MicDeviceComboBox"
+                                Grid.Column="2"
+                                MinWidth="232"
+                                MaxWidth="320"
+                                Height="32"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="选择麦克风"
+                                SelectionChanged="OnMicDeviceSelectionChanged" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Whisper Mode Toggle Row -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" MinHeight="68" Padding="16,11">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <PathIcon
+                                Grid.Column="0"
+                                Width="20"
+                                Height="20"
+                                Margin="2,0,0,0"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Data="{helpers:FluentIconGeometry Key=Icon_person_voice_20_regular}"
+                                AutomationProperties.AccessibilityView="Raw" />
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="轻声模式" Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock Text="安静环境下放大轻声说话" Style="{StaticResource CaptionTextStyle}" />
+                            </StackPanel>
+
+                            <StackPanel
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="10"
+                                VerticalAlignment="Center">
+                                <TextBlock
+                                    x:Name="MicWhisperStateText"
+                                    Text="关"
+                                    Style="{StaticResource BodyTextStyle}"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw" />
+                                <ToggleSwitch
+                                    x:Name="MicWhisperToggle"
+                                    MinWidth="0"
+                                    OnContent=""
+                                    OffContent=""
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="轻声模式"
+                                    Toggled="OnWhisperToggled" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- STEP 4: Remember Hotkey (keys) -->
+            <StackPanel x:Name="StepKeysPanel" Spacing="24" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="记住一个键就够了" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock
+                        Text="说错了按 Esc 取消，之后也可以换成别的键"
+                        Margin="0,4,0,0"
+                        FontSize="14"
+                        LineHeight="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <!-- Dynamic Gesture Cards Grid (1-3 equal columns) -->
+                <Grid x:Name="KeysGestureGrid" ColumnSpacing="8" />
+
+                <!-- Hotkey Test InfoBar (wait / ok / alt / own) -->
+                <Border
+                    x:Name="KeysTestInfoBar"
+                    MinHeight="48"
+                    Padding="16,10"
+                    CornerRadius="4"
+                    BorderThickness="1"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox
+                            x:Name="KeysTestIconHost"
+                            Grid.Column="0"
+                            Width="16"
+                            Height="16"
+                            Margin="2,0,0,0"
+                            VerticalAlignment="Center"
+                            Stretch="Uniform"
+                            AutomationProperties.AccessibilityView="Raw" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock
+                                x:Name="KeysTestTitleText"
+                                Text="按一下右 Fn 试试"
+                                FontSize="14"
+                                LineHeight="20"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock
+                                x:Name="KeysTestBodyText"
+                                Text="有些键盘不会把 Fn 告诉 Windows。"
+                                Style="{StaticResource BodyTextStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Button
+                            x:Name="KeysTestActionButton"
+                            Grid.Column="2"
+                            Content="没反应，改用右 Alt"
+                            MinWidth="88"
+                            Height="32"
+                            VerticalAlignment="Center"
+                            Click="OnKeysTestActionClick" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- STEP 5: Say Your First Sentence (play) -->
+            <StackPanel x:Name="StepPlayPanel" Spacing="24" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="来，说一句" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock
+                        Text="带语气词、说错改口都没关系"
+                        Margin="0,4,0,0"
+                        FontSize="14"
+                        LineHeight="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <!-- 116px Practice Sandbox Box -->
+                <Border
+                    x:Name="PlaySandboxBorder"
+                    Height="116"
+                    CornerRadius="4"
+                    Background="{ThemeResource TextControlBackground}"
+                    BorderThickness="1"
+                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                    <Grid>
+                        <Border
+                            x:Name="PlaySandboxFlashOverlay"
+                            Background="{ThemeResource DiffAddedBackgroundBrush}"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
+
+                        <Grid Padding="16,12">
+                            <TextBlock
+                                x:Name="PlayPlaceholderText"
+                                Text="嗯，明天周三，哦不对，周四下午三点我们同步一下新功能"
+                                FontSize="16"
+                                LineHeight="28"
+                                TextWrapping="Wrap"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                            <StackPanel
+                                x:Name="PlayLiveDraftHost"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Top"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    x:Name="PlayDraftTextBlock"
+                                    FontSize="16"
+                                    LineHeight="28"
+                                    TextWrapping="Wrap"
+                                    MaxWidth="500"
+                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <Border
+                                    x:Name="PlayBlinkingCaret"
+                                    Width="1"
+                                    Height="20"
+                                    Margin="1,4,0,0"
+                                    VerticalAlignment="Top"
+                                    Background="{ThemeResource TextFillColorPrimaryBrush}"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Bottom 2px accent focus bar -->
+                        <Border
+                            Height="2"
+                            VerticalAlignment="Bottom"
+                            Background="{ThemeResource AppAccentVisualBrush}" />
+                    </Grid>
+                </Border>
+
+                <!-- On-Screen Hotkey Button + Tip / Blocked Status -->
+                <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                    <Button
+                        x:Name="PlayHotkeyButton"
+                        Width="148"
+                        Height="48"
+                        FontSize="16"
+                        Content="右 Fn"
+                        AutomationProperties.Name="按住说话"
+                        PreviewKeyDown="OnPlayButtonKeyDown"
+                        PreviewKeyUp="OnPlayButtonKeyUp" />
+
+                    <TextBlock
+                        x:Name="PlayTipText"
+                        Text="按住说话"
+                        FontSize="14"
+                        LineHeight="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite" />
+
+                    <Button
+                        x:Name="PlayBlockedJumpButton"
+                        Content="去允许"
+                        Height="32"
+                        MinWidth="76"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed"
+                        Click="OnPlayBlockedJumpClick" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Footer Bar (72px, LayerFillColorDefaultBrush, top 1px divider) -->
+        <Border
+            Grid.Row="2"
+            Height="72"
+            Padding="24,0"
+            Background="{ThemeResource LayerFillColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Step Progress Dots -->
+                <StackPanel
+                    x:Name="StepDotsPanel"
+                    Grid.Column="0"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Left" />
+
+                <!-- Right Navigation Buttons -->
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+                    <Button
+                        x:Name="SkipButton"
+                        Content="跳过"
+                        Height="32"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="OnSkipClick" />
+                    <Button
+                        x:Name="BackButton"
+                        Content="上一步"
+                        MinWidth="120"
+                        Height="32"
+                        Visibility="Collapsed"
+                        Click="OnBackClick" />
+                    <Button
+                        x:Name="NextButton"
+                        Content="下一步"
+                        MinWidth="120"
+                        Height="32"
+                        Click="OnNextClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

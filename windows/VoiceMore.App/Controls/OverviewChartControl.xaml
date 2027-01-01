@@ -1,0 +1,144 @@
+<UserControl
+    x:Class="VoiceMore.App.Controls.OverviewChartControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <UserControl.Resources>
+        <Style x:Key="ChartBarButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Bottom" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="FocusVisualMargin" Value="-1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChartBarFillStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource AppAccentVisualBrush}" />
+            <Setter Property="CornerRadius" Value="3,3,0,0" />
+            <Setter Property="MaxWidth" Value="40" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Plot area: 3 horizontal Y-axis gridlines, right-aligned Y labels, bars, and floating tooltip -->
+        <Grid
+            x:Name="PlotContainerGrid"
+            Grid.Row="0"
+            Height="124"
+            SizeChanged="OnPlotContainerSizeChanged">
+
+            <!-- Horizontal Y-axis gridlines at 0%, 50%, 100% -->
+            <Border
+                Height="1"
+                VerticalAlignment="Top"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                IsHitTestVisible="False" />
+            <Border
+                Height="1"
+                VerticalAlignment="Center"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                IsHitTestVisible="False" />
+            <Border
+                Height="1"
+                VerticalAlignment="Bottom"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                IsHitTestVisible="False" />
+
+            <!-- Right-aligned Y-axis caption labels positioned directly above each gridline -->
+            <TextBlock
+                x:Name="TopAxisLabel"
+                Text="400"
+                Style="{StaticResource CaptionTextStyle}"
+                Typography.NumeralAlignment="Tabular"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,-18,0,0"
+                IsHitTestVisible="False" />
+            <TextBlock
+                x:Name="MidAxisLabel"
+                Text="200"
+                Style="{StaticResource CaptionTextStyle}"
+                Typography.NumeralAlignment="Tabular"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,44,0,0"
+                IsHitTestVisible="False" />
+            <TextBlock
+                x:Name="BottomAxisLabel"
+                Text="0"
+                Style="{StaticResource CaptionTextStyle}"
+                Typography.NumeralAlignment="Tabular"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,106,0,0"
+                IsHitTestVisible="False" />
+
+            <!-- Equal-width interactive bars (leaves 48px on right for Y-axis labels) -->
+            <Grid
+                x:Name="BarsHostGrid"
+                Margin="0,0,48,0"
+                PointerExited="OnBarsHostPointerExited" />
+
+            <!-- Floating hover/focus tooltip card -->
+            <Canvas
+                x:Name="TooltipCanvas"
+                IsHitTestVisible="False"
+                Canvas.ZIndex="20">
+                <Border
+                    x:Name="TooltipCard"
+                    Visibility="Collapsed"
+                    Padding="9,6,9,7"
+                    CornerRadius="4"
+                    BorderThickness="1"
+                    Background="{ThemeResource ChartTooltipBackgroundBrush}"
+                    BorderBrush="{ThemeResource FlyoutOutlineBrush}"
+                    Translation="0,0,16">
+                    <Border.Shadow>
+                        <ThemeShadow />
+                    </Border.Shadow>
+                    <StackPanel Spacing="0">
+                        <TextBlock
+                            x:Name="TooltipDateText"
+                            Style="{StaticResource CaptionTextStyle}"
+                            TextWrapping="NoWrap" />
+                        <TextBlock
+                            x:Name="TooltipValueText"
+                            Style="{StaticResource SectionHeaderStyle}"
+                            Typography.NumeralAlignment="Tabular"
+                            TextWrapping="NoWrap" />
+                    </StackPanel>
+                </Border>
+            </Canvas>
+        </Grid>
+
+        <!-- X-axis labels aligned with bars area -->
+        <Grid
+            x:Name="XAxisHostGrid"
+            Grid.Row="1"
+            Margin="0,6,48,0" />
+    </Grid>
+</UserControl>

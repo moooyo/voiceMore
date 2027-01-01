@@ -1,0 +1,231 @@
+<Page
+    x:Class="VoiceMore.App.Views.Settings.SettingsHomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+
+    <ScrollViewer
+        x:Name="PageScrollViewer"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        Padding="32,8,32,12">
+
+        <StackPanel
+            MaxWidth="{StaticResource SettingsMaxWidth}"
+            HorizontalAlignment="Stretch">
+
+            <!-- Five Category Navigation Cards -->
+            <StackPanel Spacing="4">
+
+                <!-- 1. 常规 -->
+                <toolkit:SettingsCard
+                    x:Name="GeneralCard"
+                    Header="常规"
+                    Description="启动、主题、历史和权限"
+                    IsClickEnabled="True"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8"
+                    Click="OnGeneralCardClick">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_settings_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel
+                        x:Name="GeneralCuePanel"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                            <PathIcon
+                                Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}"
+                                Width="20"
+                                Height="20"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="GeneralCueText"
+                            Style="{StaticResource BodyTextStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+
+                <!-- 2. 音频 -->
+                <toolkit:SettingsCard
+                    x:Name="AudioCard"
+                    Header="音频"
+                    Description="麦克风、轻声模式和提示音"
+                    IsClickEnabled="True"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8"
+                    Click="OnAudioCardClick">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                </toolkit:SettingsCard>
+
+                <!-- 3. 快捷键与翻译 -->
+                <toolkit:SettingsCard
+                    x:Name="KeysCard"
+                    Header="快捷键与翻译"
+                    Description="听写和翻译的按键、目标语言"
+                    IsClickEnabled="True"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8"
+                    Click="OnKeysCardClick">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_keyboard_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel
+                        x:Name="KeysCuePanel"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                            <PathIcon
+                                Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}"
+                                Width="20"
+                                Height="20"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="KeysCueText"
+                            Style="{StaticResource BodyTextStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+
+                <!-- 4. 输入 -->
+                <toolkit:SettingsCard
+                    x:Name="InputCard"
+                    Header="输入"
+                    Description="边说边上屏、例外应用和选区改写"
+                    IsClickEnabled="True"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8"
+                    Click="OnInputCardClick">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_text_description_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel
+                        x:Name="InputCuePanel"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                            <PathIcon
+                                Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}"
+                                Width="20"
+                                Height="20"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="InputCueText"
+                            Style="{StaticResource BodyTextStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+
+                <!-- 5. AI 模型 -->
+                <toolkit:SettingsCard
+                    x:Name="ModelsCard"
+                    Header="AI 模型"
+                    Description="llama.cpp 连接、识别和润色模型"
+                    IsClickEnabled="True"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8"
+                    Click="OnModelsCardClick">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_cube_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel
+                        x:Name="ModelsCuePanel"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <Viewbox
+                            x:Name="ModelsCueWarnIcon"
+                            Width="16"
+                            Height="16"
+                            Stretch="Uniform"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                            <PathIcon
+                                Data="{helpers:FluentIconGeometry Key=Icon_warning_20_filled}"
+                                Width="20"
+                                Height="20"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="ModelsCueText"
+                            Style="{StaticResource BodyTextStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+            </StackPanel>
+
+            <!-- 关于 Section -->
+            <TextBlock
+                Text="关于"
+                Style="{StaticResource SectionHeaderStyle}"
+                Margin="0,14,0,6" />
+
+            <StackPanel Spacing="4">
+                <toolkit:SettingsCard
+                    Header="上手引导"
+                    Description="权限、模型和快捷键"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_book_open_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Button
+                        x:Name="ReplayOnboardingButton"
+                        Content="再看一遍"
+                        MinWidth="104"
+                        Height="32"
+                        CornerRadius="4"
+                        Click="OnReplayOnboardingClick" />
+                </toolkit:SettingsCard>
+
+                <toolkit:SettingsCard
+                    x:Name="VersionCard"
+                    Header="Voice More"
+                    Description="版本 0.2.0"
+                    MinHeight="62"
+                    CornerRadius="4"
+                    Padding="16,8,16,8">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_info_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Button
+                        x:Name="OpenGitHubButton"
+                        MinWidth="104"
+                        Height="32"
+                        CornerRadius="4"
+                        Click="OnOpenGitHubClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="GitHub" VerticalAlignment="Center" />
+                            <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                                <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_open_20_regular}" Width="20" Height="20" />
+                            </Viewbox>
+                        </StackPanel>
+                    </Button>
+                </toolkit:SettingsCard>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

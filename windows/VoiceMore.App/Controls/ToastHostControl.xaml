@@ -1,0 +1,59 @@
+<UserControl
+    x:Class="VoiceMore.App.Controls.ToastHostControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers">
+
+    <Grid
+        x:Name="PositionHost"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Bottom"
+        Margin="0,0,0,20">
+
+        <Border
+            x:Name="ToastBorder"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Bottom"
+            MinHeight="40"
+            Padding="15,3,16,3"
+            CornerRadius="6"
+            BorderThickness="1"
+            Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+            BorderBrush="{ThemeResource FlyoutOutlineBrush}"
+            Visibility="Collapsed"
+            IsHitTestVisible="True"
+            AutomationProperties.LiveSetting="Polite"
+            Translation="0,0,16">
+            <Border.Shadow>
+                <ThemeShadow />
+            </Border.Shadow>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                    <Canvas Width="20" Height="20">
+                        <Path
+                            Data="{helpers:FluentIconGeometry Key=Icon_checkmark_circle_20_filled}"
+                            Fill="{ThemeResource SystemFillColorSuccessBrush}" />
+                    </Canvas>
+                </Viewbox>
+
+                <TextBlock
+                    x:Name="MessageTextBlock"
+                    Style="{StaticResource BodyTextStyle}"
+                    VerticalAlignment="Center"
+                    TextWrapping="NoWrap" />
+
+                <Button
+                    x:Name="UndoButton"
+                    Height="28"
+                    MinWidth="52"
+                    Margin="2,0,0,0"
+                    Padding="10,0"
+                    CornerRadius="4"
+                    Content="撤销"
+                    Visibility="Collapsed"
+                    Click="OnUndoClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+
+# Keep prebuilt WebRTC AEC3 Windows DLL tracked (mirrors macOS libvoicemore_aec3.a)
+!third_party/webrtc_aec3/bin/
+!third_party/webrtc_aec3/bin/**
+
+# Visual Studio & IDE state
+.vs/
+*.user
+*.suo
+
+# Test & UI walkthrough artifacts
+artifacts/
+TestResults/
+
+# WebRTC AEC3 intermediate build directory
+third_party/webrtc_aec3/build/

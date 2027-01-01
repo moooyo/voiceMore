@@ -1,0 +1,38 @@
+{
+  "component": "voicemore_aec3",
+  "role": "Optional Stage-1 WebRTC AEC3 linear echo canceller DLL for Windows x64",
+  "runtime_integration": {
+    "loading_strategy": "Optional runtime LoadLibraryW(\"voicemore_aec3.dll\") + GetProcAddress into vm_aec3_vtable_t",
+    "fallback_when_absent": "HybridAECProcessor bypasses Stage-1 cleanly and runs Stage-2 DTLN-128 directly with zero link-time dependency on WebRTC or Meson",
+    "exported_symbols": [
+      "voicemore_aec3_create",
+      "voicemore_aec3_destroy",
+      "voicemore_aec3_reset",
+      "voicemore_aec3_process_frame"
+    ]
+  },
+  "upstream": {
+    "webrtc_audio_processing": {
+      "repository": "https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing.git",
+      "tag": "v2.1",
+      "license": "BSD-3-Clause"
+    },
+    "abseil_cpp": {
+      "version": "20240722.0",
+      "license": "Apache-2.0",
+      "subproject_path": "subprojects/abseil-cpp-20240722.0"
+    }
+  },
+  "windows_build": {
+    "platform": "x64",
+    "toolchain": "MSVC (Visual Studio 2026 v145 or VS 2022 v143), Meson + Ninja, C++17, static CRT (/MT)",
+    "shared_wrapper": "ThirdParty/WebRTCAEC3/src/voicemore_aec3.cpp (wrapped via aec3_win_shim.cpp with 0-byte diff to ThirdParty/)",
+    "steps": [
+      "git clone --depth 1 --branch v2.1 https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing.git <WEBRTC_AP_ROOT>",
+      "meson setup <WEBRTC_AP_BUILD_DIR> <WEBRTC_AP_ROOT> --default-library=static --buildtype=release -Dcpp_std=c++17 -Db_vscrt=mt",
+      "ninja -C <WEBRTC_AP_BUILD_DIR>",
+      "cmake -S windows/third_party/webrtc_aec3 -B <OUT_BUILD_DIR> -A x64 -DWEBRTC_AP_ROOT=<WEBRTC_AP_ROOT> -DWEBRTC_AP_BUILD_DIR=<WEBRTC_AP_BUILD_DIR>",
+      "cmake --build <OUT_BUILD_DIR> --config Release"
+    ]
+  }
+}

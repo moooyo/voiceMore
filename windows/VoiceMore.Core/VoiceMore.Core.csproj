@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>VoiceMore.Core</RootNamespace>
+    <AssemblyName>VoiceMore.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\shared\sql\schema.sql"
+                      Link="Shared\schema.sql"
+                      LogicalName="VoiceMore.Core.Shared.schema.sql" />
+    <EmbeddedResource Include="..\..\shared\specs\*.json"
+                      Link="Shared\%(Filename)%(Extension)"
+                      LogicalName="VoiceMore.Core.Shared.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

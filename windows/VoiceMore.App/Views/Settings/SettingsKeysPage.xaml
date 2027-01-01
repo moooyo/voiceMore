@@ -1,0 +1,241 @@
+<Page
+    x:Class="VoiceMore.App.Views.Settings.SettingsKeysPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    xmlns:local="using:VoiceMore.App.Views.Settings"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+
+    <ScrollViewer
+        x:Name="PageScrollViewer"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled"
+        Padding="32,12,32,32">
+
+        <StackPanel
+            MaxWidth="{StaticResource SettingsMaxWidth}"
+            HorizontalAlignment="Stretch">
+
+            <!-- Conditional Right Fn warning InfoBar -->
+            <InfoBar
+                x:Name="RightFnWarningInfoBar"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Warning"
+                Title="还没收到过右 Fn"
+                Message="有些键盘不会把 Fn 告诉 Windows。按一下试试，没反应就改用右 Alt。"
+                Margin="0,0,0,4"
+                Visibility="Collapsed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="SwapRightFnButton"
+                        Content="改用右 Alt"
+                        MinWidth="88"
+                        Height="32"
+                        CornerRadius="4"
+                        Click="OnSwapRightFnClick" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!-- Hotkey Settings Stack -->
+            <StackPanel Spacing="4">
+
+                <!-- 1. 触发方式 -->
+                <toolkit:SettingsCard
+                    x:Name="ActivationModeCard"
+                    Header="触发方式"
+                    Description="松开就上屏，双击可以锁定"
+                    MinHeight="68"
+                    CornerRadius="4"
+                    Padding="16,11,16,11">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_keyboard_20_regular}" Width="20" Height="20" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <toolkit:Segmented
+                        x:Name="ActivationModeSegmented"
+                        Height="32"
+                        AutomationProperties.Name="触发方式"
+                        SelectionChanged="OnActivationModeSelectionChanged">
+                        <toolkit:SegmentedItem Content="按住说话" Tag="holdAndDoubleTapLock" />
+                        <toolkit:SegmentedItem Content="单击切换" Tag="singleTapToggle" />
+                    </toolkit:Segmented>
+                </toolkit:SettingsCard>
+
+                <!-- 2. 听写 -->
+                <Border
+                    Style="{StaticResource SurfaceCardStyle}"
+                    MinHeight="68"
+                    Padding="16,11,16,11">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="64" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <PathIcon
+                            Grid.Column="0"
+                            Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}"
+                            Width="20"
+                            Height="20"
+                            Margin="2,0,8,0"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="听写" Style="{StaticResource BodyTextStyle}" />
+                            <TextBlock
+                                x:Name="DictationStatusNote"
+                                Style="{StaticResource CaptionTextStyle}"
+                                TextWrapping="Wrap"
+                                AutomationProperties.LiveSetting="Polite"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <local:SettingsWrapPanel
+                            x:Name="DictationChipsPanel"
+                            Grid.Column="2"
+                            MaxWidth="420"
+                            HorizontalSpacing="6"
+                            VerticalSpacing="6"
+                            AlignRight="True"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                            <Button
+                                x:Name="DictationAddButton"
+                                Content="添加"
+                                Height="32"
+                                CornerRadius="4"
+                                AutomationProperties.Name="添加听写快捷键"
+                                Click="OnDictationAddClick"
+                                PreviewKeyDown="OnRecorderButtonPreviewKeyDown"
+                                KeyUp="OnRecorderButtonKeyUp"
+                                LostFocus="OnRecorderButtonLostFocus" />
+                        </local:SettingsWrapPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 3. 翻译 -->
+                <Border
+                    Style="{StaticResource SurfaceCardStyle}"
+                    MinHeight="68"
+                    Padding="16,11,16,11">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="64" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <PathIcon
+                            Grid.Column="0"
+                            Data="{helpers:FluentIconGeometry Key=Icon_translate_20_regular}"
+                            Width="20"
+                            Height="20"
+                            Margin="2,0,8,0"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="翻译" Style="{StaticResource BodyTextStyle}" />
+                            <TextBlock
+                                x:Name="TranslationStatusNote"
+                                Style="{StaticResource CaptionTextStyle}"
+                                TextWrapping="Wrap"
+                                AutomationProperties.LiveSetting="Polite"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <local:SettingsWrapPanel
+                            x:Name="TranslationChipsPanel"
+                            Grid.Column="2"
+                            MaxWidth="420"
+                            HorizontalSpacing="6"
+                            VerticalSpacing="6"
+                            AlignRight="True"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                            <Button
+                                x:Name="TranslationAddButton"
+                                Content="添加"
+                                Height="32"
+                                CornerRadius="4"
+                                AutomationProperties.Name="添加翻译快捷键"
+                                Click="OnTranslationAddClick"
+                                PreviewKeyDown="OnRecorderButtonPreviewKeyDown"
+                                KeyUp="OnRecorderButtonKeyUp"
+                                LostFocus="OnRecorderButtonLostFocus" />
+                        </local:SettingsWrapPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- Hotkey Footer Bar -->
+            <Grid Margin="0,8,0,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock
+                    Grid.Column="0"
+                    Text="可以添加多个，例如右 Alt 或 Copilot 键"
+                    Style="{StaticResource CaptionTextStyle}"
+                    TextWrapping="Wrap"
+                    VerticalAlignment="Center" />
+
+                <Button
+                    x:Name="ResetKeysButton"
+                    Grid.Column="1"
+                    Content="恢复默认"
+                    MinWidth="106"
+                    Height="32"
+                    CornerRadius="4"
+                    Click="OnResetKeysClick" />
+            </Grid>
+
+            <!-- 目标语言 Section -->
+            <TextBlock
+                Text="目标语言"
+                Style="{StaticResource SectionHeaderStyle}"
+                Margin="0,24,0,8" />
+
+            <Border
+                Style="{StaticResource SurfaceCardStyle}"
+                AutomationProperties.Name="默认目标语言">
+                <StackPanel x:Name="TargetLanguagesPanel" />
+            </Border>
+
+            <!-- Target Language Footer Bar -->
+            <Grid Margin="0,8,0,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock
+                    x:Name="TargetLanguageFooterCaption"
+                    Grid.Column="0"
+                    Text="选中的是当前语言，翻译时点一下 Shift 换下一种"
+                    Style="{StaticResource CaptionTextStyle}"
+                    TextWrapping="Wrap"
+                    VerticalAlignment="Center" />
+
+                <Button
+                    x:Name="AddLanguageButton"
+                    Grid.Column="1"
+                    MinWidth="106"
+                    Height="32"
+                    CornerRadius="4"
+                    Click="OnAddLanguageClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                            <PathIcon Data="{helpers:FluentIconGeometry Key=Icon_add_20_regular}" Width="20" Height="20" />
+                        </Viewbox>
+                        <TextBlock Text="添加语言" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

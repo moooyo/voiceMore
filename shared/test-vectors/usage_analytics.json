@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "baselineTypingWPM": 45.0,
+  "wordCountCases": [
+    { "text": "明天用 VoiceMore 和 Python 跑测试", "expected": 9 },
+    { "text": "Hello world, 2026!", "expected": 3 },
+    { "text": "", "expected": 0 },
+    { "text": "   ", "expected": 0 },
+    { "text": "hello world 测试", "expected": 4 },
+    { "text": "Quick update for the team meeting tomorrow morning.", "expected": 8 },
+    { "text": "感谢确认方案细节。", "expected": 8 },
+    { "text": "こんにちは世界 123", "expected": 8 },
+    { "text": "안녕하세요 Test", "expected": 6 }
+  ],
+  "computeCases": [
+    {
+      "name": "mixedCjkEnglishStreakAndTimeSaved",
+      "timeZone": "UTC",
+      "nowUnixSeconds": 1766750400,
+      "records": [
+        {
+          "dayOffset": 0,
+          "appName": "Slack",
+          "bundleID": "com.tinyspeck.slackmacgap",
+          "finalTextRepeat": "测试",
+          "finalTextRepeatCount": 30,
+          "audioDurationSeconds": 18.0
+        },
+        {
+          "dayOffset": -1,
+          "appName": "Slack",
+          "bundleID": "com.tinyspeck.slackmacgap",
+          "finalText": "Quick update for the team meeting tomorrow morning.",
+          "audioDurationSeconds": 4.0
+        },
+        {
+          "dayOffset": -2,
+          "appName": "Mail",
+          "bundleID": "com.apple.mail",
+          "finalText": "感谢确认方案细节。",
+          "audioDurationSeconds": 3.0
+        }
+      ],
+      "expected": {
+        "totalDictations": 3,
+        "totalWords": 76,
+        "todayWords": 60,
+        "currentStreakDays": 3,
+        "averageWPM": 182,
+        "estimatedTimeSavedSeconds": 76.333333,
+        "timeSavedToleranceSeconds": 0.01,
+        "topApps": [
+          { "appName": "Slack", "count": 2 },
+          { "appName": "Mail", "count": 1 }
+        ]
+      }
+    },
+    {
+      "name": "dailyWordsEmptyCrossMidnightMissingDaysAndSkipUnrecognized",
+      "timeZone": "UTC",
+      "nowIso": "2026-12-27T00:10:00Z",
+      "days": 7,
+      "expectedEmptyDailyCounts": [0, 0, 0, 0, 0, 0, 0],
+      "records": [
+        {
+          "createdAtIso": "2026-12-27T00:10:00Z",
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes",
+          "finalText": "今天测试",
+          "audioDurationSeconds": 1.0,
+          "audioFile": ""
+        },
+        {
+          "createdAtIso": "2026-12-26T23:55:00Z",
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes",
+          "finalText": "昨天",
+          "audioDurationSeconds": 1.0,
+          "audioFile": ""
+        },
+        {
+          "createdAtIso": "2026-12-23T00:10:00Z",
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes",
+          "finalText": "hello world",
+          "audioDurationSeconds": 1.0,
+          "audioFile": ""
+        },
+        {
+          "createdAtIso": "2026-12-27T00:10:00Z",
+          "appName": "Mail",
+          "bundleID": "com.apple.mail",
+          "finalText": "",
+          "audioDurationSeconds": 12.0,
+          "audioFile": "lost.m4a"
+        }
+      ],
+      "expectedDailyCounts": [0, 0, 2, 0, 0, 2, 4]
+    },
+    {
+      "name": "midnightDstAmericaSantiagoPrecomputedWordCounts",
+      "timeZone": "America/Santiago",
+      "windowsTimeZone": "Pacific SA Standard Time",
+      "nowLocal": { "year": 2026, "month": 9, "day": 6, "hour": 12, "minute": 0 },
+      "rows": [
+        {
+          "localDate": { "year": 2026, "month": 9, "day": 6, "hour": 12, "minute": 0 },
+          "finalText": "",
+          "wordCount": 10,
+          "audioDurationSeconds": 5.0,
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes"
+        },
+        {
+          "localDate": { "year": 2026, "month": 9, "day": 5, "hour": 15, "minute": 0 },
+          "finalText": "",
+          "wordCount": 20,
+          "audioDurationSeconds": 8.0,
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes"
+        },
+        {
+          "localDate": { "year": 2026, "month": 9, "day": 4, "hour": 10, "minute": 0 },
+          "finalText": "",
+          "wordCount": 15,
+          "audioDurationSeconds": 6.0,
+          "appName": "Notes",
+          "bundleID": "com.apple.Notes"
+        }
+      ],
+      "expected": {
+        "totalWords": 45,
+        "currentStreakDays": 3,
+        "daily30Length": 30,
+        "daily30Sum": 45,
+        "daily30LastDayWords": 10,
+        "daily30SecondToLastDayWords": 20
+      }
+    }
+  ]
+}

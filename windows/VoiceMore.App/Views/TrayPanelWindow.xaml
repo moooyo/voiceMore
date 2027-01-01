@@ -1,0 +1,427 @@
+<Window
+    x:Class="VoiceMore.App.Views.TrayPanelWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    Title="Voice More 快捷面板">
+
+    <Grid
+        x:Name="RootGrid"
+        Width="360"
+        PreviewKeyDown="OnRootPreviewKeyDown"
+        AutomationProperties.Name="Voice More 快捷面板">
+
+        <Border
+            x:Name="OuterFrame"
+            CornerRadius="8"
+            BorderThickness="1"
+            BorderBrush="{ThemeResource FlyoutOutlineBrush}"
+            Background="Transparent">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="48" />
+                </Grid.RowDefinitions>
+
+                <!-- Main Body: padding 20,20,20,16; gap 16 -->
+                <StackPanel Grid.Row="0" Padding="20,20,20,16" Spacing="16">
+
+                    <!-- Section 1: 3x2 Grid of 48px Quick-Toggle Tiles -->
+                    <Grid ColumnSpacing="12" RowSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Tile 1: AI 润色 -->
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="6">
+                            <ToggleButton
+                                x:Name="TilePolishButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="AI 润色"
+                                ToolTipService.ToolTip="AI 润色"
+                                Click="OnTilePolishClick">
+                                <Viewbox x:Name="TilePolishIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="AI 润色"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+
+                        <!-- Tile 2: 边说边上屏 -->
+                        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="6">
+                            <ToggleButton
+                                x:Name="TileLiveDraftButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="边说边上屏"
+                                ToolTipService.ToolTip="边说边上屏"
+                                Click="OnTileLiveDraftClick">
+                                <Viewbox x:Name="TileLiveDraftIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="边说边上屏"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+
+                        <!-- Tile 3: 选区改写 -->
+                        <StackPanel Grid.Row="0" Grid.Column="2" Spacing="6">
+                            <ToggleButton
+                                x:Name="TileSelectionEditButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="选区改写"
+                                ToolTipService.ToolTip="选区改写"
+                                Click="OnTileSelectionEditClick">
+                                <Viewbox x:Name="TileSelectionEditIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="选区改写"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+
+                        <!-- Tile 4: 轻声模式 -->
+                        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6">
+                            <ToggleButton
+                                x:Name="TileWhisperButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="轻声模式"
+                                ToolTipService.ToolTip="轻声模式"
+                                Click="OnTileWhisperClick">
+                                <Viewbox x:Name="TileWhisperIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="轻声模式"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+
+                        <!-- Tile 5: 无痕模式 -->
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                            <ToggleButton
+                                x:Name="TileIncognitoButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="无痕模式"
+                                ToolTipService.ToolTip="无痕模式"
+                                Click="OnTileIncognitoClick">
+                                <Viewbox x:Name="TileIncognitoIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="无痕模式"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+
+                        <!-- Tile 6: 提示音 -->
+                        <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6">
+                            <ToggleButton
+                                x:Name="TileSoundsButton"
+                                HorizontalAlignment="Stretch"
+                                Height="48"
+                                CornerRadius="4"
+                                AutomationProperties.Name="提示音"
+                                ToolTipService.ToolTip="提示音"
+                                Click="OnTileSoundsClick">
+                                <Viewbox x:Name="TileSoundsIcon" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </ToggleButton>
+                            <TextBlock
+                                Text="提示音"
+                                FontSize="12"
+                                LineHeight="16"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Section 2: Hotkey & Translation Language Card -->
+                    <Border Style="{StaticResource SurfaceCardStyle}">
+                        <StackPanel>
+                            <!-- Row 1: Dictation Hotkey -->
+                            <Grid Height="44" Padding="12,0" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_mic_20_regular}" />
+                                    </Canvas>
+                                </Viewbox>
+
+                                <TextBlock
+                                    Grid.Column="1"
+                                    Text="听写"
+                                    Style="{StaticResource BodyTextStyle}"
+                                    VerticalAlignment="Center" />
+
+                                <StackPanel
+                                    x:Name="DictationKeycapsPanel"
+                                    Grid.Column="2"
+                                    Orientation="Horizontal"
+                                    Spacing="4"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                            <!-- Row 2: Translation Language Trigger + Hotkey -->
+                            <Grid Height="44" Padding="12,0" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_translate_20_regular}" />
+                                    </Canvas>
+                                </Viewbox>
+
+                                <Button
+                                    x:Name="LanguageTriggerButton"
+                                    Grid.Column="1"
+                                    Margin="-8,0,0,0"
+                                    Padding="8,0"
+                                    Height="32"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    CornerRadius="4"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="目标语言"
+                                    Click="OnLanguageTriggerClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock
+                                            x:Name="LanguageTriggerLabel"
+                                            Text="翻译为 英语"
+                                            Style="{StaticResource BodyTextStyle}"
+                                            VerticalAlignment="Center" />
+                                        <Viewbox Width="12" Height="12" VerticalAlignment="Center" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                            <Canvas Width="16" Height="16">
+                                                <Path
+                                                    Width="16"
+                                                    Height="16"
+                                                    Fill="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Data="{helpers:FluentIconGeometry Key=Icon_chevron_down_16_regular}" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </StackPanel>
+                                </Button>
+
+                                <StackPanel
+                                    x:Name="TranslationKeycapsPanel"
+                                    Grid.Column="3"
+                                    Orientation="Horizontal"
+                                    Spacing="4"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 3: Last Result Card -->
+                    <Border Style="{StaticResource SurfaceCardStyle}" Padding="12,10,6,11">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="上次结果" Style="{StaticResource CaptionTextStyle}" />
+                                <TextBlock
+                                    x:Name="LastResultText"
+                                    Text="还没有记录"
+                                    Style="{StaticResource BodyTextStyle}"
+                                    MaxLines="2"
+                                    TextWrapping="WrapWholeWords"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <Button
+                                x:Name="CopyLastResultButton"
+                                Grid.Column="1"
+                                Style="{StaticResource SubtleIconButtonStyle}"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="复制上次结果"
+                                ToolTipService.ToolTip="复制"
+                                Visibility="Collapsed"
+                                Click="OnCopyLastResultClick">
+                                <Viewbox x:Name="CopyLastResultIconHost" Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Section 4: 48px Footer Bar -->
+                <Border
+                    Grid.Row="1"
+                    Height="48"
+                    Padding="20,0,12,0"
+                    Background="{ThemeResource TrayFooterBackgroundBrush}"
+                    BorderThickness="0,1,0,0"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                    CornerRadius="0,0,7,7">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Ellipse
+                            x:Name="FooterStatusDot"
+                            Grid.Column="0"
+                            Width="8"
+                            Height="8"
+                            VerticalAlignment="Center"
+                            Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                            AutomationProperties.AccessibilityView="Raw" />
+
+                        <TextBlock
+                            x:Name="FooterStatusText"
+                            Grid.Column="1"
+                            Margin="10,0,8,0"
+                            Text="就绪 · 本机处理"
+                            FontSize="12"
+                            LineHeight="16"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            MaxLines="1"
+                            VerticalAlignment="Center"
+                            AutomationProperties.LiveSetting="Polite" />
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button
+                                x:Name="FooterOpenAppButton"
+                                Style="{StaticResource SubtleIconButtonStyle}"
+                                AutomationProperties.Name="打开 Voice More"
+                                ToolTipService.ToolTip="打开 Voice More"
+                                Click="OnOpenAppClick">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_open_20_regular}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+
+                            <Button
+                                x:Name="FooterSettingsButton"
+                                Style="{StaticResource SubtleIconButtonStyle}"
+                                AutomationProperties.Name="设置"
+                                ToolTipService.ToolTip="设置"
+                                Click="OnOpenSettingsClick">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_settings_20_regular}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+
+                            <Button
+                                x:Name="FooterQuitButton"
+                                Style="{StaticResource SubtleIconButtonStyle}"
+                                AutomationProperties.Name="退出 Voice More"
+                                ToolTipService.ToolTip="退出"
+                                Click="OnQuitClick">
+                                <Viewbox Width="16" Height="16" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_power_20_regular}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Aligned In-Window Translation Language Switcher Overlay (StateTrayLang) -->
+                <Canvas
+                    x:Name="LanguageMenuOverlay"
+                    Grid.Row="0"
+                    Grid.RowSpan="2"
+                    Visibility="Collapsed">
+                    <Border
+                        x:Name="LanguageMenuBackdrop"
+                        Width="360"
+                        Height="460"
+                        Background="Transparent"
+                        PointerPressed="OnLanguageBackdropPressed" />
+
+                    <Border
+                        x:Name="LanguageMenuBorder"
+                        MinWidth="150"
+                        Padding="0,2"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource FlyoutOutlineBrush}"
+                        Background="{ThemeResource MenuFlyoutPresenterBackground}"
+                        PreviewKeyDown="OnLanguageMenuPreviewKeyDown">
+                        <Border.Shadow>
+                            <ThemeShadow />
+                        </Border.Shadow>
+                        <ScrollViewer
+                            x:Name="LanguageMenuScrollViewer"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="LanguageMenuItemsPanel" />
+                        </ScrollViewer>
+                    </Border>
+                </Canvas>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

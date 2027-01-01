@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "sileroVAD": {
+    "sampleRate": 16000,
+    "frameSize": 512,
+    "tolerance": 0.0001,
+    "silence": {
+      "frameCount": 4,
+      "expectedProbabilities": [0.012012, 0.007817, 0.005424, 0.004970]
+    },
+    "formant": {
+      "frameCount": 6,
+      "harmonics": [
+        { "amplitude": 0.25, "frequencyHz": 180.0 },
+        { "amplitude": 0.15, "frequencyHz": 540.0 },
+        { "amplitude": 0.10, "frequencyHz": 1260.0 }
+      ],
+      "expectedProbabilities": [0.046849, 0.079855, 0.023970, 0.016314, 0.010660, 0.007647]
+    }
+  },
+  "dtln128": {
+    "sampleRate": 16000,
+    "sampleCount": 1600,
+    "tolerance": 0.0005,
+    "signal": {
+      "refHarmonics": [
+        { "amplitude": 0.30, "frequencyHz": 220.0 },
+        { "amplitude": 0.15, "frequencyHz": 660.0 }
+      ],
+      "nearHarmonic": { "amplitude": 0.20, "frequencyHz": 440.0 },
+      "echoDelaySamples": 128,
+      "echoGain": 0.35
+    },
+    "expectedSamples": [
+      { "index": 0, "value": 0.000682 },
+      { "index": 200, "value": -0.000232 },
+      { "index": 400, "value": 0.008344 },
+      { "index": 600, "value": -0.006600 },
+      { "index": 800, "value": 0.006021 },
+      { "index": 1000, "value": -0.006611 },
+      { "index": 1200, "value": 0.002512 },
+      { "index": 1400, "value": -0.000214 }
+    ],
+    "expectedRms": 0.011407,
+    "nearSilenceSanity": {
+      "sampleCount": 1600,
+      "amplitude": 0.0001,
+      "frequencyHz": 440.0,
+      "mustBeFinite": true,
+      "maxOutputAbs": 0.01
+    }
+  },
+  "hybridAEC": {
+    "silenceBypass": {
+      "sampleRate": 16000,
+      "sampleCount": 3337,
+      "micSineAmplitude": 0.25,
+      "micSineFrequencyHz": 300.0,
+      "tolerance": 0.000001
+    },
+    "activeEchoCancellation": {
+      "sampleRate": 16000,
+      "sampleCount": 40337,
+      "lcgSeed": "0x123456789ABCDEF0",
+      "lcgMultiplier": "6364136223846793005",
+      "lcgIncrement": "1442695040888963407",
+      "refScale": 0.25,
+      "envelopeModHz": 3.5,
+      "echoLagSamples": 619,
+      "echoGain": 0.45,
+      "measureStartSample": 16000,
+      "maxSuppressionDb": -15.0
+    }
+  },
+  "audioProcessing": {
+    "trimSilence": [
+      {
+        "name": "preservesSpeechWithPadding",
+        "sampleRate": 16000,
+        "leadingSilenceSamples": 16000,
+        "speechSamples": 8000,
+        "speechValue": 0.25,
+        "trailingSilenceSamples": 16000,
+        "threshold": 0.01,
+        "windowMs": 20,
+        "padMs": 100,
+        "expectedCount": 11200
+      },
+      {
+        "name": "pureSilenceReturnsEmpty",
+        "sampleRate": 16000,
+        "leadingSilenceSamples": 16000,
+        "speechSamples": 0,
+        "speechValue": 0.0,
+        "silenceValue": 0.0005,
+        "trailingSilenceSamples": 0,
+        "threshold": 0.008,
+        "windowMs": 20,
+        "padMs": 120,
+        "expectedCount": 0
+      }
+    ],
+    "whisperGain": {
+      "gain": 4.0,
+      "input": [0.0, 0.05, -0.05, 0.8, -0.9],
+      "expected": [0.0, 0.1973753, -0.1973753, 0.9966824, -0.9985079],
+      "tolerance": 0.00001
+    },
+    "normalizeForASR": [
+      {
+        "name": "empty",
+        "input": [],
+        "expected": [],
+        "tolerance": 0.00001
+      },
+      {
+        "name": "belowMinPeakRoomNoise",
+        "input": [0.002, -0.005, 0.008],
+        "expected": [0.002, -0.005, 0.008],
+        "tolerance": 0.00001
+      },
+      {
+        "name": "quietSpeechCappedAtMaxGain",
+        "input": [0.0, 0.10, -0.05],
+        "expected": [0.0, 0.40, -0.20],
+        "tolerance": 0.00001
+      },
+      {
+        "name": "mediumSpeechScaledToTargetPeak",
+        "input": [0.25, -0.125],
+        "expected": [0.50, -0.25],
+        "tolerance": 0.00001
+      },
+      {
+        "name": "loudSpeechUntouched",
+        "input": [0.65, -0.40],
+        "expected": [0.65, -0.40],
+        "tolerance": 0.00001
+      }
+    ],
+    "computeNormalizedLevel": [
+      { "name": "empty", "input": [], "expected": 0.0, "tolerance": 0.00001 },
+      { "name": "digitalSilence", "input": [0.0, 0.0, 0.0, 0.0], "expected": 0.0, "tolerance": 0.00001 },
+      { "name": "quietMinus40Db", "input": [0.01, -0.01, 0.01, -0.01], "expected": 0.2380952, "tolerance": 0.0001 },
+      { "name": "normalMinus20Db", "input": [0.1, -0.1, 0.1, -0.1], "expected": 0.7142857, "tolerance": 0.0001 },
+      { "name": "loudClampedToOne", "input": [0.5, -0.5, 0.5, -0.5], "expected": 1.0, "tolerance": 0.00001 }
+    ],
+    "pcm16WavEncoding": {
+      "empty": {
+        "sampleRate": 16000,
+        "samples": [],
+        "expectedByteCount": 44,
+        "expectedDataSize": 0
+      },
+      "clamping": {
+        "sampleRate": 16000,
+        "samples": [0.0, 1.0, -1.0, 0.5, 2.0, -2.0],
+        "expectedByteCount": 56,
+        "expectedDataSize": 12,
+        "expectedPcm16": [0, 32767, -32767, 16384, 32767, -32767]
+      },
+      "largePattern": {
+        "sampleRate": 16000,
+        "sampleCount": 80000,
+        "repeatingPattern": [0.0, 0.5, -0.5, 1.5, -1.5],
+        "expectedByteCount": 160044,
+        "expectedDataSize": 160000,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1, "expected": 16384 },
+          { "index": 2, "expected": -16384 },
+          { "index": 3, "expected": 32767 },
+          { "index": 4, "expected": -32767 },
+          { "index": 79998, "expected": 32767 },
+          { "index": 79999, "expected": -32767 }
+        ]
+      }
+    }
+  },
+  "soundFeedback": {
+    "sampleRate": 44100,
+    "channels": 1,
+    "bitsPerSample": 16,
+    "headerMagicRiff": "RIFF",
+    "headerMagicWave": "WAVE",
+    "headerMagicFmt": "fmt ",
+    "headerMagicData": "data",
+    "sampleToleranceInt16": 2,
+    "events": [
+      {
+        "event": "recordingStart",
+        "expectedSampleCount": 3748,
+        "expectedDataBytes": 7496,
+        "expectedWavBytes": 7540,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1000, "expected": 2954 }
+        ],
+        "expectedPeakAbs": 4701
+      },
+      {
+        "event": "recordingLocked",
+        "expectedSampleCount": 6393,
+        "expectedDataBytes": 12786,
+        "expectedWavBytes": 12830,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1000, "expected": 3659 }
+        ],
+        "expectedPeakAbs": 4700
+      },
+      {
+        "event": "recordingCommit",
+        "expectedSampleCount": 3528,
+        "expectedDataBytes": 7056,
+        "expectedWavBytes": 7100,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1000, "expected": 2011 }
+        ],
+        "expectedPeakAbs": 4405
+      },
+      {
+        "event": "recordingCancel",
+        "expectedSampleCount": 3528,
+        "expectedDataBytes": 7056,
+        "expectedWavBytes": 7100,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1000, "expected": -1042 }
+        ],
+        "expectedPeakAbs": 4113
+      },
+      {
+        "event": "error",
+        "expectedSampleCount": 8379,
+        "expectedDataBytes": 16758,
+        "expectedWavBytes": 16802,
+        "spotChecks": [
+          { "index": 0, "expected": 0 },
+          { "index": 1000, "expected": 3198 }
+        ],
+        "expectedPeakAbs": 4701
+      }
+    ]
+  }
+}

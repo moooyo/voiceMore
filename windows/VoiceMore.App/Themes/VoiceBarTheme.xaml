@@ -1,0 +1,60 @@
+<!-- VoiceBar dedicated theme resources.
+     VoiceBar stays a dark capsule in both Light and Dark themes (differing only in fill, stroke,
+     and drop shadow opacity), and switches all brushes to Windows system colors in High Contrast. -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="VoiceBarBackgroundBrush" Color="#F2181A1D" />
+            <SolidColorBrush x:Key="VoiceBarStrokeBrush" Color="#17FFFFFF" />
+            <!-- Drop shadow: y=4, blur=14, black 20% -->
+            <x:Double x:Key="VoiceBarShadowOpacity">0.20</x:Double>
+            <SolidColorBrush x:Key="VoiceBarTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarSecondaryTextBrush" Color="#A8FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarButtonBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarButtonHoverBrush" Color="#38FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarKeycapBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonHoverBrush" Color="#FFDFE3E7" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonTextBrush" Color="#FF15171A" />
+            <SolidColorBrush x:Key="VoiceBarWarningIconBrush" Color="#FFFFC83D" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="VoiceBarBackgroundBrush" Color="#F726292D" />
+            <SolidColorBrush x:Key="VoiceBarStrokeBrush" Color="#21FFFFFF" />
+            <!-- Drop shadow: y=4, blur=14, black 36% -->
+            <x:Double x:Key="VoiceBarShadowOpacity">0.36</x:Double>
+            <SolidColorBrush x:Key="VoiceBarTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarSecondaryTextBrush" Color="#A8FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarButtonBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarButtonHoverBrush" Color="#38FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarKeycapBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonHoverBrush" Color="#FFDFE3E7" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonTextBrush" Color="#FF15171A" />
+            <SolidColorBrush x:Key="VoiceBarWarningIconBrush" Color="#FFFFC83D" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="VoiceBarBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="VoiceBarStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <x:Double x:Key="VoiceBarShadowOpacity">0</x:Double>
+            <SolidColorBrush x:Key="VoiceBarTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="VoiceBarSecondaryTextBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="VoiceBarButtonBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="VoiceBarButtonHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="VoiceBarKeycapBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="VoiceBarPrimaryButtonTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="VoiceBarWarningIconBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <x:Double x:Key="VoiceBarHeight">36</x:Double>
+    <CornerRadius x:Key="VoiceBarCornerRadius">18</CornerRadius>
+    <CornerRadius x:Key="VoiceBarButtonCornerRadius">14</CornerRadius>
+</ResourceDictionary>

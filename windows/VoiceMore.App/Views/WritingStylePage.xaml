@@ -1,0 +1,655 @@
+<Page
+    x:Class="VoiceMore.App.Views.WritingStylePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:VoiceMore.App.Helpers"
+    xmlns:views="using:VoiceMore.App.Views">
+
+    <Page.Resources>
+        <!-- Theme-reactive icon styles -->
+        <Style x:Key="ButtonIconPathStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <Style x:Key="DisabledButtonIconPathStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource TextFillColorDisabledBrush}" />
+        </Style>
+
+        <Style x:Key="SceneCardIconStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <Style x:Key="SceneCardSelectedIconStyle" TargetType="Path">
+            <Setter Property="Fill" Value="{ThemeResource AppAccentVisualBrush}" />
+        </Style>
+
+        <Style x:Key="SceneCardLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="LineHeight" Value="20" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <Style x:Key="SceneCardSelectedLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="LineHeight" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Style>
+
+        <!-- Scene card ToggleButton template: 76px tall surface card with zero-jitter 2px accent border when selected -->
+        <Style x:Key="SceneCardToggleButtonStyle" TargetType="ToggleButton">
+            <Setter Property="Height" Value="76" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid x:Name="RootGrid" CornerRadius="4">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="CardBorder.Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="CardBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootGrid.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Checked">
+                                        <VisualState.Setters>
+                                            <Setter Target="SelectedAccentBorder.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="CardBorder.Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
+                                            <Setter Target="SelectedAccentBorder.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="CardBorder.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            <Setter Target="SelectedAccentBorder.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedDisabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="SelectedAccentBorder.Opacity" Value="1" />
+                                            <Setter Target="RootGrid.Opacity" Value="0.5" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+
+                            <Border
+                                x:Name="CardBorder"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4" />
+
+                            <Border
+                                x:Name="SelectedAccentBorder"
+                                BorderBrush="{ThemeResource AppAccentVisualBrush}"
+                                BorderThickness="2"
+                                CornerRadius="4"
+                                Opacity="0"
+                                IsHitTestVisible="False" />
+
+                            <ContentPresenter
+                                x:Name="ContentPresenter"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <ScrollViewer
+        VerticalScrollBarVisibility="Auto"
+        HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="32,22,24,28">
+            <!-- Page title -->
+            <TextBlock Text="写作风格" Style="{StaticResource PageTitleStyle}" />
+
+            <!-- Sub-tab SelectorBar ("按应用", "我的习惯") -->
+            <SelectorBar
+                x:Name="StyleSubTabSelectorBar"
+                Margin="-12,6,0,0"
+                AutomationProperties.Name="风格来源"
+                SelectionChanged="OnStyleSubTabSelectionChanged">
+                <SelectorBarItem
+                    x:Name="SceneSubTabItem"
+                    Text="按应用"
+                    Tag="Scene"
+                    IsSelected="True" />
+                <SelectorBarItem
+                    x:Name="HabitSubTabItem"
+                    Text="我的习惯"
+                    Tag="Habit" />
+            </SelectorBar>
+
+            <!-- ============================================================ -->
+            <!-- Sub-tab 1: "按应用" (Scenes & Per-App Overrides)              -->
+            <!-- ============================================================ -->
+            <StackPanel x:Name="SceneSubTabPanel" Margin="0,12,0,0">
+
+                <!-- 5 equal-width 76px scene cards -->
+                <Grid ColumnSpacing="8" AutomationProperties.Name="写作场景">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ToggleButton
+                        x:Name="SceneGeneralCard"
+                        Grid.Column="0"
+                        Tag="General"
+                        Style="{StaticResource SceneCardToggleButtonStyle}"
+                        AutomationProperties.Name="通用"
+                        Click="OnSceneCardClick">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        x:Name="SceneGeneralIcon"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_text_description_20_regular}"
+                                        Style="{StaticResource SceneCardIconStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                x:Name="SceneGeneralLabel"
+                                Text="通用"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource SceneCardLabelStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton
+                        x:Name="SceneChatCard"
+                        Grid.Column="1"
+                        Tag="Chat"
+                        IsChecked="True"
+                        Style="{StaticResource SceneCardToggleButtonStyle}"
+                        AutomationProperties.Name="聊天"
+                        Click="OnSceneCardClick">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        x:Name="SceneChatIcon"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_chat_20_regular}"
+                                        Style="{StaticResource SceneCardSelectedIconStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                x:Name="SceneChatLabel"
+                                Text="聊天"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource SceneCardSelectedLabelStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton
+                        x:Name="SceneEmailCard"
+                        Grid.Column="2"
+                        Tag="Email"
+                        Style="{StaticResource SceneCardToggleButtonStyle}"
+                        AutomationProperties.Name="邮件"
+                        Click="OnSceneCardClick">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        x:Name="SceneEmailIcon"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_mail_20_regular}"
+                                        Style="{StaticResource SceneCardIconStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                x:Name="SceneEmailLabel"
+                                Text="邮件"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource SceneCardLabelStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton
+                        x:Name="SceneCodeCard"
+                        Grid.Column="3"
+                        Tag="Code"
+                        Style="{StaticResource SceneCardToggleButtonStyle}"
+                        AutomationProperties.Name="代码"
+                        Click="OnSceneCardClick">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        x:Name="SceneCodeIcon"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_code_20_regular}"
+                                        Style="{StaticResource SceneCardIconStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                x:Name="SceneCodeLabel"
+                                Text="代码"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource SceneCardLabelStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton
+                        x:Name="SceneDocumentCard"
+                        Grid.Column="4"
+                        Tag="Document"
+                        Style="{StaticResource SceneCardToggleButtonStyle}"
+                        AutomationProperties.Name="文档"
+                        Click="OnSceneCardClick">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        x:Name="SceneDocumentIcon"
+                                        Data="{helpers:FluentIconGeometry Key=Icon_document_text_20_regular}"
+                                        Style="{StaticResource SceneCardIconStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                x:Name="SceneDocumentLabel"
+                                Text="文档"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource SceneCardLabelStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+                </Grid>
+
+                <!-- Example comparison card (2-column 40px / *) -->
+                <Border
+                    Style="{StaticResource SurfaceCardStyle}"
+                    Margin="0,8,0,0"
+                    Padding="16,14">
+                    <Grid ColumnSpacing="12" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="40" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Text="口述"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Padding="0,2,0,0" />
+                        <TextBlock
+                            x:Name="ExampleSpokenText"
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            Text="嗯那个 api 的改动我看过了，就是 user id 那里好像还有点问题，你再看一下哈"
+                            Style="{StaticResource BodyTextStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
+
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Text="写成"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Padding="0,2,0,0" />
+                        <TextBlock
+                            x:Name="ExampleWrittenText"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Style="{StaticResource BodyTextStyle}"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                </Border>
+
+                <!-- Section header: 使用“{sceneName}”的应用 + 添加应用 button -->
+                <Grid Height="32" Margin="0,20,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock
+                        x:Name="SceneAppsHeaderText"
+                        Grid.Column="0"
+                        Text="使用“聊天”的应用"
+                        Style="{StaticResource SectionHeaderStyle}"
+                        VerticalAlignment="Center" />
+
+                    <Button
+                        x:Name="AddAppButton"
+                        Grid.Column="1"
+                        Height="32"
+                        Padding="12,0"
+                        CornerRadius="4"
+                        AutomationProperties.Name="添加应用"
+                        Click="OnAddAppButtonClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        Data="{helpers:FluentIconGeometry Key=Icon_add_20_regular}"
+                                        Style="{StaticResource ButtonIconPathStyle}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="添加应用" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- Per-app rule rows (gap 4px) + fixed General fallback row -->
+                <StackPanel Spacing="4">
+                    <StackPanel x:Name="AppRulesPanel" Spacing="4" />
+
+                    <!-- Fixed non-editable bottom row shown only when "通用" scene is selected -->
+                    <Border
+                        x:Name="GeneralFallbackRow"
+                        Style="{StaticResource SurfaceCardStyle}"
+                        MinHeight="56"
+                        Padding="16,11"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                            <Viewbox Width="20" Height="20" Margin="2,0,0,0" VerticalAlignment="Center">
+                                <Canvas Width="20" Height="20">
+                                    <Path
+                                        Data="{helpers:FluentIconGeometry Key=Icon_apps_20_regular}"
+                                        Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock
+                                Text="其他所有应用"
+                                Style="{StaticResource BodyTextStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- ============================================================ -->
+            <!-- Sub-tab 2: "我的习惯" (Personal Style Learning)               -->
+            <!-- ============================================================ -->
+            <StackPanel x:Name="HabitSubTabPanel" Margin="0,12,0,0" Visibility="Collapsed">
+
+                <!-- Top summary card: 64x64 determinate ProgressRing + title/caption + Auto-learn ToggleSwitch -->
+                <Border Style="{StaticResource SurfaceCardStyle}" Padding="16">
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <ProgressRing
+                            x:Name="StyleMatchRing"
+                            Grid.Column="0"
+                            Width="64"
+                            Height="64"
+                            IsIndeterminate="False"
+                            Minimum="0"
+                            Maximum="100"
+                            Value="0"
+                            Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+                            Foreground="{ThemeResource AppAccentVisualBrush}"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="还没有风格数据" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock
+                                x:Name="StyleMatchTitleText"
+                                Text="还不了解您的写法"
+                                Style="{StaticResource DialogTitleStyle}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="StyleMatchCaptionText"
+                                Text="照常听写就好，用一段时间后这里会有总结"
+                                Style="{StaticResource BodyTextStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel
+                            Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                            <TextBlock
+                                Text="自动学习"
+                                Style="{StaticResource BodyTextStyle}"
+                                VerticalAlignment="Center"
+                                Margin="0,0,18,0" />
+                            <TextBlock
+                                x:Name="AutoLearnStateText"
+                                Text="开"
+                                Style="{StaticResource BodyTextStyle}"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0"
+                                AutomationProperties.AccessibilityView="Raw" />
+                            <ToggleSwitch
+                                x:Name="AutoLearnStyleToggle"
+                                MinWidth="0"
+                                Padding="0"
+                                Margin="0,0,-12,0"
+                                OnContent=""
+                                OffContent=""
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="自动学习"
+                                Toggled="OnAutoLearnStyleToggled" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Lower sections (hidden completely when style profile is blank) -->
+                <StackPanel x:Name="HabitDetailsPanel" Visibility="Collapsed">
+
+                    <!-- Section 1: 表达倾向 -->
+                    <TextBlock
+                        Text="表达倾向"
+                        Style="{StaticResource SectionHeaderStyle}"
+                        Margin="0,24,0,8" />
+
+                    <StackPanel Spacing="4">
+                        <!-- Formality card -->
+                        <Border
+                            Style="{StaticResource SurfaceCardStyle}"
+                            MinHeight="68"
+                            Padding="16,11">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="132" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Viewbox Width="20" Height="20" Margin="2,0,0,0" VerticalAlignment="Center">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Data="{helpers:FluentIconGeometry Key=Icon_person_20_regular}"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock Text="正式程度" Style="{StaticResource BodyTextStyle}" />
+                                    <TextBlock x:Name="FormalityLabelText" Style="{StaticResource CaptionTextStyle}" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    Grid.Column="2"
+                                    Text="随性"
+                                    MinWidth="24"
+                                    TextAlignment="Right"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    VerticalAlignment="Center" />
+
+                                <ProgressBar
+                                    x:Name="FormalityProgressBar"
+                                    Grid.Column="3"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    VerticalAlignment="Center" />
+
+                                <TextBlock
+                                    Grid.Column="4"
+                                    Text="正式"
+                                    MinWidth="24"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Conciseness card -->
+                        <Border
+                            Style="{StaticResource SurfaceCardStyle}"
+                            MinHeight="68"
+                            Padding="16,11">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="132" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Viewbox Width="20" Height="20" Margin="2,0,0,0" VerticalAlignment="Center">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            Data="{helpers:FluentIconGeometry Key=Icon_text_description_20_regular}"
+                                            Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock Text="简洁程度" Style="{StaticResource BodyTextStyle}" />
+                                    <TextBlock x:Name="ConcisenessLabelText" Style="{StaticResource CaptionTextStyle}" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    Grid.Column="2"
+                                    Text="详尽"
+                                    MinWidth="24"
+                                    TextAlignment="Right"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    VerticalAlignment="Center" />
+
+                                <ProgressBar
+                                    x:Name="ConcisenessProgressBar"
+                                    Grid.Column="3"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    VerticalAlignment="Center" />
+
+                                <TextBlock
+                                    Grid.Column="4"
+                                    Text="简洁"
+                                    MinWidth="24"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Section 2: 润色时会遵循 -->
+                    <StackPanel x:Name="StyleGuidelinesSection">
+                        <TextBlock
+                            Text="润色时会遵循"
+                            Style="{StaticResource SectionHeaderStyle}"
+                            Margin="0,24,0,8" />
+
+                        <Border Style="{StaticResource SurfaceCardStyle}" Padding="16">
+                            <StackPanel Spacing="12">
+                                <TextBlock
+                                    x:Name="StyleSummaryText"
+                                    Style="{StaticResource BodyTextStyle}"
+                                    TextWrapping="Wrap" />
+
+                                <ItemsRepeater x:Name="StyleTraitsRepeater">
+                                    <ItemsRepeater.Layout>
+                                        <views:FlowWrapLayout HorizontalSpacing="6" VerticalSpacing="6" />
+                                    </ItemsRepeater.Layout>
+                                    <ItemsRepeater.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <Border Style="{StaticResource NeutralTagBorderStyle}" Padding="7,0">
+                                                <TextBlock
+                                                    Text="{x:Bind}"
+                                                    FontSize="12"
+                                                    LineHeight="16"
+                                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                    VerticalAlignment="Center" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsRepeater.ItemTemplate>
+                                </ItemsRepeater>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Section 3: Action row ("重新分析", "重置…") -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,16,0,0">
+                        <Button
+                            x:Name="ReanalyzeButton"
+                            MinWidth="106"
+                            Height="32"
+                            Padding="12,0"
+                            CornerRadius="4"
+                            AutomationProperties.Name="重新分析"
+                            Click="OnReanalyzeButtonClick">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                                    <Canvas Width="20" Height="20">
+                                        <Path
+                                            x:Name="ReanalyzeButtonIconPath"
+                                            Data="{helpers:FluentIconGeometry Key=Icon_arrow_clockwise_20_regular}"
+                                            Style="{StaticResource ButtonIconPathStyle}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    x:Name="ReanalyzeButtonText"
+                                    Text="重新分析"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button
+                            x:Name="ResetStyleButton"
+                            MinWidth="106"
+                            Height="32"
+                            Padding="12,0"
+                            CornerRadius="4"
+                            Content="重置…"
+                            AutomationProperties.Name="重置…"
+                            Click="OnResetStyleButtonClick" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
