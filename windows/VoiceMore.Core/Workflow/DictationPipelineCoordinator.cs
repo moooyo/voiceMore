@@ -983,14 +983,13 @@ public sealed class DictationPipelineCoordinator : IDisposable
 
         if (canStream)
         {
-            string asrContext = PromptBuilder.BuildAsrContext(GetDictionarySnapshot());
             string? forcedLang = string.IsNullOrWhiteSpace(settings.ForcedLanguage) ? null : settings.ForcedLanguage;
             try
             {
                 Guid? sid = await _asrEngine.BeginStreamingSessionAsync(
                     baseUrl: settings.LlamaBaseURL,
                     modelId: settings.AsrModelID,
-                    baseContext: asrContext,
+                    baseContext: string.Empty,
                     forcedLanguage: forcedLang,
                     enableInterimAsr: true,
                     whisperMode: settings.EnableWhisperMode,
@@ -1852,7 +1851,6 @@ public sealed class DictationPipelineCoordinator : IDisposable
     {
         CancellationToken ct = sentence.CancellationToken;
         IReadOnlyList<DictionaryEntry> dictionarySnapshot = GetDictionarySnapshot();
-        string asrContext = PromptBuilder.BuildAsrContext(dictionarySnapshot);
         string? forcedLang = string.IsNullOrWhiteSpace(settings.ForcedLanguage) ? null : settings.ForcedLanguage;
 
         AsrResult asr;
@@ -1865,7 +1863,7 @@ public sealed class DictationPipelineCoordinator : IDisposable
                     fullRecordingSamples: allSamples,
                     baseUrl: settings.LlamaBaseURL,
                     modelId: settings.AsrModelID,
-                    baseContext: asrContext,
+                    baseContext: string.Empty,
                     forcedLanguage: forcedLang,
                     normalizeAudio: !settings.EnableWhisperMode,
                     whisperMode: settings.EnableWhisperMode,
@@ -1877,7 +1875,7 @@ public sealed class DictationPipelineCoordinator : IDisposable
                     samples: allSamples,
                     baseUrl: settings.LlamaBaseURL,
                     modelId: settings.AsrModelID,
-                    context: asrContext,
+                    context: string.Empty,
                     forcedLanguage: forcedLang,
                     normalizeAudio: !settings.EnableWhisperMode,
                     whisperMode: settings.EnableWhisperMode,

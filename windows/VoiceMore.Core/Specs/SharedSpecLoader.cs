@@ -305,9 +305,6 @@ public sealed record PromptsSpec
     [JsonPropertyName("schemaVersion")]
     public required int SchemaVersion { get; init; }
 
-    [JsonPropertyName("maxASRHotwords")]
-    public required int MaxASRHotwords { get; init; }
-
     [JsonPropertyName("maxDictionaryEntries")]
     public required int MaxDictionaryEntries { get; init; }
 
@@ -374,9 +371,6 @@ public sealed record PromptsSpec
 
 public sealed record PromptSanitizeLimitsSpec
 {
-    [JsonPropertyName("asrWritten")]
-    public required int AsrWritten { get; init; }
-
     [JsonPropertyName("dictSpoken")]
     public required int DictSpoken { get; init; }
 

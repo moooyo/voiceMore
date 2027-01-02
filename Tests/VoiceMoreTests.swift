@@ -117,9 +117,6 @@ final class VoiceMoreTests: XCTestCase {
             customInstruction: "",
             selectedText: ""
         )
-        let asrCtx = PromptBuilder.buildASRContext(dictionary: dict)
-        XCTAssertEqual(asrCtx, "VoiceMore, Python")
-        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: []), "")
 
         let dictPrompts = PromptBuilder.buildRewritePrompts(
             rawTranscript: "嗯 明天周三哦不对周四用派森跑一下测试",
@@ -2841,21 +2838,12 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertFalse(state.pendingDeletedHistoryIDs.contains(42))
     }
 
-    func testASRContextNormalizationAndFullRecordingFinalPassPolicy() {
-        // 1. ASR hotword context omits App/Vocabulary metadata and stays empty without dictionary entries
-        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: []), "")
-        let dict = [
-            DictionaryEntry(id: 1, spokenForm: "", writtenForm: "  oMLX  ", notes: "", createdAt: .now),
-            DictionaryEntry(id: 2, spokenForm: "派森", writtenForm: "Python", notes: "", createdAt: .now),
-            DictionaryEntry(id: 3, spokenForm: "", writtenForm: "oMLX", notes: "", createdAt: .now)
-        ]
-        XCTAssertEqual(PromptBuilder.buildASRContext(dictionary: dict), "oMLX, Python")
-
-        // 2. Generous VAD pre-roll preserves soft initial fricatives/plosives
+    func testASRNormalizationAndFullRecordingFinalPassPolicy() {
+        // 1. Generous VAD pre-roll preserves soft initial fricatives/plosives
         XCTAssertEqual(StreamingVADChunker.Config.standard.preRollFrames, 12)
         XCTAssertEqual(StreamingVADChunker.Config.whisper.preRollFrames, 14)
 
-        // 3. Single-segment recordings <= 20 s retain uncropped audio on final pass unless silence gap exceeds 3 s
+        // 2. Single-segment recordings <= 20 s retain uncropped audio on final pass unless silence gap exceeds 3 s
         XCTAssertTrue(LocalASREngine.shouldUseFullRecordingForFinalPass(
             completedSegmentCount: 0,
             fullRecordingSampleCount: 36_661,
@@ -2924,41 +2912,14 @@ final class VoiceMoreTests: XCTestCase {
         XCTAssertEqual(AudioProcessing.normalizeForASR(samples: loudSpeech), loudSpeech)
     }
 
-    func testCodeSwitchingHotwordBudgetRewriteRulesAutoLearnerAndBaoCodeScene() {
+    func testCodeSwitchingRewriteRulesAutoLearnerAndBaoCodeScene() {
         // 1. BaoCode classifies into .code so technical English terms get code-scene polishing
         XCTAssertEqual(
             SceneClassifier.classify(bundleID: "dev.baocode.desktop", windowTitle: "", overrides: []).scene,
             .code
         )
 
-        // 2. ASR hotword budget prioritizes manual entries, deduplicates case-insensitively, and caps at 24 terms
-        var entries: [DictionaryEntry] = []
-        for i in 1...30 {
-            entries.append(DictionaryEntry(
-                id: Int64(i), spokenForm: "", writtenForm: "AutoTerm\(i)", notes: "",
-                createdAt: .now, source: .autoLearned
-            ))
-        }
-        entries.append(DictionaryEntry(
-            id: 101, spokenForm: "", writtenForm: "Goby", notes: "",
-            createdAt: .now, source: .manual
-        ))
-        entries.append(DictionaryEntry(
-            id: 102, spokenForm: "", writtenForm: "goby", notes: "",
-            createdAt: .now, source: .autoLearned
-        ))
-        entries.append(DictionaryEntry(
-            id: 103, spokenForm: "", writtenForm: "oncall", notes: "",
-            createdAt: .now, source: .manual
-        ))
-        let asrTerms = PromptBuilder.buildASRContext(dictionary: entries)
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-        XCTAssertEqual(asrTerms.count, PromptBuilder.maxASRHotwords)
-        XCTAssertEqual(asrTerms.prefix(2), ["Goby", "oncall"])
-        XCTAssertFalse(asrTerms.contains("goby"))
-
-        // 3. Streamlined rewrite prompts cover minimal edits, ZH-EN code-switching, spoken domains, numeral protection, and embedded-clause punctuation
+        // 2. Streamlined rewrite prompts cover minimal edits, ZH-EN code-switching, spoken domains, numeral protection, and embedded-clause punctuation
         let codeCtx = CapturedContext(
             bundleID: "dev.baocode.desktop", appName: "BaoCode", windowTitle: "",
             scene: .code, customInstruction: "", selectedText: ""

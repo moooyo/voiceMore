@@ -62,11 +62,8 @@ public sealed partial class SwiftSourceParityTests
         PromptsSpec spec = SharedSpecLoader.Prompts;
 
         // 1. Budgets & sanitize limits
-        string asrContextBlock = ExtractSingleRegexGroup(swift, @"(static func buildASRContext[\s\S]*?\n    \})");
         string dictBlockFn = ExtractSingleRegexGroup(swift, @"(private static func buildDictionaryBlock[\s\S]*?\n    \})");
-        Assert.Equal(int.Parse(ExtractSingleRegexGroup(swift, @"static let maxASRHotwords = (\d+)"), CultureInfo.InvariantCulture), spec.MaxASRHotwords);
         Assert.Equal(int.Parse(ExtractSingleRegexGroup(dictBlockFn, @"dictionary\.prefix\((\d+)\)"), CultureInfo.InvariantCulture), spec.MaxDictionaryEntries);
-        Assert.Equal(int.Parse(ExtractSingleRegexGroup(asrContextBlock, @"sanitizePromptTerm\(entry\.writtenForm, maxLength: (\d+)\)"), CultureInfo.InvariantCulture), spec.SanitizeLimits.AsrWritten);
         Assert.Equal(int.Parse(ExtractSingleRegexGroup(dictBlockFn, @"let spoken = sanitizePromptTerm\(entry\.spokenForm, maxLength: (\d+)\)"), CultureInfo.InvariantCulture), spec.SanitizeLimits.DictSpoken);
         Assert.Equal(int.Parse(ExtractSingleRegexGroup(dictBlockFn, @"let written = sanitizePromptTerm\(entry\.writtenForm, maxLength: (\d+)\)"), CultureInfo.InvariantCulture), spec.SanitizeLimits.DictWritten);
         Assert.Equal(int.Parse(ExtractSingleRegexGroup(dictBlockFn, @"let notes = sanitizePromptTerm\(entry\.notes, maxLength: (\d+)\)"), CultureInfo.InvariantCulture), spec.SanitizeLimits.DictNotes);

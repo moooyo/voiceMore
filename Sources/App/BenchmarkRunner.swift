@@ -86,13 +86,11 @@ enum BenchmarkRunner {
             customInstruction: "",
             selectedText: ""
         )
-        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionary)
-
         // Warmup run (primes oMLX shared system_prefix_end snapshots for dictation & selection edit)
         _ = try await asrEngine.transcribe(
             samples: shortSamples,
             modelID: settings.omlxASRModelID,
-            context: asrContext,
+            context: "",
             forcedLanguage: nil,
             omlxBaseURL: settings.omlxBaseURL
         )
@@ -117,7 +115,7 @@ enum BenchmarkRunner {
         let shortASR = try await asrEngine.transcribe(
             samples: shortSamples,
             modelID: settings.omlxASRModelID,
-            context: asrContext,
+            context: "",
             forcedLanguage: nil,
             omlxBaseURL: settings.omlxBaseURL
         )
@@ -184,11 +182,10 @@ enum BenchmarkRunner {
             customInstruction: "",
             selectedText: ""
         )
-        let docAsrContext = PromptBuilder.buildASRContext(dictionary: dictionary)
 
         try await asrEngine.beginStreamingSession(
             modelID: settings.omlxASRModelID,
-            baseContext: docAsrContext,
+            baseContext: "",
             forcedLanguage: nil,
             omlxBaseURL: settings.omlxBaseURL
         )

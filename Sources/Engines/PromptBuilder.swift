@@ -6,36 +6,6 @@ struct RewritePrompts: Equatable, Sendable {
 }
 
 enum PromptBuilder {
-    /// Focused ASR hotword budget: Qwen3-ASR's `system_prompt` biasing is sharpest under ~24 terms
-    /// and dilutes once 40+ terms are packed in. Full dictionaries (up to 80 entries, including
-    /// `spoken -> written` mappings) still apply in the LLM polishing stage.
-    static let maxASRHotwords = 24
-
-    /// Builds a compact hotword list passed directly to Qwen3-ASR's `system_prompt` context hook.
-    /// Prioritizes manual entries over auto-learned ones and returns an empty string when the
-    /// personal dictionary is empty so extraneous metadata never biases everyday dictation.
-    static func buildASRContext(dictionary: [DictionaryEntry]) -> String {
-        guard !dictionary.isEmpty else { return "" }
-
-        var terms: [String] = []
-        var seen: Set<String> = []
-        let prioritized = dictionary.filter { $0.source == .manual }
-            + dictionary.filter { $0.source != .manual }
-
-        for entry in prioritized {
-            let written = sanitizePromptTerm(entry.writtenForm, maxLength: 60)
-            if !written.isEmpty && seen.insert(written.lowercased()).inserted {
-                terms.append(written)
-                if terms.count >= maxASRHotwords {
-                    break
-                }
-            }
-        }
-
-        guard !terms.isEmpty else { return "" }
-        return terms.joined(separator: ", ")
-    }
-
     static func buildRewritePrompts(
         rawTranscript: String,
         context: CapturedContext,

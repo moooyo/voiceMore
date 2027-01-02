@@ -32,51 +32,7 @@ public sealed class GoldenVectorTests
         using JsonDocument doc = JsonDocument.Parse(TestPaths.ReadTestVectorJson("prompt_builder.json"));
         JsonElement root = doc.RootElement;
 
-        // 1a. asrContextCases
-        int asrCaseCount = 0;
-        foreach (JsonElement testCase in root.GetProperty("asrContextCases").EnumerateArray())
-        {
-            asrCaseCount++;
-            if (testCase.TryGetProperty("dictionary", out JsonElement dictEl))
-            {
-                IReadOnlyList<DictionaryEntry> entries = ParseDictionaryEntries(dictEl);
-                string actual = PromptBuilder.BuildAsrContext(entries);
-                string expected = testCase.GetProperty("expected").GetString()!;
-                Assert.Equal(expected, actual);
-            }
-            else
-            {
-                string prefix = testCase.GetProperty("autoTermPrefix").GetString()!;
-                int autoCount = testCase.GetProperty("autoTermCount").GetInt32();
-                List<DictionaryEntry> entries = [];
-                for (int i = 1; i <= autoCount; i++)
-                {
-                    entries.Add(new DictionaryEntry(i, string.Empty, $"{prefix}{i}", string.Empty, FixedTimestamp, DictionaryEntrySource.AutoLearned));
-                }
-
-                long nextId = 100;
-                foreach (DictionaryEntry extra in ParseDictionaryEntries(testCase.GetProperty("extraEntries")))
-                {
-                    entries.Add(extra with { Id = ++nextId });
-                }
-
-                string actual = PromptBuilder.BuildAsrContext(entries);
-                string[] terms = actual.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                Assert.Equal(testCase.GetProperty("expectedTermCount").GetInt32(), terms.Length);
-
-                string[] expectedPrefix = testCase.GetProperty("expectedPrefix").EnumerateArray().Select(static e => e.GetString()!).ToArray();
-                Assert.Equal(expectedPrefix, terms.Take(expectedPrefix.Length).ToArray());
-
-                foreach (JsonElement forbidden in testCase.GetProperty("expectedNotContaining").EnumerateArray())
-                {
-                    Assert.DoesNotContain(forbidden.GetString()!, terms);
-                }
-            }
-        }
-
-        Assert.Equal(4, asrCaseCount);
-
-        // 1b. sceneClassificationCases
+        // 1a. sceneClassificationCases
         int sceneCaseCount = 0;
         foreach (JsonElement testCase in root.GetProperty("sceneClassificationCases").EnumerateArray())
         {

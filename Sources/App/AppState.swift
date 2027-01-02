@@ -1821,14 +1821,13 @@ final class AppState {
         let forcedLang = settings.forcedLanguage
         let normalizeAudio = !settings.enableWhisperMode
         let vadConfig: StreamingVADChunker.Config = settings.enableWhisperMode ? .whisper : .standard
-        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries)
 
         streamingTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let sessionID = try await self.asrEngine.beginStreamingSession(
                     modelID: modelID,
-                    baseContext: asrContext,
+                    baseContext: "",
                     forcedLanguage: forcedLang,
                     enableInterimASR: true,
                     vadConfig: vadConfig,
@@ -2020,11 +2019,10 @@ final class AppState {
                         let threshold: Float = settingsSnapshot.enableWhisperMode ? 0.003 : 0.008
                         let trimmed = AudioProcessing.trimSilence(samples: allSamples, threshold: threshold)
                         let fallbackSamples = trimmed.isEmpty ? allSamples : trimmed
-                        let asrContext = PromptBuilder.buildASRContext(dictionary: dictionarySnapshot)
                         asr = try await self.asrEngine.transcribe(
                             samples: fallbackSamples,
                             modelID: settingsSnapshot.omlxASRModelID,
-                            context: asrContext,
+                            context: "",
                             forcedLanguage: settingsSnapshot.forcedLanguage,
                             omlxBaseURL: settingsSnapshot.omlxBaseURL,
                             normalizeAudio: !settingsSnapshot.enableWhisperMode
@@ -2092,11 +2090,10 @@ final class AppState {
                 }
 
                 do {
-                    let asrContext = PromptBuilder.buildASRContext(dictionary: dictionarySnapshot)
                     let asr = try await self.asrEngine.transcribe(
                         samples: recorded.samples,
                         modelID: settingsSnapshot.omlxASRModelID,
-                        context: asrContext,
+                        context: "",
                         forcedLanguage: settingsSnapshot.forcedLanguage,
                         omlxBaseURL: settingsSnapshot.omlxBaseURL,
                         normalizeAudio: !settingsSnapshot.enableWhisperMode
@@ -2894,11 +2891,10 @@ final class AppState {
                 let samples = try await Task.detached(priority: .userInitiated) {
                     try audioArchive.loadSamples16kMono(filename: audioFilename)
                 }.value
-                let asrContext = PromptBuilder.buildASRContext(dictionary: dictionaryEntries)
                 let asrResult = try await asrEngine.transcribe(
                     samples: samples,
                     modelID: settings.omlxASRModelID,
-                    context: asrContext,
+                    context: "",
                     forcedLanguage: settings.forcedLanguage,
                     omlxBaseURL: settings.omlxBaseURL,
                     normalizeAudio: !settings.enableWhisperMode

@@ -181,7 +181,7 @@ public sealed class StreamingASREngine : IDisposable
         && fullRecordingSampleCount <= MaxFullRecordingFinalPassSamples;
 
     /// <summary>
-    /// Appends the trailing 80 characters of the last committed segment to the base ASR hotword prompt.
+    /// Appends the trailing 80 characters of the last committed segment to the base ASR prompt.
     /// </summary>
     public static string BuildContextualPrompt(string? baseContext, IReadOnlyList<string>? priorTexts)
     {

@@ -1,9 +1,7 @@
 {
   "schemaVersion": 1,
-  "maxASRHotwords": 24,
   "maxDictionaryEntries": 80,
   "sanitizeLimits": {
-    "asrWritten": 60,
     "dictSpoken": 80,
     "dictWritten": 80,
     "dictNotes": 120,

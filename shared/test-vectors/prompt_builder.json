@@ -1,42 +1,5 @@
 {
   "schemaVersion": 1,
-  "asrContextCases": [
-    {
-      "name": "emptyDictionary",
-      "dictionary": [],
-      "expected": ""
-    },
-    {
-      "name": "basicEntries",
-      "dictionary": [
-        { "spokenForm": "", "writtenForm": "VoiceMore", "notes": "", "source": "manual" },
-        { "spokenForm": "派森", "writtenForm": "Python", "notes": "", "source": "manual" }
-      ],
-      "expected": "VoiceMore, Python"
-    },
-    {
-      "name": "trimsWhitespaceAndDeduplicates",
-      "dictionary": [
-        { "spokenForm": "", "writtenForm": "  oMLX  ", "notes": "", "source": "manual" },
-        { "spokenForm": "派森", "writtenForm": "Python", "notes": "", "source": "manual" },
-        { "spokenForm": "", "writtenForm": "oMLX", "notes": "", "source": "manual" }
-      ],
-      "expected": "oMLX, Python"
-    },
-    {
-      "name": "manualPriorityCaseInsensitiveDedupAnd24Budget",
-      "autoTermPrefix": "AutoTerm",
-      "autoTermCount": 30,
-      "extraEntries": [
-        { "spokenForm": "", "writtenForm": "Goby", "notes": "", "source": "manual" },
-        { "spokenForm": "", "writtenForm": "goby", "notes": "", "source": "autoLearned" },
-        { "spokenForm": "", "writtenForm": "oncall", "notes": "", "source": "manual" }
-      ],
-      "expectedTermCount": 24,
-      "expectedPrefix": ["Goby", "oncall"],
-      "expectedNotContaining": ["goby"]
-    }
-  ],
   "sceneClassificationCases": [
     {
       "name": "macOSWeChat",

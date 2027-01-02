@@ -1648,14 +1648,13 @@ public sealed class AppViewModel : ObservableObject, IDisposable
                 return false;
             }
 
-            string asrContext = PromptBuilder.BuildAsrContext(_rawDictionaryEntries);
             string? forcedLang = string.IsNullOrWhiteSpace(_settings.ForcedLanguage) ? null : _settings.ForcedLanguage;
 
             AsrResult asr = await _asrEngine.TranscribeOfflineAsync(
                 samples: samples,
                 baseUrl: _settings.LlamaBaseURL,
                 modelId: _settings.AsrModelID,
-                context: asrContext,
+                context: string.Empty,
                 forcedLanguage: forcedLang,
                 normalizeAudio: !_settings.EnableWhisperMode,
                 whisperMode: _settings.EnableWhisperMode,

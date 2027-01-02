@@ -1977,14 +1977,13 @@ public sealed partial class OnboardingWindow : Window
             RewriteLLMEngine llmEngine = App.Current.Services.GetRequiredService<RewriteLLMEngine>();
 
             AppSettings settings = _viewModel.Settings;
-            string asrContext = PromptBuilder.BuildAsrContext(_viewModel.AllDictionaryEntries);
             string? forcedLang = string.IsNullOrWhiteSpace(settings.ForcedLanguage) ? null : settings.ForcedLanguage;
 
             AsrResult asr = await asrEngine.TranscribeOfflineAsync(
                 samples: samples,
                 baseUrl: settings.LlamaBaseURL,
                 modelId: settings.AsrModelID,
-                context: asrContext,
+                context: string.Empty,
                 forcedLanguage: forcedLang,
                 normalizeAudio: !settings.EnableWhisperMode,
                 whisperMode: settings.EnableWhisperMode,

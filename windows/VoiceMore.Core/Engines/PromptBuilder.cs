@@ -9,7 +9,7 @@ namespace VoiceMore.Core.Engines;
 public sealed record RewritePrompts(string System, string User);
 
 /// <summary>
-/// Builds invariant ASR hotword prompts, KV-cache-friendly LLM rewrite prompts,
+/// Builds KV-cache-friendly LLM rewrite prompts,
 /// token budgets, and sanitized LLM outputs strictly from embedded <c>shared/specs/prompts.json</c>.
 /// </summary>
 public static class PromptBuilder
@@ -19,61 +19,9 @@ public static class PromptBuilder
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// Focused ASR hotword budget (24 terms) loaded from <c>prompts.json</c>.
-    /// </summary>
-    public static int MaxAsrHotwords => SharedSpecLoader.Instance.PromptsValue.MaxASRHotwords;
-
-    /// <summary>
     /// Full LLM system dictionary cap (80 entries) loaded from <c>prompts.json</c>.
     /// </summary>
     public static int MaxDictionaryEntries => SharedSpecLoader.Instance.PromptsValue.MaxDictionaryEntries;
-
-    /// <summary>
-    /// Builds a compact hotword list passed directly to ASR's <c>prompt</c> context hook.
-    /// Prioritizes manual entries over auto-learned ones, sanitizes to max 60 chars,
-    /// deduplicates case-insensitively, caps at 24 terms, and joins with <c>", "</c>.
-    /// Returns an empty string when the personal dictionary is empty.
-    /// </summary>
-    public static string BuildAsrContext(IEnumerable<DictionaryEntry>? entries)
-    {
-        if (entries is null)
-        {
-            return string.Empty;
-        }
-
-        IReadOnlyList<DictionaryEntry> list = entries as IReadOnlyList<DictionaryEntry> ?? entries.ToList();
-        if (list.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        PromptsSpec spec = SharedSpecLoader.Instance.PromptsValue;
-        int maxTerms = spec.MaxASRHotwords;
-        int maxWrittenLen = spec.SanitizeLimits.AsrWritten;
-
-        List<string> terms = new(Math.Min(list.Count, maxTerms));
-        HashSet<string> seen = new(StringComparer.Ordinal);
-
-        // Prioritize manual entries before auto-learned entries, preserving original ordering within each group.
-        IEnumerable<DictionaryEntry> prioritized = list
-            .Where(static e => e.Source == DictionaryEntrySource.Manual)
-            .Concat(list.Where(static e => e.Source != DictionaryEntrySource.Manual));
-
-        foreach (DictionaryEntry entry in prioritized)
-        {
-            string written = SanitizePromptTerm(entry.WrittenForm, maxWrittenLen);
-            if (!string.IsNullOrEmpty(written) && seen.Add(written.ToLowerInvariant()))
-            {
-                terms.Add(written);
-                if (terms.Count >= maxTerms)
-                {
-                    break;
-                }
-            }
-        }
-
-        return terms.Count == 0 ? string.Empty : string.Join(", ", terms);
-    }
 
     /// <summary>
     /// Builds the system and user rewrite prompts with 100% byte-for-byte static <c>system</c> prefix invariance
