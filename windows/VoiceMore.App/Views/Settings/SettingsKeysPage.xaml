@@ -109,7 +109,7 @@
                                 AutomationProperties.Name="添加听写快捷键"
                                 Click="OnDictationAddClick"
                                 PreviewKeyDown="OnRecorderButtonPreviewKeyDown"
-                                KeyUp="OnRecorderButtonKeyUp"
+                                PreviewKeyUp="OnRecorderButtonPreviewKeyUp"
                                 LostFocus="OnRecorderButtonLostFocus" />
                         </local:SettingsWrapPanel>
                     </Grid>
@@ -163,7 +163,7 @@
                                 AutomationProperties.Name="添加翻译快捷键"
                                 Click="OnTranslationAddClick"
                                 PreviewKeyDown="OnRecorderButtonPreviewKeyDown"
-                                KeyUp="OnRecorderButtonKeyUp"
+                                PreviewKeyUp="OnRecorderButtonPreviewKeyUp"
                                 LostFocus="OnRecorderButtonLostFocus" />
                         </local:SettingsWrapPanel>
                     </Grid>

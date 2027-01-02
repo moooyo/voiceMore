@@ -71,7 +71,7 @@ public partial class App : Application
 
     public bool IsAnyAppWindowForeground()
     {
-        if (MainWindow is not null && _viewModel.IsWindowActive && MainWindow.AppWindow.IsVisible)
+        if (MainWindow is { IsVisibleSafe: true } && _viewModel.IsWindowActive)
         {
             return true;
         }
@@ -267,9 +267,23 @@ public partial class App : Application
         ServiceCollection services = new();
 
         services.AddSingleton(launchOptions);
-        services.AddSingleton<SettingsStore>();
-        services.AddSingleton<DatabaseStore>();
-        services.AddSingleton<PersonalStyleProfileStore>();
+        string? isolatedDataDir = string.IsNullOrWhiteSpace(launchOptions.DataDirectory)
+            ? null
+            : Path.GetFullPath(launchOptions.DataDirectory);
+
+        if (isolatedDataDir is not null)
+        {
+            Directory.CreateDirectory(isolatedDataDir);
+            services.AddSingleton(_ => new SettingsStore(Path.Combine(isolatedDataDir, "settings.json")));
+            services.AddSingleton(_ => new DatabaseStore(Path.Combine(isolatedDataDir, "voicemore.sqlite")));
+            services.AddSingleton(_ => new PersonalStyleProfileStore(Path.Combine(isolatedDataDir, "style_profile.json")));
+        }
+        else
+        {
+            services.AddSingleton<SettingsStore>();
+            services.AddSingleton<DatabaseStore>();
+            services.AddSingleton<PersonalStyleProfileStore>();
+        }
 
         services.AddSingleton<IDspEngine>(_ =>
         {
@@ -284,14 +298,24 @@ public partial class App : Application
         });
 
         services.AddSingleton<IAudioDeviceManager, WasapiDeviceManager>();
-        services.AddSingleton<IAudioRecorder>(sp => new WasapiAudioRecorder(
-            sp.GetRequiredService<IDspEngine>(),
-            sp.GetRequiredService<IAudioDeviceManager>()));
+        if (launchOptions.UseSyntheticAudio)
+        {
+            services.AddSingleton<IAudioRecorder>(sp => new SyntheticSpeechAudioRecorder(
+                sp.GetRequiredService<IDspEngine>()));
+        }
+        else
+        {
+            services.AddSingleton<IAudioRecorder>(sp => new WasapiAudioRecorder(
+                sp.GetRequiredService<IDspEngine>(),
+                sp.GetRequiredService<IAudioDeviceManager>()));
+        }
+
         services.AddSingleton<ISoundFeedback>(sp => new Win32SoundFeedback(
             sp.GetRequiredService<IDspEngine>(),
             suppressPlayback: launchOptions.IsUiWalkthrough));
         services.AddSingleton<IAudioArchiveStore>(sp => new MediaFoundationAudioArchiveStore(
-            sp.GetRequiredService<IDspEngine>()));
+            sp.GetRequiredService<IDspEngine>(),
+            archiveDirectory: isolatedDataDir is not null ? Path.Combine(isolatedDataDir, "recordings") : null));
         services.AddSingleton<IAudioPlaybackController>(sp => new AudioPlaybackController(
             sp.GetRequiredService<IAudioArchiveStore>(),
             sp.GetRequiredService<IDspEngine>()));
@@ -431,9 +455,12 @@ public partial class App : Application
 
     private void StartBackgroundPlatformServices()
     {
+        bool enableTrayAutomationMessages = !string.IsNullOrWhiteSpace(_launchOptions.DataDirectory)
+            || _launchOptions.UseSyntheticAudio;
         _trayIconHost = new TrayIconHost(
             initialTooltip: _viewModel.AppStatus.TrayTooltip,
-            registerWithShell: true);
+            registerWithShell: true,
+            enableAutomationMessages: enableTrayAutomationMessages);
         _trayIconHost.LeftClick += () => _uiDispatcher.TryEnqueue(() =>
         {
             _trayMenuHost?.Hide();

@@ -58,6 +58,7 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
 
     private readonly HashSet<int> _pressedNonModifierKeys = [];
     private readonly HashSet<int> _consumedShiftVks = [];
+    private readonly HashSet<int> _consumedAltVks = [];
     private readonly HashSet<int> _consumedNonModifierVks = [];
     private readonly Dictionary<ModifierFlags, double> _modifierDownTimestamps = [];
 
@@ -556,12 +557,13 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
                 if (!modifierStateChanged)
                 {
                     // Drop Windows auto-repeat WM_KEYDOWN on held modifier keys, but keep consuming
-                    // repeated Shift downs if the initial standalone Shift down was consumed.
-                    shouldConsume = isKeyDown && _consumedShiftVks.Contains(normalizedVk);
+                    // repeated Shift or Alt downs if the initial press was consumed by VoiceMore.
+                    shouldConsume = isKeyDown && (_consumedShiftVks.Contains(normalizedVk) || _consumedAltVks.Contains(normalizedVk));
                     goto Finish;
                 }
 
                 bool isShiftKey = IsShiftVirtualKey(normalizedVk);
+                bool isAltKey = IsAltVirtualKey(normalizedVk);
                 bool consumeThisShiftDown = false;
                 if (isShiftKey && isKeyDown && _shouldInterceptStandaloneShift && _stateMachine.ShouldInterceptStandaloneShift)
                 {
@@ -587,13 +589,30 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
 
                 QueueDispatchAction(modAction, ref toDispatch);
 
+                // Consume Alt down/up when Alt directly triggers a VoiceMore hotkey so Windows
+                // DefWindowProc never activates the foreground window's menu bar (SC_KEYMENU),
+                // which would otherwise swallow subsequent Ctrl+V paste injection.
+                bool consumeThisAlt = false;
+                if (isAltKey)
+                {
+                    if (isKeyDown && modAction.Kind != HotkeyDispatchActionKind.None)
+                    {
+                        _consumedAltVks.Add(normalizedVk);
+                        consumeThisAlt = true;
+                    }
+                    else if (!isKeyDown && _consumedAltVks.Remove(normalizedVk))
+                    {
+                        consumeThisAlt = true;
+                    }
+                }
+
                 if (isShiftKey && !isKeyDown && _consumedShiftVks.Remove(normalizedVk))
                 {
                     shouldConsume = true;
                 }
                 else
                 {
-                    shouldConsume = consumeThisShiftDown || modAction.ShouldConsume;
+                    shouldConsume = consumeThisShiftDown || consumeThisAlt || modAction.ShouldConsume;
                 }
 
                 goto Finish;
@@ -993,7 +1012,7 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
 
     private void CheckStaleModifierLocked(ModifierFlags flag, int vk, double now, ModifierFlags excludeFlag)
     {
-        if (flag == excludeFlag || (_pressedModifiers & flag) == 0)
+        if (flag == excludeFlag || (_pressedModifiers & flag) == 0 || _consumedAltVks.Contains(vk) || _consumedShiftVks.Contains(vk))
         {
             return;
         }
@@ -1016,6 +1035,7 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
         _pressedModifiers = ModifierFlags.None;
         _pressedNonModifierKeys.Clear();
         _consumedShiftVks.Clear();
+        _consumedAltVks.Clear();
         _consumedNonModifierVks.Clear();
         _modifierDownTimestamps.Clear();
     }
@@ -1401,6 +1421,9 @@ public sealed class Win32HotkeyMonitor : IHotkeyMonitor
 
     private static bool IsShiftVirtualKey(int vk) =>
         vk is ShortcutBinding.VkShift or ShortcutBinding.VkLShift or ShortcutBinding.VkRShift;
+
+    private static bool IsAltVirtualKey(int vk) =>
+        vk is ShortcutBinding.VkMenu or ShortcutBinding.VkLMenu or ShortcutBinding.VkRMenu;
 
     private static bool DefaultPhysicalKeyDownProbe(int vk) =>
         (Win32Native.GetAsyncKeyState(vk) & 0x8000) != 0;

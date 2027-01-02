@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.ApplicationModel.DynamicDependency;
@@ -48,7 +50,8 @@ public static class Program
         SingleInstanceGuard? singleInstanceGuard = null;
         if (!launchOptions.IsUiWalkthrough)
         {
-            singleInstanceGuard = new SingleInstanceGuard();
+            string? instanceKey = BuildDataDirInstanceKey(launchOptions.DataDirectory);
+            singleInstanceGuard = new SingleInstanceGuard(instanceKey);
             if (!singleInstanceGuard.IsPrimaryInstance)
             {
                 singleInstanceGuard.TrySignalExistingInstance();
@@ -57,7 +60,10 @@ public static class Program
             }
         }
 
-        Bootstrap.InitializeOptions initOptions = launchOptions.IsUiWalkthrough
+        bool isAutomatedRun = launchOptions.IsUiWalkthrough
+            || launchOptions.UseSyntheticAudio
+            || !string.IsNullOrWhiteSpace(launchOptions.DataDirectory);
+        Bootstrap.InitializeOptions initOptions = isAutomatedRun
             ? Bootstrap.InitializeOptions.None
             : Bootstrap.InitializeOptions.OnNoMatch_ShowUI;
 
@@ -99,8 +105,11 @@ public static class Program
     {
         bool startInBackground = HasFlag(args, "--background");
         bool isUiWalkthrough = HasFlag(args, "--ui-walkthrough");
+        bool useSyntheticAudio = HasFlag(args, "--e2e-synthetic-audio");
         string? walkthroughOut = GetOptionValue(args, "--out") ?? GetOptionValue(args, "--walkthrough-out");
         string? walkthroughScenario = GetOptionValue(args, "--scenario") ?? GetOptionValue(args, "--walkthrough-scenario");
+        string? rawDataDir = GetOptionValue(args, "--data-dir");
+        string? dataDirectory = string.IsNullOrWhiteSpace(rawDataDir) ? null : Path.GetFullPath(rawDataDir);
 
         return new AppLaunchOptions
         {
@@ -108,7 +117,23 @@ public static class Program
             IsUiWalkthrough = isUiWalkthrough,
             WalkthroughOutputDirectory = walkthroughOut,
             WalkthroughScenario = walkthroughScenario,
+            DataDirectory = dataDirectory,
+            UseSyntheticAudio = useSyntheticAudio,
         };
+    }
+
+    private static string? BuildDataDirInstanceKey(string? dataDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(dataDirectory))
+        {
+            return null;
+        }
+
+        string normalized = Path.GetFullPath(dataDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .ToUpperInvariant();
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+        return $"DataDir_{Convert.ToHexString(hash)[..24]}";
     }
 
     private static bool HasFlag(string[] args, string flag)

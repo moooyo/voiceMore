@@ -15,6 +15,7 @@ using VoiceMore.App.ViewModels;
 using VoiceMore.App.Views;
 using VoiceMore.App.Views.Settings;
 using VoiceMore.Core.Models;
+using VoiceMore.Platform.Interop;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
@@ -52,9 +53,11 @@ public sealed partial class MainWindow : Window
     private bool _isSearchBoxFocused;
     private bool _allowClose;
     private bool _hasCenteredOnce;
+    private volatile bool _isWindowVisible;
 
     public AppViewModel ViewModel => _viewModel;
     public nint WindowHandle => _hwnd;
+    public bool IsVisibleSafe => _isWindowVisible;
     public FrameworkElement VisualRoot => RootGrid;
     public NavigationView NavigationViewControl => NavView;
     public Page? ActiveContentPage => ContentFrame.Content as Page;
@@ -147,8 +150,16 @@ public sealed partial class MainWindow : Window
             _hasCenteredOnce = true;
         }
 
+        if (AppWindow.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized)
+        {
+            presenter.Restore();
+        }
+
         AppWindow.Show();
+        _isWindowVisible = true;
         Activate();
+        Win32Native.SetForegroundWindow(_hwnd);
     }
 
     public void ApplyTheme(ElementTheme theme)
@@ -334,8 +345,10 @@ public sealed partial class MainWindow : Window
     {
         if (NavView.SettingsItem is NavigationViewItem settingsItem)
         {
-            settingsItem.Content = UiStrings.Get("Nav_Settings");
-            ToolTipService.SetToolTip(settingsItem, UiStrings.Get("Nav_Settings"));
+            string settingsLabel = UiStrings.Get("Nav_Settings");
+            settingsItem.Content = settingsLabel;
+            ToolTipService.SetToolTip(settingsItem, settingsLabel);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settingsItem, settingsLabel);
         }
 
         UpdateNavItemIcons(_viewModel.ActiveTab);
@@ -557,6 +570,10 @@ public sealed partial class MainWindow : Window
 
             case nameof(AppViewModel.IsWindowActive):
                 UpdateTitleBarActiveState();
+                break;
+
+            case nameof(AppViewModel.IsRecordingHotkey):
+                UpdateWindowKeyboardAccelerators();
                 break;
 
             case nameof(AppViewModel.ActiveTab):
@@ -848,14 +865,32 @@ public sealed partial class MainWindow : Window
 
     #region Window-Level Keyboard Shortcuts & Lifecycle
 
+    private void UpdateWindowKeyboardAccelerators()
+    {
+        bool enabled = !_viewModel.IsRecordingHotkey;
+        SearchCtrlFAccelerator.IsEnabled = enabled;
+        SearchCtrlEAccelerator.IsEnabled = enabled;
+        NavigateBackAltLeftAccelerator.IsEnabled = enabled;
+    }
+
     private void OnFocusSearchAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_viewModel.IsRecordingHotkey)
+        {
+            return;
+        }
+
         GlobalSearchBox.Focus(FocusState.Programmatic);
         args.Handled = true;
     }
 
     private void OnNavigateBackAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_viewModel.IsRecordingHotkey)
+        {
+            return;
+        }
+
         if (_viewModel.NavigateBackFromSettingsSubpage())
         {
             args.Handled = true;
@@ -864,6 +899,11 @@ public sealed partial class MainWindow : Window
 
     private void OnRootPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_viewModel.IsRecordingHotkey)
+        {
+            return;
+        }
+
         if (e.Key == VirtualKey.Escape)
         {
             if (_viewModel.IsSearchSuggestionsOpen || !string.IsNullOrEmpty(_viewModel.SearchQuery))
@@ -974,14 +1014,43 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static bool IsAltOrF4Pressed()
+    {
+        static bool IsDown(int vk) => (Win32Native.GetAsyncKeyState(vk) & 0x8000) != 0;
+        static bool IsUiDown(VirtualKey vk) =>
+            (InputKeyboardSource.GetKeyStateForCurrentThread(vk) & Windows.UI.Core.CoreVirtualKeyStates.Down)
+            == Windows.UI.Core.CoreVirtualKeyStates.Down;
+
+        return IsDown(ShortcutBinding.VkMenu)
+            || IsDown(ShortcutBinding.VkLMenu)
+            || IsDown(ShortcutBinding.VkRMenu)
+            || IsDown((int)VirtualKey.F4)
+            || IsUiDown(VirtualKey.Menu)
+            || IsUiDown(VirtualKey.LeftMenu)
+            || IsUiDown(VirtualKey.RightMenu)
+            || IsUiDown(VirtualKey.F4);
+    }
+
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (!_allowClose
+            && _viewModel.IsRecordingHotkey
+            && IsAltOrF4Pressed()
+            && ContentFrame.Content is SettingsShellPage settingsShell
+            && settingsShell.ActiveSubpage is SettingsKeysPage keysPage)
+        {
+            args.Cancel = true;
+            keysPage.HandleInterceptedAltF4();
+            return;
+        }
+
         if (!_allowClose && _viewModel.Settings.KeepRunningOnClose && !App.Current.LaunchOptions.IsUiWalkthrough)
         {
             args.Cancel = true;
             CleanupActivePage();
             _viewModel.StopAudioPlayback();
             _viewModel.StopMicLevelTest();
+            _isWindowVisible = false;
             AppWindow.Hide();
             return;
         }
@@ -995,6 +1064,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        _isWindowVisible = false;
         if (_trackedXamlRoot is not null)
         {
             _trackedXamlRoot.Changed -= OnXamlRootChanged;

@@ -5,6 +5,7 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -168,6 +169,7 @@ public sealed partial class OnboardingWindow : Window
         "Qwen3.5-2B-Q4_K_M", 1.3);
 
     private readonly AppViewModel _viewModel;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
     private readonly nint _hwnd;
     private readonly List<Border> _micBars = [];
     private readonly DispatcherQueueTimer _micWaveTimer;
@@ -249,6 +251,7 @@ public sealed partial class OnboardingWindow : Window
         }
 
         SystemBackdrop = new MicaBackdrop();
+        _uiDispatcher = DispatcherQueue;
         _hwnd = WindowNative.GetWindowHandle(this);
 
         _includeModelStep = !skipCompletedModelStep && _viewModel.ModelDownloadState != ModelCollectionState.Ready;
@@ -1643,8 +1646,100 @@ public sealed partial class OnboardingWindow : Window
             _practicePhase = OnboardingPracticePhase.Idle;
             RenderStep5Play();
             e.Handled = true;
+            return;
+        }
+
+        if (_currentStep == OnboardingStep.Play && PlayHotkeyButton.IsEnabled)
+        {
+            ShortcutBinding primary = _viewModel.Settings.DictationShortcuts.Count > 0
+                ? _viewModel.Settings.DictationShortcuts[0]
+                : ShortcutBinding.RightFn;
+
+            int vk = NormalizeWinUiVirtualKey(e.Key, e.KeyStatus);
+            ModifierFlags activeModifiers = ProbeWinUiActiveModifiers();
+            ModifierFlags modFlag = ShortcutBinding.ModifierFlagForVirtualKey(vk);
+            if (modFlag != ModifierFlags.None)
+            {
+                activeModifiers |= modFlag;
+            }
+
+            RawKeyInputEvent raw = new(
+                VirtualKey: vk,
+                ScanCode: (ushort)(e.KeyStatus.ScanCode & 0xFFFFu),
+                IsExtended: e.KeyStatus.IsExtendedKey,
+                IsKeyDown: true,
+                ActiveModifiers: activeModifiers,
+                IsUnknownFnScanCode: false);
+
+            if (MatchesBindingDown(primary, raw))
+            {
+                e.Handled = true;
+                if (!e.KeyStatus.WasKeyDown)
+                {
+                    HandlePracticeTriggerDown();
+                }
+            }
         }
     }
+
+    private void OnRootPreviewKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (_currentStep != OnboardingStep.Play || !_practiceButtonHeld)
+        {
+            return;
+        }
+
+        ShortcutBinding primary = _viewModel.Settings.DictationShortcuts.Count > 0
+            ? _viewModel.Settings.DictationShortcuts[0]
+            : ShortcutBinding.RightFn;
+
+        int vk = NormalizeWinUiVirtualKey(e.Key, e.KeyStatus);
+        ModifierFlags modFlag = ShortcutBinding.ModifierFlagForVirtualKey(vk);
+        ModifierFlags activeModifiers = ProbeWinUiActiveModifiers() & ~modFlag;
+
+        RawKeyInputEvent raw = new(
+            VirtualKey: vk,
+            ScanCode: (ushort)(e.KeyStatus.ScanCode & 0xFFFFu),
+            IsExtended: e.KeyStatus.IsExtendedKey,
+            IsKeyDown: false,
+            ActiveModifiers: activeModifiers,
+            IsUnknownFnScanCode: false);
+
+        if (MatchesBindingUp(primary, raw))
+        {
+            e.Handled = true;
+            HandlePracticeTriggerUp();
+        }
+    }
+
+    private static int NormalizeWinUiVirtualKey(VirtualKey key, Windows.UI.Core.CorePhysicalKeyStatus status) => key switch
+    {
+        VirtualKey.Control => status.IsExtendedKey ? ShortcutBinding.VkRControl : ShortcutBinding.VkLControl,
+        VirtualKey.Menu => status.IsExtendedKey ? ShortcutBinding.VkRMenu : ShortcutBinding.VkLMenu,
+        VirtualKey.Shift => status.ScanCode == 0x36u ? ShortcutBinding.VkRShift : ShortcutBinding.VkLShift,
+        _ => (int)key,
+    };
+
+    private static ModifierFlags ProbeWinUiActiveModifiers()
+    {
+        ModifierFlags flags = ModifierFlags.None;
+        if (IsWinUiKeyDown(VirtualKey.LeftControl)) flags |= ModifierFlags.LeftCtrl;
+        if (IsWinUiKeyDown(VirtualKey.RightControl)) flags |= ModifierFlags.RightCtrl;
+        if (IsWinUiKeyDown(VirtualKey.LeftMenu)) flags |= ModifierFlags.LeftAlt;
+        if (IsWinUiKeyDown(VirtualKey.RightMenu)) flags |= ModifierFlags.RightAlt;
+        if (IsWinUiKeyDown(VirtualKey.LeftShift)) flags |= ModifierFlags.LeftShift;
+        if (IsWinUiKeyDown(VirtualKey.RightShift)) flags |= ModifierFlags.RightShift;
+        if (IsWinUiKeyDown(VirtualKey.LeftWindows)) flags |= ModifierFlags.LeftWin;
+        if (IsWinUiKeyDown(VirtualKey.RightWindows)) flags |= ModifierFlags.RightWin;
+        if ((flags & ModifierFlags.AnyCtrl) == 0 && IsWinUiKeyDown(VirtualKey.Control)) flags |= ModifierFlags.LeftCtrl;
+        if ((flags & ModifierFlags.AnyAlt) == 0 && IsWinUiKeyDown(VirtualKey.Menu)) flags |= ModifierFlags.LeftAlt;
+        if ((flags & ModifierFlags.AnyShift) == 0 && IsWinUiKeyDown(VirtualKey.Shift)) flags |= ModifierFlags.LeftShift;
+        return flags;
+    }
+
+    private static bool IsWinUiKeyDown(VirtualKey vk) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(vk) & Windows.UI.Core.CoreVirtualKeyStates.Down)
+        == Windows.UI.Core.CoreVirtualKeyStates.Down;
 
     #endregion
 
@@ -1694,7 +1789,7 @@ public sealed partial class OnboardingWindow : Window
             return;
         }
 
-        DispatcherQueue.TryEnqueue(() =>
+        _uiDispatcher.TryEnqueue(() =>
         {
             if (_isClosed)
             {
@@ -1718,7 +1813,7 @@ public sealed partial class OnboardingWindow : Window
             return;
         }
 
-        DispatcherQueue.TryEnqueue(() =>
+        _uiDispatcher.TryEnqueue(() =>
         {
             if (_isClosed || !_isForeground)
             {
@@ -2021,7 +2116,7 @@ public sealed partial class OnboardingWindow : Window
             case nameof(AppViewModel.AudioInputDevices):
             case nameof(AppViewModel.IsAltGrLayout):
             case nameof(AppViewModel.HasReceivedRightFn):
-                DispatcherQueue.TryEnqueue(() =>
+                _uiDispatcher.TryEnqueue(() =>
                 {
                     if (!_isClosed)
                     {

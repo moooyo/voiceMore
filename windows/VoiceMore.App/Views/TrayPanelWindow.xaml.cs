@@ -42,6 +42,7 @@ public sealed partial class TrayPanelWindow : Window, ITrayPanelHost
     private const int DWMWCP_ROUND = 2;
 
     private readonly AppViewModel _viewModel;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
     private readonly nint _hwnd;
     private readonly DispatcherQueueTimer _copyIconResetTimer;
     private readonly List<Button> _languageMenuButtons = [];
@@ -122,6 +123,7 @@ public sealed partial class TrayPanelWindow : Window, ITrayPanelHost
         InitializeComponent();
 
         SystemBackdrop = new DesktopAcrylicBackdrop();
+        _uiDispatcher = DispatcherQueue;
         _hwnd = WindowNative.GetWindowHandle(this);
 
         ConfigureBorderlessChrome();
@@ -348,7 +350,7 @@ public sealed partial class TrayPanelWindow : Window, ITrayPanelHost
             case nameof(AppViewModel.Settings):
             case nameof(AppViewModel.AppStatus):
             case nameof(AppViewModel.AllHistoryRecords):
-                DispatcherQueue.TryEnqueue(SyncAllBindings);
+                _uiDispatcher.TryEnqueue(SyncAllBindings);
                 break;
         }
     }

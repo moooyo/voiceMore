@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -26,6 +27,7 @@ public sealed partial class SettingsModelsPage : Page, ISettingsSubpage
     private const string InstallCommandsClipboardText = "winget install llama.cpp\nllama service start";
 
     private readonly HashSet<string> _completedCustomModels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
 
     private bool _isSyncing;
     private bool _asrCustomMode;
@@ -63,6 +65,7 @@ public sealed partial class SettingsModelsPage : Page, ISettingsSubpage
     public SettingsModelsPage()
     {
         InitializeComponent();
+        _uiDispatcher = DispatcherQueue;
         ActualThemeChanged += OnActualThemeChanged;
     }
 
@@ -179,7 +182,7 @@ public sealed partial class SettingsModelsPage : Page, ISettingsSubpage
 
     private void HandleModelDownloadCompleted(ModelDownloadCompletedEventArgs args)
     {
-        DispatcherQueue.TryEnqueue(async () =>
+        _uiDispatcher.TryEnqueue(async () =>
         {
             if (ViewModel is null) return;
 

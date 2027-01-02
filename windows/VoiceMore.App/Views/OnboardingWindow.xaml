@@ -6,7 +6,10 @@
     xmlns:helpers="using:VoiceMore.App.Helpers"
     Title="Voice More">
 
-    <Grid x:Name="RootGrid" PreviewKeyDown="OnRootPreviewKeyDown">
+    <Grid
+        x:Name="RootGrid"
+        PreviewKeyDown="OnRootPreviewKeyDown"
+        PreviewKeyUp="OnRootPreviewKeyUp">
         <Grid.RowDefinitions>
             <RowDefinition Height="32" />
             <RowDefinition Height="*" />

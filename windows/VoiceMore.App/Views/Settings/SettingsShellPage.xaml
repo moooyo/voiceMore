@@ -6,6 +6,7 @@
 
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator
+            x:Name="NavigateBackAltLeftAccelerator"
             Key="Left"
             Modifiers="Menu"
             Invoked="OnNavigateBackAcceleratorInvoked" />

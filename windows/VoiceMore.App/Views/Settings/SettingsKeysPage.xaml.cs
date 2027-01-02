@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -13,7 +14,6 @@ using VoiceMore.App.Helpers;
 using VoiceMore.App.ViewModels;
 using VoiceMore.Core.Input;
 using VoiceMore.Core.Models;
-using VoiceMore.Platform.Input;
 using Windows.System;
 using Windows.UI.Core;
 
@@ -28,9 +28,10 @@ namespace VoiceMore.App.Views.Settings;
 public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
 {
     private readonly HotkeyRecorderSession _localRecorderSession = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _uiDispatcher;
     private HotkeyMode? _listeningMode;
     private string? _recorderErrorMessage;
-    private bool _usingWin32RecorderCapture;
+    private bool _subscribedRawFnCapture;
     private bool _suppressLostFocus;
     private bool _isSyncing;
     private FlyoutBase? _activeFlyout;
@@ -92,6 +93,7 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
     public SettingsKeysPage()
     {
         InitializeComponent();
+        _uiDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() ?? DispatcherQueue;
         ActualThemeChanged += OnActualThemeChanged;
     }
 
@@ -440,24 +442,47 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
         _localRecorderSession.BeginListening(targetMode);
 
         // Suspend global dictation triggers while recording shortcuts.
+        // Standard keys and modifiers are captured reliably in-window via PreviewKeyDown/PreviewKeyUp
+        // (immune to Windows 11 CoreInput/WinUI same-process WH_KEYBOARD_LL bypass), while hardware vendor
+        // unknown Right Fn scancodes arrive via Raw Input (RawKeyCaptured).
+        ViewModel.IsRecordingHotkey = true;
         ViewModel.HotkeyMonitor.IsSuspended = true;
-
-        if (ViewModel.HotkeyMonitor is Win32HotkeyMonitor win32Monitor && win32Monitor.IsRunning)
+        if (!_subscribedRawFnCapture)
         {
-            _usingWin32RecorderCapture = true;
-            win32Monitor.BeginRecorderCapture(
-                targetAction: targetMode,
-                dictationBindings: ViewModel.Settings.DictationShortcuts,
-                translationBindings: ViewModel.Settings.TranslationShortcuts,
-                onValidationResult: HandleWin32RecorderResult);
-        }
-        else
-        {
-            _usingWin32RecorderCapture = false;
+            ViewModel.HotkeyMonitor.RawKeyCaptured += HandleMonitorRawKeyCaptured;
+            _subscribedRawFnCapture = true;
         }
 
         SyncRecorderUi();
         triggerButton.Focus(FocusState.Programmatic);
+    }
+
+    internal void HandleInterceptedAltF4()
+    {
+        if (!_listeningMode.HasValue || ViewModel is null)
+        {
+            return;
+        }
+
+        // Feed Alt + F4 into the active recorder session so Spec Rule 8 displays its inline
+        // rejection warning without closing MainWindow.
+        RawKeyInputEvent raw = new(
+            VirtualKey: (int)VirtualKey.F4,
+            ScanCode: 0x3E,
+            IsExtended: false,
+            IsKeyDown: true,
+            ActiveModifiers: ModifierFlags.LeftAlt,
+            IsUnknownFnScanCode: false);
+
+        HotkeyValidationResult result = _localRecorderSession.HandleRawKey(
+            raw,
+            ViewModel.Settings.DictationShortcuts,
+            ViewModel.Settings.TranslationShortcuts);
+
+        if (result.Status != HotkeyValidationStatus.Pending)
+        {
+            ApplyValidationResult(result);
+        }
     }
 
     private void CancelHotkeyRecorder()
@@ -469,27 +494,50 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
 
         if (ViewModel is not null)
         {
-            if (_usingWin32RecorderCapture && ViewModel.HotkeyMonitor is Win32HotkeyMonitor win32Monitor)
+            if (_subscribedRawFnCapture)
             {
-                win32Monitor.CancelRecorderCapture();
+                ViewModel.HotkeyMonitor.RawKeyCaptured -= HandleMonitorRawKeyCaptured;
+                _subscribedRawFnCapture = false;
             }
 
             if (wasListening)
             {
                 ViewModel.HotkeyMonitor.IsSuspended = false;
             }
+
+            ViewModel.IsRecordingHotkey = false;
         }
 
-        _usingWin32RecorderCapture = false;
         if (wasListening)
         {
             SyncRecorderUi();
         }
     }
 
-    private void HandleWin32RecorderResult(HotkeyValidationResult result)
+    private void HandleMonitorRawKeyCaptured(RawKeyInputEvent raw)
     {
-        DispatcherQueue.TryEnqueue(() => ApplyValidationResult(result));
+        if (!raw.IsUnknownFnScanCode)
+        {
+            return;
+        }
+
+        _uiDispatcher.TryEnqueue(() =>
+        {
+            if (!_listeningMode.HasValue || ViewModel is null)
+            {
+                return;
+            }
+
+            HotkeyValidationResult result = _localRecorderSession.HandleRawKey(
+                raw,
+                ViewModel.Settings.DictationShortcuts,
+                ViewModel.Settings.TranslationShortcuts);
+
+            if (result.Status != HotkeyValidationStatus.Pending)
+            {
+                ApplyValidationResult(result);
+            }
+        });
     }
 
     private void ApplyValidationResult(HotkeyValidationResult result)
@@ -558,18 +606,6 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
         // Always prevent focused Button from handling Space/Enter/Tab/Alt/Esc normally while recording.
         e.Handled = true;
 
-        // When Win32HotkeyMonitor's global hook is active, physical events are routed through BeginRecorderCapture;
-        // avoid double-processing modifier keys that pass through the LL hook.
-        if (_usingWin32RecorderCapture)
-        {
-            if (e.Key == VirtualKey.Escape)
-            {
-                CancelHotkeyRecorder();
-            }
-
-            return;
-        }
-
         if (e.KeyStatus.WasKeyDown)
         {
             return;
@@ -602,7 +638,7 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
         }
     }
 
-    private void OnRecorderButtonKeyUp(object sender, KeyRoutedEventArgs e)
+    private void OnRecorderButtonPreviewKeyUp(object sender, KeyRoutedEventArgs e)
     {
         if (!_listeningMode.HasValue || ViewModel is null)
         {
@@ -611,13 +647,9 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
 
         e.Handled = true;
 
-        if (_usingWin32RecorderCapture)
-        {
-            return;
-        }
-
         int vk = NormalizeWinUiVirtualKey(e.Key, e.KeyStatus);
-        ModifierFlags activeModifiers = ProbeWinUiActiveModifiers();
+        ModifierFlags modFlag = ShortcutBinding.ModifierFlagForVirtualKey(vk);
+        ModifierFlags activeModifiers = ProbeWinUiActiveModifiers() & ~modFlag;
 
         RawKeyInputEvent raw = new(
             VirtualKey: vk,
@@ -673,6 +705,9 @@ public sealed partial class SettingsKeysPage : Page, ISettingsSubpage
         if (IsKeyDown(VirtualKey.RightShift)) flags |= ModifierFlags.RightShift;
         if (IsKeyDown(VirtualKey.LeftWindows)) flags |= ModifierFlags.LeftWin;
         if (IsKeyDown(VirtualKey.RightWindows)) flags |= ModifierFlags.RightWin;
+        if ((flags & ModifierFlags.AnyCtrl) == 0 && IsKeyDown(VirtualKey.Control)) flags |= ModifierFlags.LeftCtrl;
+        if ((flags & ModifierFlags.AnyAlt) == 0 && IsKeyDown(VirtualKey.Menu)) flags |= ModifierFlags.LeftAlt;
+        if ((flags & ModifierFlags.AnyShift) == 0 && IsKeyDown(VirtualKey.Shift)) flags |= ModifierFlags.LeftShift;
         return flags;
     }
 

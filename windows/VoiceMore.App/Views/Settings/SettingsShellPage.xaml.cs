@@ -78,9 +78,18 @@ public sealed partial class SettingsShellPage : Page
 
     private void HandleViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AppViewModel.ActiveSettingsPane) && ViewModel is not null)
+        if (ViewModel is null)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(AppViewModel.ActiveSettingsPane))
         {
             NavigateToPane(ViewModel.ActiveSettingsPane, suppressTransition: false, applyFocusManagement: true);
+        }
+        else if (e.PropertyName == nameof(AppViewModel.IsRecordingHotkey))
+        {
+            NavigateBackAltLeftAccelerator.IsEnabled = !ViewModel.IsRecordingHotkey;
         }
     }
 
@@ -267,6 +276,11 @@ public sealed partial class SettingsShellPage : Page
 
     private void OnNavigateBackAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (ViewModel?.IsRecordingHotkey == true)
+        {
+            return;
+        }
+
         if (ViewModel?.NavigateBackFromSettingsSubpage() == true)
         {
             args.Handled = true;

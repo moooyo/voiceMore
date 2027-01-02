@@ -54,6 +54,7 @@ public sealed class AppViewModel : ObservableObject, IDisposable
     private SettingsPane _activeSettingsPane = SettingsPane.Home;
     private SettingsPane? _previousSettingsPane;
     private bool _isWindowActive = true;
+    private bool _isRecordingHotkey;
     private bool _isNavigationPaneOpen = true;
     private string _searchQuery = string.Empty;
     private bool _isSearchSuggestionsOpen;
@@ -236,6 +237,12 @@ public sealed class AppViewModel : ObservableObject, IDisposable
     {
         get => _isWindowActive;
         set => SetProperty(ref _isWindowActive, value);
+    }
+
+    public bool IsRecordingHotkey
+    {
+        get => _isRecordingHotkey;
+        set => SetProperty(ref _isRecordingHotkey, value);
     }
 
     public bool IsNavigationPaneOpen

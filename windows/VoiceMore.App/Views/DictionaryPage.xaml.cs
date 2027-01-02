@@ -96,10 +96,22 @@ public sealed partial class DictionaryPage : Page
             dialog.Resources["ContentDialogMinWidth"] = 420.0;
             dialog.Resources["ContentDialogMaxWidth"] = 420.0;
 
+            TaskCompletionSource<bool>? pendingTextChanged = null;
             writtenBox.TextChanged += (_, _) =>
             {
                 dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(writtenBox.Text);
+                pendingTextChanged?.TrySetResult(true);
             };
+
+            async Task SetWrittenTextAndWaitAsync(string value)
+            {
+                TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                pendingTextChanged = tcs;
+                writtenBox.Text = value;
+                _ = await Task.WhenAny(tcs.Task, Task.Delay(500));
+                pendingTextChanged = null;
+                await YieldUiTurnAsync();
+            }
 
             bool emptyBlocked = false;
             bool validEnabled = false;
@@ -110,16 +122,14 @@ public sealed partial class DictionaryPage : Page
             await openedTcs.Task;
 
             // Step 1: whitespace-only WrittenForm MUST disable Primary Save button.
-            writtenBox.Text = "   ";
-            await YieldUiTurnAsync();
+            await SetWrittenTextAndWaitAsync("   ");
             emptyBlocked = !dialog.IsPrimaryButtonEnabled;
 
             // Step 2: valid WrittenForm MUST enable Primary Save button.
             spokenBox.Text = spoken;
-            writtenBox.Text = written;
             categoryBox.Text = category;
             notesBox.Text = notes;
-            await YieldUiTurnAsync();
+            await SetWrittenTextAndWaitAsync(written);
             validEnabled = dialog.IsPrimaryButtonEnabled;
 
             dialog.Hide();

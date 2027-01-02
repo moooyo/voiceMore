@@ -11,6 +11,10 @@ namespace VoiceMore.Platform.SystemServices;
 /// </summary>
 public sealed partial class TrayIconHost : IDisposable
 {
+    public const string TriggerLeftClickMessageName = "VoiceMore.Tray.TriggerLeftClick";
+    public const string TriggerRightClickMessageName = "VoiceMore.Tray.TriggerRightClick";
+    public const string TriggerDoubleClickMessageName = "VoiceMore.Tray.TriggerDoubleClick";
+
     private const uint TrayCallbackMessage = Win32Native.WM_APP + 101u;
     private const uint UpdateTooltipMessage = Win32Native.WM_APP + 102u;
     private const uint RefreshThemeMessage = Win32Native.WM_APP + 103u;
@@ -39,6 +43,7 @@ public sealed partial class TrayIconHost : IDisposable
     private readonly object _stateLock = new();
     private readonly ManualResetEventSlim _readyEvent = new(false);
     private readonly bool _registerWithShell;
+    private readonly bool _enableAutomationMessages;
     private readonly string _windowClassName;
     private readonly Win32Native.WndProcDelegate _wndProc;
 
@@ -46,6 +51,9 @@ public sealed partial class TrayIconHost : IDisposable
     private nint _hwnd;
     private nint _hInstance;
     private uint _taskbarCreatedMessage;
+    private uint _triggerLeftClickMessage;
+    private uint _triggerRightClickMessage;
+    private uint _triggerDoubleClickMessage;
     private nint _darkTaskbarIcon;
     private nint _lightTaskbarIcon;
     private bool _isLightTaskbar;
@@ -62,7 +70,7 @@ public sealed partial class TrayIconHost : IDisposable
     public event Action? DoubleClick;
     public event Action? RightClick;
 
-    public TrayIconHost(string? initialTooltip = null, bool registerWithShell = true)
+    public TrayIconHost(string? initialTooltip = null, bool registerWithShell = true, bool enableAutomationMessages = false)
     {
         if (!string.IsNullOrWhiteSpace(initialTooltip))
         {
@@ -70,6 +78,7 @@ public sealed partial class TrayIconHost : IDisposable
         }
 
         _registerWithShell = registerWithShell;
+        _enableAutomationMessages = enableAutomationMessages;
         _windowClassName = $"VoiceMoreTrayHost_{Guid.NewGuid():N}";
         _wndProc = WindowProc;
 
@@ -345,6 +354,12 @@ public sealed partial class TrayIconHost : IDisposable
     {
         _hInstance = Win32Native.GetModuleHandleW(null);
         _taskbarCreatedMessage = Win32Native.RegisterWindowMessageW("TaskbarCreated");
+        if (_enableAutomationMessages)
+        {
+            _triggerLeftClickMessage = Win32Native.RegisterWindowMessageW(TriggerLeftClickMessageName);
+            _triggerRightClickMessage = Win32Native.RegisterWindowMessageW(TriggerRightClickMessageName);
+            _triggerDoubleClickMessage = Win32Native.RegisterWindowMessageW(TriggerDoubleClickMessageName);
+        }
 
         int iconSize = GetRecommendedTrayIconSizePx();
         _darkTaskbarIcon = CreateWaveformIcon(iconSize, lightTaskbar: false);
@@ -446,6 +461,27 @@ public sealed partial class TrayIconHost : IDisposable
         {
             UpdateThemeIconIfChanged(hwnd, force: true);
             return 0;
+        }
+
+        if (_enableAutomationMessages)
+        {
+            if (_triggerLeftClickMessage != 0 && msg == _triggerLeftClickMessage)
+            {
+                InvokeSafe(LeftClick);
+                return 0;
+            }
+
+            if (_triggerRightClickMessage != 0 && msg == _triggerRightClickMessage)
+            {
+                InvokeSafe(RightClick);
+                return 0;
+            }
+
+            if (_triggerDoubleClickMessage != 0 && msg == _triggerDoubleClickMessage)
+            {
+                InvokeSafe(DoubleClick);
+                return 0;
+            }
         }
 
         if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
